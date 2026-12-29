@@ -569,6 +569,7 @@ public final class LkjSurveyImport {
         var spans = new ArrayList<Span>();
         double length = 0;
         Double boundaryCalibration = null;
+        UUID previousLine = null;
         for (var route : chosen) {
             final double offset = length;
             var source = documents.stream().flatMap(d -> d.routes().stream())
@@ -576,7 +577,9 @@ public final class LkjSurveyImport {
             spans.add(new Span(offset, offset + route.length(), source.service().direction().sign));
             mileageBreaks(source).forEach(at -> explicitMileageBreaks.add(offset + at));
             double firstMapped = route.mileage().isEmpty() ? route.length() : route.mileage().getFirst().from();
-            if (firstMapped > 0 && (boundaryCalibration != null || !mileage.isEmpty())) {
+            boolean sameLine = source.service().line().equals(previousLine);
+            previousLine = source.service().line();
+            if (sameLine && firstMapped > 0 && (boundaryCalibration != null || !mileage.isEmpty())) {
                 var prior = mileage.isEmpty() ? null : mileage.getLast();
                 if (boundaryCalibration != null || Math.abs(prior.to() - offset) < 1e-6) {
                     double kilometre = boundaryCalibration != null ? boundaryCalibration

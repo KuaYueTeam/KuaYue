@@ -348,6 +348,8 @@
   "screen.kuayue.compiler.enter_a_valid_number": "请输入有效数值。",
   "screen.kuayue.compiler.use_the_target_route_s_traversal_direction": "采用目标径路的经过方向",
   "screen.kuayue.compiler.main_line": "正线",
+  "screen.kuayue.compiler.exchange_branch_default": "与支线 %s 对调默认去向",
+  "screen.kuayue.compiler.transfer": "自动转移",
   "screen.kuayue.compiler.siding": "侧线",
   "screen.kuayue.compiler.route_containing_this_track_position": "股道位置所属径路：",
   "screen.kuayue.compiler.track_properties": "股道属性 ",

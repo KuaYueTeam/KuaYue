@@ -37,7 +37,14 @@ final class LkjStockImport {
                 // Keep the stock's fallback number reserved while the surveyor rebinds it.
                 stockNumber++;
                 if (!stock.hasUsablePath()) continue;
-                boolean onMain = StockMeasurements.containsStock(source.path(), stock.path());
+                boolean onMain = SurveyRails.overlaps(source.path(), stock.path());
+                // A line starting or ending inside a stock owns only the traversed part.
+                // There is no arrival (departure) fan from which to reach other stocks.
+                if (!onMain && (entry == null && partIndex == 0
+                        && main.stations().stream().anyMatch(s -> s.at() < EPS && s.stationId().equals(doc.stationId()))
+                        || mainExit == null && partIndex == chosen.parts().size() - 1
+                        && main.stations().stream().anyMatch(s -> Math.abs(main.length() - s.at()) < EPS
+                                && s.stationId().equals(doc.stationId())))) continue;
                 var stockPath = onMain ? source.path() : stockPath(part, stock);
                 var exit = StockMeasurements.stockExit(doc.map(), stockPath, stock.path());
                 var corridor = new ArrayList<>(source.path());

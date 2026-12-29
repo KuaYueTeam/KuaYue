@@ -118,8 +118,10 @@ public final class LkjSurveyRefresh {
         var byId = new HashMap<UUID, Route>();
         for (var route : routes) byId.put(route.id(), route);
         for (var route : routes) linked.add(relink(route, byId));
-        return new Project(old.id(), old.name(), old.outputDirectory(), fresh.stations(), linked, fresh.journeys(),
+        var result = new Project(old.id(), old.name(), old.outputDirectory(), fresh.stations(), linked, fresh.journeys(),
                 List.copyOf(edits), fresh.survey());
+        LkjStationTransfer.compile(result);
+        return result;
     }
 
     private List<Signal> signals(Route a, Route b, LkjSurveyPositions move, Set<SurveyEdit> edits,
@@ -241,10 +243,14 @@ public final class LkjSurveyRefresh {
             UUID previous = record(id, c.previousSignalId()), signal = record(id, c.switchSignalId());
             if (changed) {
                 required(route, previous);
-                required(route, signal);
+                if (!LkjStationTransfer.ahead(c)) required(route, signal);
             }
             var choices = new ArrayList<Choice>();
             for (var choice : c.choices()) {
+                if (LkjStationTransfer.ahead(c) && choice.number() == 0 && id.equals(choice.routeId())) {
+                    choices.add(choice);
+                    continue;
+                }
                 if (!changed && !positions.containsKey(choice.routeId()) && routes.containsKey(choice.routeId())) {
                     choices.add(choice);
                     continue;

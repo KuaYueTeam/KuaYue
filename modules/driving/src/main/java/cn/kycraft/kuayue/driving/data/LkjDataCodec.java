@@ -315,9 +315,10 @@ public final class LkjDataCodec {
         var t = new CompoundTag();
         t.putUUID("id", v.id());
         if (v.signalled()) {
-            t.putUUID("previousSignalId", v.previousSignalId());
+            if (v.previousSignalId() != null) t.putUUID("previousSignalId", v.previousSignalId());
             t.putUUID("switchSignalId", v.switchSignalId());
-        } else t.putString("leaving", v.leaving().name());
+        }
+        if (v.leaving() != null) t.putString("leaving", v.leaving().name());
         t.putString("kind", v.kind().name());
         if (v.defaultChoiceId() != null) t.putUUID("defaultChoiceId", v.defaultChoiceId());
         t.put("choices", list(v.choices(), LkjDataCodec::writeChoice));

@@ -19,7 +19,7 @@ public record LkjJourneyPlan(SurveyOverview map, Map<UUID, List<UUID>> visits,
     public record Pair(UUID up, UUID down) {}
     /** A complete pair and both descriptions as presented for confirmation. */
     public record Proposal(Pair pair, String up, String down, boolean checked) {}
-    /** A proposed connection from an existing route at an identified station exit. */
+    /** A proposed connection from an existing route at an identified shared signal. */
     public record Turn(UUID owner, UUID exit, UUID target, int number) {}
     /** The same resolved paths provide both the options and the selectable map. */
     public record Network(List<ImportOption> options, LkjJourneyPlan plan) {}

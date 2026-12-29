@@ -51,8 +51,11 @@ final class CompilerJourneyReview {
                     var turn = plan.turns().get(i);
                     var from = review.project().route(turn.owner()).orElseThrow();
                     var to = review.project().route(turn.target()).orElseThrow();
-                    var exit = from.signals().stream().filter(s -> s.id().equals(turn.exit())).findFirst().orElseThrow();
-                    rows.add(new Row(station(exit.stationId()) + "   " + exit.number() + "      "
+                    var exit = java.util.stream.Stream.concat(from.signals().stream(), to.signals().stream())
+                            .filter(s -> s.id().equals(turn.exit())).findFirst().orElseThrow();
+                    var location = exit.stationId() == null ? text("signal_kind." + exit.kind().name().toLowerCase(Locale.ROOT))
+                            : station(exit.stationId());
+                    rows.add(new Row(location + "   " + exit.number() + "      "
                             + route(from) + " → " + route(to), List.of(i), i));
                 }
             });

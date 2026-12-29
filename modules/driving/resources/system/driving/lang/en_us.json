@@ -348,6 +348,8 @@
   "screen.kuayue.compiler.enter_a_valid_number": "Enter a valid number.",
   "screen.kuayue.compiler.use_the_target_route_s_traversal_direction": "Use the target route's traversal direction",
   "screen.kuayue.compiler.main_line": "Main line",
+  "screen.kuayue.compiler.exchange_branch_default": "Swap the default path with branch %s",
+  "screen.kuayue.compiler.transfer": "Automatic transfer",
   "screen.kuayue.compiler.siding": "Siding",
   "screen.kuayue.compiler.route_containing_this_track_position": "Route containing this track position ",
   "screen.kuayue.compiler.track_properties": "Track properties ",

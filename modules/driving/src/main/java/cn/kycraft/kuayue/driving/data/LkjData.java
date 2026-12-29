@@ -139,6 +139,10 @@ public final class LkjData {
         }
     }
 
+    /**
+     * A leaving direction denotes a line end. When a switch signal is also present, it is the
+     * outgoing station exit on the following drawing and the compiler includes the approach.
+     */
     public record Connection(
             UUID id,
             UUID previousSignalId,
@@ -156,9 +160,14 @@ public final class LkjData {
             choices = List.copyOf(choices);
         }
 
-        /** Signal-less connections ({@code TRANSFER}) hand over at the route end passed in {@code leaving}. */
+        /** A transfer can be attached to a signal or to a physical end with no signal. */
         public boolean signalled() {
-            return kind != ChoiceKind.TRANSFER;
+            return switchSignalId != null;
+        }
+
+        /** Transfers never create driver input windows. */
+        public boolean selectable() {
+            return signalled() && kind != ChoiceKind.TRANSFER;
         }
     }
 

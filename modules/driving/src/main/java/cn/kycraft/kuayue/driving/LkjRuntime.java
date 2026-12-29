@@ -418,15 +418,25 @@ public final class LkjRuntime {
                 if (junctions.size() != 2 || junctions.stream().anyMatch(j -> !j.switchSignalId().equals(switchSignal)))
                     throw new IllegalArgumentException("切换点连接不唯一");
                 var branch = junctions.stream().filter(j -> j.kind() == LkjData.ChoiceKind.BRANCH).findFirst().orElseThrow();
-                var siding = junctions.stream().filter(j -> j.kind() == LkjData.ChoiceKind.SIDING).findFirst().orElseThrow();
-                UUID branchChoice = selected(branch).id(), sidingChoice = selected(siding).id();
-                var matches = route.combinations().stream().filter(c -> c.switchSignalId().equals(switchSignal)
-                        && c.branchChoiceId().equals(branchChoice) && c.sidingChoiceId().equals(sidingChoice)).toList();
-                if (matches.size() != 1) throw new IllegalArgumentException("支线与侧线组合无效");
-                var combined = matches.getFirst();
-                target = combined.routeId();
-                targetEntry = combined.entryAt();
-                targetDirection = combined.direction().sign();
+                var other = junctions.getFirst() == branch ? junctions.getLast() : junctions.getFirst();
+                var branchChoice = selected(branch);
+                if (other.kind() == LkjData.ChoiceKind.TRANSFER) {
+                    // 00 skips the numbered branches and falls through to the automatic transfer.
+                    var choice = branchChoice.number() == 0 ? other.choices().getFirst() : branchChoice;
+                    target = choice.routeId();
+                    targetEntry = choice.entryAt();
+                    targetDirection = choice.direction().sign();
+                } else {
+                    if (other.kind() != LkjData.ChoiceKind.SIDING) throw new IllegalArgumentException("支线分区重复");
+                    UUID sidingChoice = selected(other).id();
+                    var matches = route.combinations().stream().filter(c -> c.switchSignalId().equals(switchSignal)
+                            && c.branchChoiceId().equals(branchChoice.id()) && c.sidingChoiceId().equals(sidingChoice)).toList();
+                    if (matches.size() != 1) throw new IllegalArgumentException("支线与侧线组合无效");
+                    var combined = matches.getFirst();
+                    target = combined.routeId();
+                    targetEntry = combined.entryAt();
+                    targetDirection = combined.direction().sign();
+                }
             }
             route = data.route(target).orElseThrow();
             entry = targetEntry;
@@ -445,7 +455,7 @@ public final class LkjRuntime {
         List<Permission> result = new ArrayList<>();
         for (Piece piece : pieces)
             for (var junction : route(piece).connections()) {
-                if (!junction.signalled()) continue;
+                if (!junction.selectable()) continue;
                 double a = piece.axis(signal(route(piece), junction.previousSignalId()).at()),
                         b = piece.axis(signal(route(piece), junction.switchSignalId()).at());
                 // A window belongs to the piece approaching B. The outgoing piece starts at B
@@ -676,7 +686,7 @@ public final class LkjRuntime {
         double latest = Double.NEGATIVE_INFINITY;
         for (Piece piece : pieces)
             for (var connection : route(piece).connections()) {
-                if (connection.kind() != kind || !connection.signalled()) continue;
+                if (connection.kind() != kind || !connection.selectable()) continue;
                 double open = piece.axis(signal(route(piece), connection.previousSignalId()).at());
                 double boundary =
                         piece.axis(signal(route(piece), connection.switchSignalId()).at());

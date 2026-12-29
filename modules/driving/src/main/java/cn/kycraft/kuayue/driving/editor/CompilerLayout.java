@@ -1909,7 +1909,9 @@ final class CompilerLayout {
                     } catch (RuntimeException notANumber) {
                         /* reported on confirm */
                     }
-                    hintText[0] = CompilerBranches.numberHint(project(), track, number[0]);
+                    hintText[0] = current != null && typed == 0
+                            ? I18n.get("screen.kuayue.compiler.exchange_branch_default", current.number())
+                            : CompilerBranches.numberHint(project(), track, number[0]);
                     String key = journey[0] + "/" + direction[0] + "/" + track.id();
                     if (key.equals(previous[0])) return;
                     previous[0] = key;
@@ -2046,13 +2048,7 @@ final class CompilerLayout {
     private String signalIdOf(LkjData.Choice choice, LkjData.Track track) {
         var target = project().route(choice.routeId()).orElse(null);
         if (target == null) return "";
-        var candidates = LkjBranches.at(target, track.stationId(), choice.entryAt());
-        return LkjBranches.named(candidates, choice.name())
-                .or(
-                        () ->
-                                candidates.size() == 1
-                                        ? java.util.Optional.of(candidates.getFirst())
-                                        : java.util.Optional.empty())
+        return LkjBranches.targetSignal(target, track.stationId(), choice)
                 .map(signal -> signal.id().toString())
                 .orElse("");
     }
@@ -2359,6 +2355,7 @@ final class CompilerLayout {
             case "TUNNEL" -> I18n.get("screen.kuayue.compiler.tunnel");
             case "BRANCH" -> I18n.get("screen.kuayue.compiler.branch");
             case "SIDING" -> I18n.get("screen.kuayue.compiler.siding");
+            case "TRANSFER" -> I18n.get("screen.kuayue.compiler.transfer");
             case "true" -> I18n.get("screen.kuayue.compiler.yes");
             case "false" -> I18n.get("screen.kuayue.compiler.no");
             case "1" -> I18n.get("screen.kuayue.compiler.increasing");

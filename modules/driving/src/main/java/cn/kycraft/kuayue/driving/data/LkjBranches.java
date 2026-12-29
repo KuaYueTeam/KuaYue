@@ -5,22 +5,8 @@ import static cn.kycraft.kuayue.driving.data.LkjData.*;
 import java.util.*;
 
 /**
- * Branch (支线) records over the existing {@link Connection}/{@link Choice} schema.
- *
- * <p>One source stock owns at most one {@code BRANCH} connection, stored on the route that owns
- * that stock record (its {@code pathRouteId}, or the route containing the record when null).
- * Several branches are several {@link Choice} rows under that one connection: two BRANCH
- * connections at the same switch signal would be read by {@code LkjRuntime.build} as several
- * junctions at one place and wrongly demand a {@link CombinedChoice}.
- *
- * <p>The number-0 choice is the "continue this route" default. It always exists, is the
- * connection's {@code defaultChoiceId}, and is hidden from the editor list; only positive
- * numbers are editable. A target uses only existing Choice fields: {@code routeId} is the target
- * route, {@code entryAt} is the target EXIT signal's coordinate on that route, {@code direction}
- * is that route's direction, and {@code name} keeps the target signal number. The signal number
- * is not redundant truth for route/direction: it is the only way a shared coordinate
- * (co-located signals, or two signals at the same metre) can be read back to one signal. The
- * target journey number and line direction are re-read from the target route.
+ * A directional signal section owns its numbered branches. A stock's 支 button edits the
+ * section ending at its exit. Branch 00 follows the default path, including any transfer.
  */
 public final class LkjBranches {
     private LkjBranches() {}
@@ -173,28 +159,17 @@ public final class LkjBranches {
         return candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty();
     }
 
-    /**
-     * Whether the stored Choice fields can express this exact target.
-     *
-     * <p>A branch target is persisted as routeId + entryAt + direction + the signal number in the
-     * name. Two same-named EXIT signals at the same coordinate on one route are indistinguishable
-     * in that representation, so the compiler must refuse at confirm time instead of saving a
-     * record that can only fail later. Only a differing number keeps a shared coordinate lossless.
-     */
+    /** Do not offer two identically labelled exits at an indistinguishable location in the stock picker. */
     public static Optional<String> identityProblem(Route target, UUID stationId, Signal signal) {
         if (target == null || signal == null) return Optional.of("目标出站信号机无效");
-        // Mirror the read-back exactly: the candidate set is the station-scoped coordinate lookup,
-        // which is what a later edit and the display will resolve against.
         var candidates = at(target, stationId, signal.at());
         var collisions =
                 candidates.stream().filter(value -> value.number().equals(signal.number())).toList();
-        // A differing number is exactly what lets the stored record find its signal again, so a
-        // shared coordinate is fine; only a repeated number at one place is truly unrepresentable.
         if (collisions.size() > 1)
             return Optional.of(
                     "该位置有同编号出站信号机 "
                             + signal.number()
-                            + "，现有连接记录无法区分，请在编制资料中区分编号或位置");
+                            + "，请在编制资料中区分编号或位置");
         return Optional.empty();
     }
 
@@ -248,13 +223,13 @@ public final class LkjBranches {
         return new Outcome(route, signal, "");
     }
 
-    /** A is the nearest same-direction signal strictly before the stock's own exit signal B. */
+    /** The input window starts at the closest preceding signal facing the same direction. */
     public static Signal previousSignal(Route owner, Signal switchSignal) {
         if (switchSignal == null) return null;
         return owner.signals().stream()
                 .filter(signal -> signal.direction() == switchSignal.direction())
-                .filter(signal -> signal.at() < switchSignal.at() - EPSILON)
-                .max(Comparator.comparingDouble(Signal::at))
+                .filter(signal -> (switchSignal.at() - signal.at()) * switchSignal.direction().sign() > EPSILON)
+                .max(Comparator.comparingDouble(s -> s.at() * switchSignal.direction().sign()))
                 .orElse(null);
     }
 
@@ -264,16 +239,22 @@ public final class LkjBranches {
                 UUID.randomUUID(), 0, CONTINUATION, owner.id(), switchSignal.at(), owner.direction(), switchSignal.id());
     }
 
+    /** Look up the stored signal identity before falling back to an unbound coordinate. */
+    public static Optional<Signal> targetSignal(Route target, UUID stationId, Choice choice) {
+        var candidates = at(target, stationId, choice.entryAt());
+        if (choice.targetSignalId() != null)
+            return candidates.stream().filter(s -> choice.targetSignalId().equals(s.id())).findFirst();
+        return named(candidates, choice.name())
+                .or(() -> candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty());
+    }
+
     /** "支 X 转 Y 上行 信号 Z", the compiler record-list format for one positive branch. */
     public static String describe(Project project, UUID stationId, Choice choice) {
         String prefix = "支 " + choice.number();
         var target = project.route(choice.routeId()).orElse(null);
         if (target == null) return prefix + " 目标径路引用失效";
         int journeyNumber = project.journeyFor(target.id()).map(Journey::number).orElse(target.number());
-        var candidates = at(target, stationId, choice.entryAt());
-        var signal =
-                named(candidates, choice.name())
-                        .or(() -> candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty());
+        var signal = targetSignal(target, stationId, choice);
         String number =
                 signal.map(Signal::number)
                         .orElseGet(
@@ -300,9 +281,12 @@ public final class LkjBranches {
                         .findFirst()
                         .orElse(null);
         var track = sourceTrack(project, owner, connection).orElse(null);
-        // Only a stock-owned branch is the 支 protocol's output. A hand-written branch partition
-        // with no source stock keeps its previous tolerance so old projects still compile; the
-        // generic connection checks and number checks above already cover it.
+        // Generic partitions can end at a block signal. Only the stock shortcut requires
+        // station-specific exit references.
+        var defaults = connection.choices().stream().filter(choice -> choice.number() == 0).toList();
+        if (defaults.size() > 1) problems.add("默认支线记录重复");
+        if (defaults.size() == 1 && !defaults.getFirst().id().equals(connection.defaultChoiceId()))
+            problems.add("支线 00 必须是默认选项");
         if (track == null) return List.copyOf(problems);
         if (switchSignal == null) problems.add("切换信号机不属于当前径路");
         else if (!switchSignal.id().equals(track.exitSignalId()))
@@ -312,24 +296,14 @@ public final class LkjBranches {
             problems.add("切换信号机前没有同方向信号机");
         else if (previous != null && !previous.id().equals(connection.previousSignalId()))
             problems.add("前一信号机不是本径路同方向最近信号");
-        var defaults = connection.choices().stream().filter(choice -> choice.number() == 0).toList();
-        if (defaults.size() != 1) {
-            problems.add(defaults.isEmpty() ? "缺少本线默认支线记录" : "本线默认支线记录重复");
-        } else {
-            var value = defaults.getFirst();
-            if (!value.id().equals(connection.defaultChoiceId()))
-                problems.add("本线默认支线必须是默认选项");
-            if (!value.routeId().equals(owner.id()))
-                problems.add("本线默认支线必须继续当前股道所属交路");
-            if (value.direction() != owner.direction())
-                problems.add("本线默认支线方向与当前径路不一致");
-            if (switchSignal != null
-                    && (!Double.isFinite(value.entryAt())
-                            || Math.abs(value.entryAt() - switchSignal.at()) > EPSILON))
-                problems.add("本线默认支线必须从本股道出站信号机继续");
-        }
+        if (defaults.isEmpty()) problems.add("缺少默认支线记录");
         for (var choice : connection.choices()) {
-            if (choice.number() <= 0) continue;
+            if (choice.number() == 0 && choice.routeId().equals(owner.id())) {
+                if (switchSignal == null || !Double.isFinite(choice.entryAt())
+                        || Math.abs(choice.entryAt() - switchSignal.at()) > EPSILON)
+                    problems.add("本线默认支线必须从本股道出站信号机继续");
+                continue;
+            }
             String where = "支线 " + choice.number();
             var target = project.route(choice.routeId()).orElse(null);
             if (target == null) {
@@ -340,14 +314,15 @@ public final class LkjBranches {
                 problems.add(where + " 目标径路不属于已编制交路，无法反查交路号");
             if (choice.direction() != target.direction())
                 problems.add(where + " 接入方向与目标径路不一致");
-            var candidates = at(target, track == null ? null : track.stationId(), choice.entryAt());
+            var candidates = at(target, track.stationId(), choice.entryAt());
             if (candidates.isEmpty()) {
                 problems.add(where + " 目标位置没有出站信号机");
                 continue;
             }
             var matches =
-                    choice.name().isBlank()
-                            ? candidates
+                    choice.targetSignalId() != null
+                            ? candidates.stream().filter(s -> s.id().equals(choice.targetSignalId())).toList()
+                            : choice.name().isBlank() ? candidates
                             : candidates.stream()
                                     .filter(signal -> signal.number().equals(choice.name()))
                                     .toList();

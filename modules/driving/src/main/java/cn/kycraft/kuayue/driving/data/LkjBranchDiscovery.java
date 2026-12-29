@@ -12,11 +12,18 @@ import java.util.*;
 final class LkjBranchDiscovery {
     private LkjBranchDiscovery() {}
 
-    private record Exit(Route route, Signal signal, LkjSurveyData.Path path) {}
+    private record Anchor(Route route, Signal signal, LkjSurveyData.Path path) {}
+    private enum Relation { NONE, SPLIT, CONTINUES }
+    record Review(Project project, List<Turn> turns) {}
 
-    /** On creation check old paths towards the new ones. Updating either end can discover the link again. */
     static List<Turn> find(Project project, Set<UUID> changed, boolean created) {
-        var exits = new LinkedHashMap<UUID, List<Exit>>();
+        return review(project, changed, created).turns();
+    }
+
+    /** On creation check old paths towards new ones. An update checks both directions. */
+    static Review review(Project project, Set<UUID> changed, boolean created) {
+        var signals = new LinkedHashMap<UUID, List<Anchor>>();
+        var main = new ArrayList<Route>();
         for (var journey : project.journeys()) {
             if (journey.reverse()) continue;
             for (var direction : LineDirection.values()) {
@@ -24,39 +31,94 @@ final class LkjBranchDiscovery {
                 if (route == null) continue;
                 var path = project.survey().path(route.id()).orElse(null);
                 if (path == null) continue;
-                for (var signal : LkjBranches.exits(route, null)) {
-                    if (signal.stationId() == null || signal.at() >= route.length() - EPSILON) continue;
-                    exits.computeIfAbsent(signal.equipment(), k -> new ArrayList<>()).add(new Exit(route, signal, path));
+                main.add(route);
+                for (var signal : route.signals()) {
+                    if (!anchor(route, signal)) continue;
+                    signals.computeIfAbsent(signal.equipment(), k -> new ArrayList<>()).add(new Anchor(route, signal, path));
                 }
             }
         }
         var result = new ArrayList<Turn>();
-        for (var group : exits.values()) {
+        for (var group : signals.values()) {
             if (group.size() < 2) continue;
             for (var from : group) {
                 boolean sourceChanged = changed.contains(from.route.journeyId());
-                if ((created && sourceChanged) || LkjBranches.previousSignal(from.route, from.signal) == null) continue;
+                if (created && sourceChanged) continue;
                 var numbers = new HashSet<Integer>();
                 var targets = new HashSet<UUID>();
-                for (var c : from.route.connections())
-                    if (from.signal.id().equals(c.switchSignalId()))
-                        for (var choice : c.choices()) {
-                            numbers.add(choice.number());
-                            targets.add(choice.routeId());
-                        }
+                boolean automatic = false;
+                for (var c : from.route.connections()) {
+                    if (!from.signal.id().equals(c.switchSignalId())) continue;
+                    automatic |= c.kind() == ChoiceKind.TRANSFER;
+                    for (var choice : c.choices()) {
+                        numbers.add(choice.number());
+                        targets.add(choice.routeId());
+                    }
+                }
+                var candidates = new LinkedHashMap<UUID, Relation>();
                 for (var to : group) {
                     if (from.route.journeyId().equals(to.route.journeyId())
                             || (!sourceChanged && !changed.contains(to.route.journeyId()))
-                            || !from.signal.stationId().equals(to.signal.stationId())
-                            || targets.contains(to.route.id()) || !diverges(from, to)) continue;
+                            || !Objects.equals(from.signal.stationId(), to.signal.stationId())
+                            || targets.contains(to.route.id())) continue;
+                    var relation = relation(from, to);
+                    if (relation != Relation.NONE) candidates.put(to.route.id(), relation);
+                }
+                if (!automatic) {
+                    var continuation = candidates.entrySet().stream().filter(e -> e.getValue() == Relation.CONTINUES)
+                            .map(Map.Entry::getKey).findFirst().orElse(null);
+                    if (continuation != null) {
+                        project = LkjBranchEdits.connect(project, from.route.id(), from.signal.id(), continuation, 0);
+                        candidates.remove(continuation);
+                    }
+                }
+                if (LkjBranches.previousSignal(from.route, from.signal) == null) continue;
+                for (var target : candidates.keySet()) {
                     int number = 1;
                     while (!numbers.add(number)) number++;
-                    targets.add(to.route.id());
-                    result.add(new Turn(from.route.id(), from.signal.id(), to.route.id(), number));
+                    result.add(new Turn(from.route.id(), from.signal.id(), target, number));
                 }
             }
         }
-        return List.copyOf(result);
+        for (var from : main) {
+            if (from.stations().stream().noneMatch(s -> s.stationId().equals(from.endStationId())
+                    && Math.abs(s.at() - from.length()) <= EPSILON)) continue;
+            boolean sourceChanged = changed.contains(from.journeyId());
+            if (created && sourceChanged) continue;
+            var owner = project.route(from.id()).orElseThrow();
+            var terminal = owner.connections().stream().filter(c -> c.leaving() != null && c.kind() == ChoiceKind.TRANSFER)
+                    .findFirst().orElse(null);
+            var targets = new HashSet<UUID>();
+            var numbers = new HashSet<Integer>();
+            for (var connection : owner.connections()) if (LkjStationTransfer.ahead(connection))
+                for (var choice : connection.choices()) {
+                    targets.add(choice.routeId());
+                    numbers.add(choice.number());
+                }
+            for (var to : main) {
+                if (owner.connections().stream().anyMatch(c -> c.kind() == ChoiceKind.TRANSFER
+                        && c.choices().stream().anyMatch(v -> v.routeId().equals(to.id())))) continue;
+                if (from.journeyId().equals(to.journeyId()) || targets.contains(to.id())
+                        || !sourceChanged && !changed.contains(to.journeyId())) continue;
+                var exit = LkjStationTransfer.exit(project, owner, to);
+                if (exit == null) continue;
+                if (terminal == null) {
+                    project = LkjBranchEdits.connect(project, owner.id(), exit.id(), to.id(), 0);
+                    owner = project.route(owner.id()).orElseThrow();
+                    terminal = owner.connections().getLast();
+                } else if (exit.id().equals(terminal.switchSignalId()) && terminal.previousSignalId() != null) {
+                    int number = 1;
+                    while (!numbers.add(number)) number++;
+                    result.add(new Turn(owner.id(), exit.id(), to.id(), number));
+                }
+            }
+        }
+        return new Review(project, List.copyOf(result));
+    }
+
+    private static boolean anchor(Route route, Signal signal) {
+        return signal.sourceSignalId() != null && signal.direction() == route.direction()
+                && signal.kind() != SignalKind.ENTRY && signal.at() > EPSILON;
     }
 
     private static List<Leg> tail(LkjSurveyData.Path path, double skip) {
@@ -75,12 +137,13 @@ final class LkjBranchDiscovery {
         return legs;
     }
 
-    // A shorter journey, a different split of the same rail and an earlier shared exit are not branches.
-    private static boolean diverges(Exit from, Exit to) {
+    // Match physical metres rather than the number of legs in each survey. Only the last
+    // shared signal before the split (or the terminating line's end) owns the decision.
+    private static Relation relation(Anchor from, Anchor to) {
         var origin = from.path.pointAt(from.signal.at()).orElse(null);
         var destination = to.path.pointAt(to.signal.at()).orElse(null);
         if (origin == null || destination == null
-                || origin.point().xyz().distanceTo(destination.point().xyz()) > EPSILON) return false;
+                || origin.point().xyz().distanceTo(destination.point().xyz()) > EPSILON) return Relation.NONE;
         var first = tail(from.path, from.signal.at());
         var second = tail(to.path, to.signal.at());
         int i = 0, j = 0;
@@ -92,13 +155,7 @@ final class LkjBranchDiscovery {
             double dr = Math.signum(right.to() - right.from());
             if (!left.edge().equals(right.edge()) || dl != dr
                     || Math.abs(left.from() + dl * a - right.from() - dr * b) > EPSILON) {
-                for (var exit : LkjBranches.exits(from.route, null)) {
-                    double offset = exit.at() - from.signal.at();
-                    if (offset > EPSILON && offset <= shared + EPSILON
-                            && to.route.signals().stream().anyMatch(s -> s.equipment().equals(exit.equipment())
-                            && Math.abs(s.at() - to.signal.at() - offset) <= EPSILON)) return false;
-                }
-                return true;
+                break;
             }
             double step = Math.min(left.length() - a, right.length() - b);
             shared += step;
@@ -107,6 +164,17 @@ final class LkjBranchDiscovery {
             if (a >= left.length() - EPSILON) { i++; a = 0; }
             if (b >= right.length() - EPSILON) { j++; b = 0; }
         }
-        return false;
+        if (j == second.size()) return Relation.NONE;
+        for (var signal : from.route.signals()) {
+            double offset = signal.at() - from.signal.at();
+            if (!anchor(from.route, signal) || offset <= EPSILON || offset > shared + EPSILON) continue;
+            if (to.route.signals().stream().anyMatch(s -> anchor(to.route, s)
+                    && s.equipment().equals(signal.equipment())
+                    && Math.abs(s.at() - to.signal.at() - offset) <= EPSILON)) return Relation.NONE;
+        }
+        if (i < first.size()) return Relation.SPLIT;
+        // A short journey on the same line remains short.
+        if (Objects.equals(from.route.lineId(), to.route.lineId())) return Relation.NONE;
+        return Relation.CONTINUES;
     }
 }

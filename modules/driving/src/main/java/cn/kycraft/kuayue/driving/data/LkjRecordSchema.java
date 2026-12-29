@@ -55,7 +55,7 @@ public final class LkjRecordSchema {
                 case LINE_DIRECTION -> List.of("UP", "DOWN");
                 case SIGNAL_KIND -> List.of("ENTRY", "EXIT", "BLOCK", "CHAIN");
                 case FACILITY_KIND -> List.of("CROSSING", "BRIDGE", "TUNNEL");
-                case CHOICE_KIND -> List.of("BRANCH", "SIDING");
+                case CHOICE_KIND -> List.of("BRANCH", "SIDING", "TRANSFER");
                 case BOOLEAN -> List.of("false", "true");
                 case SIGN -> List.of("1", "-1");
                 default -> List.of();

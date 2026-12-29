@@ -523,7 +523,8 @@ public final class LkjProjectEdits {
                     throw new IllegalArgumentException("不能移动已有选项所属分区");
                 int number =
                         v.text("number").isBlank()
-                                ? choices.stream().mapToInt(Choice::number).max().orElse(0) + 1
+                                ? connection.kind() == ChoiceKind.TRANSFER ? 0
+                                        : choices.stream().mapToInt(Choice::number).max().orElse(0) + 1
                                 : v.integer("number");
                 var targetRoute = p.route(v.identity("route"))
                         .orElseThrow(() -> new IllegalArgumentException("目标径路不存在"));
@@ -536,6 +537,8 @@ public final class LkjProjectEdits {
                                 v.number("entryAt"),
                                 v.enumeration("direction", Direction.class),
                                 LkjSurveyEdits.target(targetRoute, v.number("entryAt"), v.text("name")));
+                if (ix >= 0 && number == 0 && choices.get(ix).number() > 0 && connection.kind() == ChoiceKind.BRANCH)
+                    return LkjBranchEdits.makeDefault(p, r, connection, choices.get(ix), choice);
                 set(choices, ix, choice);
                 b.connections.set(
                         ci,
@@ -547,7 +550,7 @@ public final class LkjProjectEdits {
                                 connection.defaultChoiceId() == null
                                         ? choice.id()
                                         : connection.defaultChoiceId(),
-                                choices));
+                                choices, connection.leaving()));
             }
             default -> throw new IllegalArgumentException("记录类型无效");
         }
@@ -610,7 +613,7 @@ public final class LkjProjectEdits {
                                     c.switchSignalId(),
                                     c.kind(),
                                     nextDefault,
-                                    kept));
+                                    kept, c.leaving()));
                 }
                 var nextCombinations =
                         r.combinations().stream()
@@ -727,7 +730,7 @@ public final class LkjProjectEdits {
                                 c.switchSignalId(),
                                 c.kind(),
                                 nextDefault,
-                                choices));
+                                choices, c.leaving()));
             }
             default -> throw new IllegalArgumentException();
         }

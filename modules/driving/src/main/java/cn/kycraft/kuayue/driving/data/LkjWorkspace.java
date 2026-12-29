@@ -823,9 +823,9 @@ public final class LkjWorkspace {
         if (updated != null) changed.add(updated);
         else for (var j : next.journeys())
             if (!j.reverse() && project.journey(j.id()).isEmpty()) changed.add(j.id());
-        var turns = LkjBranchDiscovery.find(next, changed, updated == null);
-        plan = LkjJourneyPlan.review(List.of(), turns, changed.getLast());
-        project = next;
+        var review = LkjBranchDiscovery.review(next, changed, updated == null);
+        plan = LkjJourneyPlan.review(List.of(), review.turns(), changed.getLast());
+        project = review.project();
     }
 
     private Map<Integer, Integer> selected(List<String> values, int size) {

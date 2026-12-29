@@ -11,6 +11,7 @@ public final class LkjCompileScope {
 
     /** Leave references intact so a branch into a disabled journey fails validation. */
     public static Project prepare(Project project) {
+        project = LkjStationTransfer.compile(project);
         var inactive = new HashSet<UUID>();
         for (var journey : project.journeys()) if (journey.inactive()) inactive.add(journey.id());
         if (inactive.isEmpty()) return project;

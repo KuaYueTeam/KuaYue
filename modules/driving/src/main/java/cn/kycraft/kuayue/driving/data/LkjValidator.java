@@ -10,6 +10,16 @@ public final class LkjValidator {
     private LkjValidator() {}
 
     public static List<Issue> check(Project project) {
+        Project compiled;
+        try {
+            compiled = LkjStationTransfer.compile(project);
+        } catch (IllegalArgumentException invalid) {
+            return List.of(new Issue(Severity.ERROR, "交路转移", invalid.getMessage()));
+        }
+        return validate(compiled);
+    }
+
+    private static List<Issue> validate(Project project) {
         var errors = new ArrayList<Issue>();
         var included = project.routes();
         var referencedStations = new HashSet<UUID>();
@@ -176,22 +186,42 @@ public final class LkjValidator {
                 }
                 var entrySignal = signals.get(track.entrySignalId());
                 var mainExit = signals.get(track.mainExitSignalId());
-                if (!stockSignal(entrySignal, track, r, SignalKind.ENTRY) || !stockSignal(mainExit, track, r, SignalKind.EXIT))
+                // A main path beginning or ending at the station centre does not travel
+                // the opposite fan. Validate only the side actually used by this stock.
+                boolean startsHere = track.mainLine() && track.entrySignalId() == null && track.from() != null
+                        && Math.abs(track.from()) < 1e-6 && track.stationId().equals(r.startStationId())
+                        && r.stations().stream().anyMatch(s -> s.stationId().equals(track.stationId())
+                                && Math.abs(s.at()) < 1e-6);
+                boolean endsHere = track.mainLine() && track.exitSignalId() == null && track.to() != null
+                        && track.stationId().equals(r.endStationId()) && r.stations().stream().anyMatch(
+                                s -> s.stationId().equals(track.stationId()) && Math.abs(s.at() - track.to()) < 1e-6);
+                if ((!startsHere && !stockSignal(entrySignal, track, r, SignalKind.ENTRY))
+                        || (!endsHere && !stockSignal(mainExit, track, r, SignalKind.EXIT)))
                     error(errors, where, "进站或正线出站引用不属于本站本方向主径路");
                 final var actualPath = stockPath;
-                if (track.exitSignalId() == null || actualPath.signals().stream()
-                        .noneMatch(signal -> signal.id().equals(track.exitSignalId()) && stockSignal(signal, track, actualPath, SignalKind.EXIT)))
+                if (!endsHere && (track.exitSignalId() == null || actualPath.signals().stream()
+                        .noneMatch(signal -> signal.id().equals(track.exitSignalId()) && stockSignal(signal, track, actualPath, SignalKind.EXIT))))
                     error(errors, where, "股道出站引用不属于股道实际径路");
-                for (Double at : Arrays.asList(track.from(), track.to(), track.entryTurnoutAt(), track.exitTurnoutAt())) {
+                var points = new ArrayList<>(Arrays.asList(track.from(), track.to()));
+                var distances = new ArrayList<Double>();
+                if (!startsHere) {
+                    points.add(track.entryTurnoutAt());
+                    distances.add(track.entryDistance());
+                }
+                if (!endsHere) {
+                    points.add(track.exitTurnoutAt());
+                    distances.add(track.exitDistance());
+                }
+                for (Double at : points) {
                     if (at == null) error(errors, where, "股道范围或岔尖位置尚未编制");
                     else point(at, stockPath, where, errors);
                 }
                 if (track.from() != null && track.to() != null && track.from() >= track.to())
                     error(errors, where, "股道起止范围无效");
-                for (Double distance : Arrays.asList(track.entryDistance(), track.exitDistance()))
+                for (Double distance : distances)
                     if (distance == null || !finite(distance) || distance < 0)
                         error(errors, where, "进岔或出岔距离尚未编制或无效");
-                if (track.correctionDistance() == null || !finite(track.correctionDistance()))
+                if (!startsHere && !endsHere && (track.correctionDistance() == null || !finite(track.correctionDistance())))
                     error(errors, where, "修正距离尚未编制或无效");
             }
             var groups = r.connections().stream().filter(Connection::signalled).collect(java.util.stream.Collectors.groupingBy(Connection::switchSignalId));
@@ -199,7 +229,14 @@ public final class LkjValidator {
                 if (group.getValue().size() <= 1) continue;
                 var branches = group.getValue().stream().filter(c -> c.kind() == ChoiceKind.BRANCH).toList();
                 var sidings = group.getValue().stream().filter(c -> c.kind() == ChoiceKind.SIDING).toList();
-                if (branches.size() != 1 || sidings.size() != 1) {
+                if (group.getValue().size() == 2 && branches.size() == 1 && sidings.isEmpty()) {
+                    var branch = branches.getFirst();
+                    if (branch.choices().stream().noneMatch(v -> v.number() == 0 && v.id().equals(branch.defaultChoiceId())
+                            && v.routeId().equals(r.id())))
+                        error(errors, loc + "/分区 " + group.getKey(), "同分区有自动转移时，支线 00 应交由自动转移接续");
+                    continue;
+                }
+                if (group.getValue().size() != 2 || branches.size() != 1 || sidings.size() != 1) {
                     error(errors, loc + "/组合 " + group.getKey(), "同一分界的支线或侧线分区重复");
                     continue;
                 }
@@ -225,20 +262,22 @@ public final class LkjValidator {
                     if (combination.direction() != target.direction()) error(errors, where, "组合接入方向无效");
                 }
             }
+            var terminals = new HashSet<Direction>();
             for (var c : r.connections()) {
                 String where = loc + "/连接记录 " + (r.connections().indexOf(c) + 1);
+                boolean automatic = c.kind() == ChoiceKind.TRANSFER;
+                if (automatic && c.choices().size() != 1) error(errors, where, "自动转移须有且仅有一个目标");
                 if (!c.signalled()) {
-                    if (c.leaving() == null || c.choices().size() != 1
-                            || !c.choices().getFirst().id().equals(c.defaultChoiceId()))
-                        error(errors, where, "跨线转移须有一个目标且指明离开方向");
+                    if (!automatic || c.previousSignalId() != null || c.leaving() != r.direction()
+                            || !terminals.add(c.leaving()))
+                        error(errors, where, "径路末端仅允许一个本方向的自动转移");
                 } else {
-                var a = signals.get(c.previousSignalId());
-                var b = signals.get(c.switchSignalId());
-                if (a == null
-                        || b == null
-                        || a.direction() != b.direction()
-                        || a.direction().sign() * (b.at() - a.at()) <= 0)
-                    error(errors, where, "分区信号引用或方向无效");
+                    var a = signals.get(c.previousSignalId());
+                    var b = signals.get(c.switchSignalId());
+                    if (c.leaving() != null || b == null || b.direction() != r.direction()
+                            || ((!automatic || c.previousSignalId() != null) && (a == null
+                            || a.direction() != b.direction() || a.direction().sign() * (b.at() - a.at()) <= 0)))
+                        error(errors, where, "分区信号引用或方向无效");
                 }
                 if (c.choices().stream().noneMatch(v -> v.id().equals(c.defaultChoiceId())))
                     error(errors, where, "缺少有效默认连接");
@@ -284,8 +323,7 @@ public final class LkjValidator {
 
     /**
      * A positive number selects one option, and the runtime takes the first match, so a repeated
-     * number would silently pick the first record. A branch connection also owns exactly one
-     * hidden number-0 continuation, which other kinds must not use.
+     * number would silently pick the first record. Only siding numbers must be positive.
      */
     private static void choiceIdentities(Connection connection, String where, List<Issue> out) {
         var ids = new HashSet<UUID>();
@@ -294,9 +332,9 @@ public final class LkjValidator {
             String at = where + "/选项 " + choice.number();
             if (!ids.add(choice.id())) error(out, at, "身份重复");
             if (choice.number() < 0) error(out, at, "号码无效: " + choice.number());
-            else if (connection.kind() != ChoiceKind.BRANCH && choice.number() == 0)
+            else if (connection.kind() == ChoiceKind.SIDING && choice.number() == 0)
                 error(out, at, "号码无效: 0");
-            else if (choice.number() > 0 && !numbers.add(choice.number()))
+            else if (!numbers.add(choice.number()))
                 error(out, at, "号码无效或重复: " + choice.number());
         }
     }

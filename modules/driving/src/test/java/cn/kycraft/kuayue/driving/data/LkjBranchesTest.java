@@ -167,6 +167,24 @@ class LkjBranchesTest {
     }
 
     @Test
+    void editingAnExistingStockBranchToZeroExchangesTheDefaultWithoutDroppingAnOption() {
+        var p = fixture();
+        var stock = stockTrack(p);
+        var linked = apply(p, List.of(stock), "4", "1", "UP", TARGET_EXIT);
+        var choice = only(linked, stock).choices().getLast();
+        var edited = LkjBranchEdits.update(linked, null, stock, choice.id(),
+                new LkjBranchEdits.Draft("00", "1", "UP", TARGET_EXIT));
+        assertTrue(edited.accepted(), edited.problem());
+        var result = only(edited.project(), stock);
+        assertEquals(choice.id(), result.defaultChoiceId());
+        assertEquals(TARGET_EXIT, result.choices().getFirst().targetSignalId());
+        assertEquals(4, result.choices().getLast().number());
+        assertEquals(EXIT, result.choices().getLast().targetSignalId());
+        assertTrue(LkjValidator.check(edited.project()).stream().noneMatch(i -> i.severity() == Severity.ERROR),
+                () -> LkjValidator.check(edited.project()).toString());
+    }
+
+    @Test
     void aBlankOrZeroNumberIsRefusedAndTheUserNeverCreatesTheContinuation() {
         var project = fixture();
         var trackId = stockTrack(project);
