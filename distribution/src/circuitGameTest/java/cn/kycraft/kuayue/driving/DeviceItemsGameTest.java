@@ -558,7 +558,7 @@ public final class DeviceItemsGameTest {
         h.assertTrue(menu.state()==be.state && menu.isStillValid(p),"not the installed console");
         var expected = new LkjPanels.Page[]{LkjPanels.Page.CURRENT_NOTICE,LkjPanels.Page.CONDITIONS,LkjPanels.Page.NOTICES,LkjPanels.Page.STATUS,LkjPanels.Page.MAINTENANCE_QUERY,LkjPanels.Page.SETTINGS_QUERY,LkjPanels.Page.TESTS};
         int req=0;
-        for(int n=1;n<=7;n++) {
+        for (int n = 1; n <= expected.length; n++) {
             for(var key : List.of("query",String.valueOf(n),"cancel")) {
                 var dev=(LkjInstrument)be.devices().stationaryRuntime(id);
                 menu.action(id,key,0,dev.epoch(),++req);
@@ -586,7 +586,8 @@ public final class DeviceItemsGameTest {
         menu.action(null, "handle0", 5, 0, ++req);
         h.assertTrue(be.state.keyed() && be.state.power == 2, "old menu after dismount");
         p.closeContainer();
-        System.out.println("REVIEW3133 LKJ queries, key transfer and dismounted controls passed");
+        System.out.println("REVIEW3133 seats=1 LKJ query pages=" + expected.length
+                + ", key transfer and dismounted controls passed");
         h.succeed();
     }
 }
