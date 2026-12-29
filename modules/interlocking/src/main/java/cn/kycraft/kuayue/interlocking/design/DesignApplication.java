@@ -119,7 +119,7 @@ public final class DesignApplication {
     }
     private final State state;
 
-    private Preview preview(List<SurveyDocument> incoming, byte[] data) {
+    private Preview preview(List<SurveyDocument> incoming, byte[] data) throws IOException {
         if (current() == null) throw new IllegalArgumentException("请先打开工程");
         var edits = data.length == 0 ? current().edits.copy() : DesignFiles.decodeEdits(data);
         if (edits.draft != null) throw new IllegalArgumentException("模板不能更新底图");
@@ -138,7 +138,9 @@ public final class DesignApplication {
             available.put(sheet.id(), old == null ? sheet : sheet.inScanOrderOf(old));
         }
         if (seen.isEmpty()) throw new IllegalArgumentException("扫描件中没有可更新或新增的图幅");
-        return new Preview(before, new InterlockingProject(List.copyOf(available.values()), edits.copy()));
+        var candidate = edits.copy();
+        if (!edits.instances.isEmpty()) DesignProposal.identifyStandardParts(before, candidate, standards().values());
+        return new Preview(before, new InterlockingProject(List.copyOf(available.values()), candidate));
     }
 
     public DesignApplication(Host host) {

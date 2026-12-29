@@ -20,7 +20,7 @@ public final class ResurveyExamples {
         return sheet.document.freeze();
     }
 
-    public enum Edit { REORDER, REMARK, DIVIDE, SHORTEN, BREAK, MAIN_JOINT, SHUNT, SWAP_TERMINALS, REPLACE_EXIT }
+    public enum Edit { REORDER, REMARK, DIVIDE, SHORTEN, BREAK, MAIN_JOINT, SHUNT, SWAP_TERMINALS, REPLACE_EXIT, CROSSOVER_JOINT }
 
     public static SurveyDocument edit(SurveyDocument source, Edit edit) {
         var doc = source.copyForRevision();
@@ -35,6 +35,8 @@ public final class ResurveyExamples {
                 Collections.rotate(gates, 2);
                 Collections.rotate(joints, 3);
             }
+            case CROSSOVER_JOINT -> joints.add(new Insulator(rails.stream().filter(r -> r.edge().equals("13_11"))
+                    .findFirst().orElseThrow().point(80), UUID.randomUUID()));
             case MAIN_JOINT -> joints.add(new Insulator(rails.get(1).point(40), UUID.randomUUID()));
             case SHUNT -> gates.add(new Gate(rails.get(7).point(60), true, SignalKind.SHUNT,
                     UUID.randomUUID(), "D1", Preset.SHUNT.configuration()));

@@ -36,37 +36,54 @@ public final class DesignOperations {
 
     // Standard units such as LXZ and LXF refer back to each other. They may leave
     // together only after every connection to the rest of the drawing is clear.
-    static String removalBlocker(InterlockingProject p, Set<String> ids) {
+    record Blocker(String label, Page page) {}
+
+    static Blocker removalBlocker(InterlockingProject p, Set<String> ids) {
         var e = p.edits;
         for (String id : ids) {
             if (!e.instances.containsKey(id) || !e.diagram.origins().containsKey(id))
-                return "非生成组合 " + p.name(id);
-            if (e.diagram.groups().containsValue(id)) return "子组合 " + p.name(id);
+                return new Blocker("非生成组合 " + p.name(id), null);
+            if (e.diagram.groups().containsValue(id)) return new Blocker("子组合 " + p.name(id), null);
             // Inherited role feeds (e.g. DY collecting requests) are recomputed
             // when their contributing unit leaves. Check the actual authored
             // connections below, plus circuit-board reads outside those pages.
             for (var ref : p.references(id,null))
-                if (!ids.contains(ref.page().owner()) && ref.page().member().startsWith("%")) return ref.title();
+                if (!ids.contains(ref.page().owner()) && ref.page().member().startsWith("%")) return new Blocker(ref.title(), ref.page());
         }
         for (var wire : DiagramData.connections(p))
             if (ids.contains(wire.a().owner()) || ids.contains(wire.b().owner()))
-                return p.name(wire.a().owner()) + " ↔ " + p.name(wire.b().owner());
-        for (var entry : e.instances.entrySet())
-            if (!ids.contains(entry.getKey()) && entry.getValue().children().values().stream()
-                    .anyMatch(c -> ids.contains(c.target()))) return p.name(entry.getKey());
-        for (var entry : e.graphs.entrySet()) {
-            var owner = Page.parse(entry.getKey()).owner();
-            if (ids.contains(owner) || entry.getValue().nodes.stream()
-                    .anyMatch(n -> n.op == LogicGraph.Op.READ && ids.contains(n.target))) return p.name(owner);
+                return new Blocker(p.name(wire.a().owner()) + " ↔ " + p.name(wire.b().owner())
+                        + " · " + wire.circuit(), null);
+        for (var entry : e.instances.entrySet()) {
+            var owner = entry.getKey();
+            if (ids.contains(owner)) continue;
+            for (var child : entry.getValue().children().entrySet()) {
+                String target = child.getValue().target();
+                if (!ids.contains(target)) continue;
+                var role = e.templates.get(entry.getValue().template()).roles.get(child.getKey());
+                return new Blocker(p.name(owner) + " · " + role.name() + " 仍引用 " + p.name(target),
+                        new Page(owner, ""));
+            }
         }
-        for (var pages : List.of(e.externalBindings.keySet(), e.definitions.keySet(), e.inputs.keySet()))
-            for (var key : pages) if (ids.contains(Page.parse(key).owner())) return p.name(Page.parse(key).owner());
-        return "";
+        for (var entry : e.graphs.entrySet()) {
+            var page = Page.parse(entry.getKey());
+            if (ids.contains(page.owner()) || entry.getValue().nodes.stream()
+                    .anyMatch(n -> n.op == LogicGraph.Op.READ && ids.contains(n.target)))
+                return new Blocker(p.name(page.owner()) + " · " + p.portName(page.owner(), page.member()), page);
+        }
+        for (var pages : List.of(e.externalBindings.keySet(), e.definitions.keySet(), e.inputs.keySet())) {
+            for (var key : pages) {
+                var page = Page.parse(key);
+                if (ids.contains(page.owner()))
+                    return new Blocker(p.name(page.owner()) + " · " + p.portName(page.owner(), page.member()), page);
+            }
+        }
+        return null;
     }
 
     static void removeGenerated(InterlockingProject p, Set<String> ids) {
-        String blocker = removalBlocker(p,ids);
-        if (!blocker.isEmpty()) throw new IllegalArgumentException("请先处理 " + blocker);
+        var blocker = removalBlocker(p,ids);
+        if (blocker != null) throw new IllegalArgumentException("请先处理 " + blocker.label());
         for (String id : ids) eraseGroup(p,id);
     }
 

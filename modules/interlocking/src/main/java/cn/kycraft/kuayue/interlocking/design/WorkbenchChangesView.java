@@ -73,8 +73,9 @@ final class WorkbenchChangesView {
             else if(proposal.blockers.containsKey(step)){
                 var page=proposal.blockers.get(step);
                 details.add("查看引用接线",()->{
-                    ui.navigate(DraftTool.Sheet.CIRCUIT,area,page.owner());
-                    if(ui.active instanceof CircuitDrawing d)d.follow(page.owner(),page.member());
+                    var ownerArea=ui.project().edits.generatedAreas.getOrDefault(page.owner(),area);
+                    ui.navigate(DraftTool.Sheet.CIRCUIT,ownerArea,page.owner());
+                    if(!page.member().isEmpty()&&ui.active instanceof CircuitDrawing d)d.follow(page.owner(),page.member());
                 });
             }
             else details.add("手工处理",()->surface.choose(DraftTool.SELECT));

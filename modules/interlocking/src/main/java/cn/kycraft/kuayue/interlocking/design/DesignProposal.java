@@ -233,6 +233,54 @@ final class DesignProposal {
         old.names.forEach((k,v)->{if(source.plan.devices.containsKey(k))data.names.put(k,v);});
         return new InterlockingProject(source.sheets,data);
     }
+    // Compare with the old drawing while it still exists. A match only makes an
+    // item eligible for a proposal; accepting the survey never applies that proposal.
+    static void identifyStandardParts(InterlockingProject before, InterlockingProject.Edits candidate,
+                                      Collection<CombinationTemplate.Pack> standards) {
+        var old = before.edits;
+        var record = candidate.diagram;
+        if (standards.isEmpty() || old.instances.isEmpty()) return;
+        if (record.origins().keySet().containsAll(old.instances.keySet())
+                && record.graphOrigins().keySet().containsAll(old.graphs.keySet())
+                && record.generatedCables().containsAll(old.diagram.cables())
+                && record.panelParts().keySet().containsAll(old.panels.keySet())) return;
+
+        InterlockingProject standard;
+        try {
+            standard = Station6502.generate(new DesignProposal(before).requirements(), standards).project();
+        } catch (IllegalArgumentException unavailable) {
+            // A station that could not be generated has no reliable reference.
+            return;
+        }
+        var goal = standard.edits;
+        goal.instances.forEach((id, instance) -> {
+            if (!instance.equals(old.instances.get(id)) || record.origins().containsKey(id)) return;
+            var board = old.boards.get(id);
+            var original = goal.boards.get(id);
+            if ((board == null) != (original == null) || board != null &&
+                    !AuthoringCodec.BoardData.from(board).equals(AuthoringCodec.BoardData.from(original))) return;
+            record.origins().put(id, standard.combinations.master(id));
+        });
+        goal.panels.forEach((area, panel) -> {
+            var actual = old.panels.get(area);
+            if (actual == null || record.panelParts().containsKey(area)) return;
+            var matches = new LinkedHashSet<String>();
+            panel.elements().forEach((id, element) -> {
+                if (element.equals(actual.elements().get(id))) matches.add(id);
+            });
+            if (!matches.isEmpty()) record.panelParts().put(area, matches);
+        });
+        for (var key : goal.graphs.keySet()) {
+            if (record.graphOrigins().containsKey(key) || !old.graphs.containsKey(key)) continue;
+            var standardMark = mark(goal, key);
+            if (standardMark.equals(mark(old, key))) record.graphOrigins().put(key, standardMark);
+        }
+        var expected = DiagramData.connections(standard);
+        for (var wire : DiagramData.connections(before))
+            if (expected.contains(wire) && record.origins().containsKey(wire.a().owner())
+                    && record.origins().containsKey(wire.b().owner())) record.generatedCables().add(wire);
+    }
+
     private static AuthoringCodec.GraphData signature(LogicGraph graph){
         var value=graph.copy();
         value.leads.clear();
@@ -419,9 +467,11 @@ final class DesignProposal {
                 if(ids.add(id))pending.addAll(adjacent.remove(id));
             }
             String label=String.join("、",ids.stream().map(source::name).toList());
-            String blocker=DesignOperations.removalBlocker(source,ids);
-            if(!blocker.isEmpty())question(first,"拆除 "+label+" 前请处理 "+blocker);
-            else propose(Change.REMOVE,first,"拆除  "+label,p->DesignOperations.removeGenerated(p,ids));
+            var blocker=DesignOperations.removalBlocker(source,ids);
+            if(blocker!=null){
+                var step=propose(Change.DECIDE,first,"拆除 "+label+" 前请处理 "+blocker.label(),null);
+                if(blocker.page()!=null)blockers.put(step,blocker.page());
+            }else propose(Change.REMOVE,first,"拆除  "+label,p->DesignOperations.removeGenerated(p,ids));
         }
     }
     private void waitFor(Step step,String name){
@@ -468,7 +518,7 @@ final class DesignProposal {
             if(redundant.isEmpty())continue;
             var patch=new DiagramData.Cable(old.a(),old.b(),old.circuit(),redundant);
             var label="拆线  "+source.name(a)+" ↔ "+source.name(b)+" · "+old.circuit()+" "+String.join("、",redundant);
-            steps.add(new Step(Change.REMOVE,a,label,p->p.edits.diagram.update(patch,false),patch));
+            steps.add(new Step(Change.REMOVE,a,label,p->DiagramData.disconnect(p,patch),patch));
         }
         for(var cable:wanted){
             String a=cable.a().owner(),b=cable.b().owner();
@@ -522,6 +572,20 @@ final class DesignProposal {
             String missing=e.getValue().nodes.stream().filter(n->n.op==LogicGraph.Op.READ)
                     .map(n->n.target).filter(target->!ready.contains(target)).findFirst().orElse(null);
             if(missing!=null){
+                // A replacement controller (e.g. DD instead of SDF) cannot take over
+                // until the old one has gone. Offer to disconnect only its unchanged
+                // generated readers, leaving their receiver definitions in place.
+                if(old!=null && old.nodes.stream().anyMatch(n -> n.op==LogicGraph.Op.READ
+                        && original.diagram.origins().containsKey(n.target)
+                        && !goal.instances.containsKey(n.target) && !skipped(n.target))){
+                    propose(Change.REMOVE,page.owner(),"断开旧接线  "+label+"，待接 "+desired.name(missing),p->{
+                        p.edits.graphs.remove(key);
+                        p.edits.diagram.graphOrigins().remove(key);
+                        p.edits.directionOutlets.remove(key);
+                        p.edits.departureOutlets.remove(key);
+                    });
+                    continue;
+                }
                 question(page.owner(),label+" 等待 "+desired.name(missing));
                 continue;
             }

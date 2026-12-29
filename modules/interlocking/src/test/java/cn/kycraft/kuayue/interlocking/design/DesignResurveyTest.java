@@ -49,7 +49,13 @@ class DesignResurveyTest {
 
     private InterlockingProject revise(InterlockingProject old, SurveyDocument next) throws Exception {
         try (var drive = new PathWorkVolume(UUID.randomUUID(), disk)) {
-            var host = new DesignUpdateTest.Host(drive);
+            var host = new DesignUpdateTest.Host(drive) {
+                @Override public Map<String, CombinationTemplate.Pack> builtin() {
+                    var result = new LinkedHashMap<String, CombinationTemplate.Pack>();
+                    standards.forEach(pack -> result.put(pack.root(), pack));
+                    return result;
+                }
+            };
             host.scans = old.available;
             var app = new DesignApplication(host);
             var empty = new byte[0];
@@ -143,6 +149,57 @@ class DesignResurveyTest {
         assertTrue(problem.text().contains("区段没有所有进路共用的轨道"), problem.text());
         split.bus.pair(b, a);
         sameDesign(original, accept(reopen(split)), "恢复交叉渡线双动");
+    }
+
+    @Test void oldDrawingWithoutRecordsUsesOnlyExactMatchesFromBeforeTheResurvey() throws Exception {
+        var old = generated(edit(paper, SHUNT));
+        var d = old.edits.diagram;
+        d.origins().clear();
+        d.graphOrigins().clear();
+        d.generatedCables().clear();
+        d.panelParts().clear();
+        var pending = revise(old, paper);
+        assertTrue(d.origins().isEmpty());
+        assertEquals(old.edits.instances.keySet(), pending.edits.diagram.origins().keySet());
+        assertEquals(old.edits.graphs.keySet(), pending.edits.diagram.graphOrigins().keySet());
+        assertEquals(d.cables(), pending.edits.diagram.generatedCables());
+        sameDesign(original, accept(pending), "清除已撤除调车信号机的标准接线");
+    }
+
+    @Test void manuallyEditedOldWireCannotBeClassifiedByItsReceiverAlone() throws Exception {
+        var old = generated(edit(paper, SHUNT));
+        var key = old.edits.graphs.keySet().stream().filter(k -> !original.edits.graphs.containsKey(k))
+                .findFirst().orElseThrow();
+        old.edits.graphs.get(key).add(LogicGraph.Op.FALSE, "", "", 0, 0);
+        old.edits.diagram.graphOrigins().clear();
+        var pending = revise(old, paper);
+        assertFalse(pending.edits.diagram.graphOrigins().containsKey(key));
+        var plan = analyze(pending);
+        var after = plan.apply(pending, plan.steps.stream().filter(s -> s.type() == REMOVE).toList());
+        assertTrue(after.edits.graphs.containsKey(key));
+    }
+
+    @Test void splitAndRejoinIndependentCrossoverWithoutChangingTheDeviceIds() {
+        var p = reopen(original);
+        var a = p.edits.paired.keySet().stream().filter(id -> p.name(id).equals("9号岔")).findFirst().orElseThrow();
+        var b = p.edits.paired.get(a);
+        p.bus.pair(a, "");
+        var split = accept(reopen(p));
+        assertFalse(split.edits.paired.containsKey(b));
+        for (var arm : List.of(a, b))
+            assertTrue(split.edits.instances.keySet().stream().anyMatch(id ->
+                    split.combinations.templateCode(id).equals("DD") && split.combinations.master(id).equals(arm)));
+        split.bus.pair(b, a);
+        sameDesign(original, accept(reopen(split)), "恢复 9/10 双动");
+    }
+
+    @Test void newJointOnScissorsRebindsSdfBeforeRetiringTheOldSection() throws Exception {
+        var doc = edit(paper, CROSSOVER_JOINT);
+        var pending = revise(original, doc);
+        var done = accept(pending);
+        sameDesign(generated(doc), done, "交叉渡线增加绝缘节");
+        assertEquals(original.edits.panels.get(area).cuts().size() + 1, done.edits.panels.get(area).cuts().size());
+        sameDesign(original, accept(revise(done, paper)), "交叉渡线撤除绝缘节");
     }
 
     @Test void scanOrderIsNotEquipmentIdentity() throws Exception {
