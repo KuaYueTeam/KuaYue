@@ -7,6 +7,7 @@ import net.minecraft.gametest.framework.*;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.*;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -23,10 +24,17 @@ public final class EndFittingGameTest {
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
     public static void ordinaryUseNeverUnplugsEitherHalf(GameTestHelper h) {
+        verifyFittings(h, GameType.SURVIVAL);
+        verifyFittings(h, GameType.CREATIVE);
+        h.succeed();
+    }
+
+    private static void verifyFittings(GameTestHelper h, GameType mode) {
         var pos = h.absolutePos(new BlockPos(3, 4, 3));
         var level = h.getLevel();
         var player = player(h, "HoseTest", pos);
-        player.getAbilities().instabuild = true;
+        player.setGameMode(mode);
+        int cost = mode == GameType.CREATIVE ? 0 : 1;
         player.setItemInHand(InteractionHand.OFF_HAND, Items.STICK.getDefaultInstance());
         for (var line : new TrainLine[] {TrainLine.BRAKE, TrainLine.CONTROL}) {
             var block = EndFittingBlock.of(line);
@@ -50,14 +58,14 @@ public final class EndFittingGameTest {
                 click(player, pos, true, !line.valve(), false);
                 h.assertTrue(a.coupled(b), "Two right clicks did not join " + line.id());
                 if (line.electrical())
-                    h.assertTrue(player.getMainHandItem().getCount() == 1, "Cable not consumed exactly once");
+                    h.assertTrue(player.getMainHandItem().getCount() == 2 - cost, "Cable cost in " + mode);
                 player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
                 click(player, pos, false, true, false);
                 h.assertTrue(a.coupled(b) && a.open(), "Right click removed the connection");
                 click(player, pos, true, true, true);
                 h.assertTrue(a.mate() == null && b.mate() == null, "Sneak use did not detach");
                 if (line.electrical())
-                    h.assertTrue(player.getInventory().countItem(EndFittings.CABLE.get()) == 1, "Incorrect cable refund");
+                    h.assertTrue(player.getInventory().countItem(EndFittings.CABLE.get()) == cost, "Cable refund in " + mode);
                 else {
                     h.assertTrue(a.open() && b.open(), "Removal changed the cock");
                     // A socket request can arrive just before the updated player pose.
@@ -78,6 +86,5 @@ public final class EndFittingGameTest {
                 level.removeBlock(pos, false);
             }
         }
-        h.succeed();
     }
 }
