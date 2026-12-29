@@ -80,14 +80,17 @@ final class AirMachine implements DeviceRuntime {
     @Override
     public Status status() {
         if (lines == null) return Status.offline();
-        boolean live = enabled && lines.read(compressor ? COMPRESSOR_ENABLE : BRAKE_ENABLE) > 0;
+        boolean permitted = lines.read(compressor ? COMPRESSOR_ENABLE : BRAKE_ENABLE) > 0;
+        boolean live = enabled && permitted;
         boolean working = lines.read(compressor ? COMPRESSOR_RUNNING : CYLINDER) > 0;
         String state =
-                !live
-                        ? "切除"
-                        : compressor
-                                ? (working ? "打风" : "待机")
-                                : lines.read(PIPE_EMERGENCY) > 0 ? "紧急制动" : working ? "制动" : "缓解";
+                !enabled
+                        ? "手动切除"
+                        : !permitted
+                                ? "许可断开"
+                                : compressor
+                                        ? (working ? "打风" : "待机")
+                                        : lines.read(PIPE_EMERGENCY) > 0 ? "紧急制动" : working ? "制动" : "缓解";
         return new Status(
                 !live ? Lamp.OFF : working ? Lamp.ACTIVE : Lamp.READY, state, Long.MIN_VALUE);
     }

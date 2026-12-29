@@ -9,6 +9,7 @@ import cn.kycraft.kuayue.coupling.network.CouplingInteractionValidator;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.CreateClient;
+import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
@@ -28,9 +29,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import org.jetbrains.annotations.Nullable;
@@ -73,6 +76,16 @@ public final class CouplerOverlayHandler {
         double reach = player.blockInteractionRange() + 1.0;
         Vec3 origin = player.getEyePosition(partialTick);
         Vec3 target = origin.add(player.getViewVector(partialTick).scale(reach));
+        BlockHitResult worldHit = mc.level.clip(new ClipContext(
+                origin,
+                target,
+                ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE,
+                player
+        ));
+        if (worldHit.getType() != HitResult.Type.MISS) {
+            target = worldHit.getLocation();
+        }
         AABB searchBox = new AABB(origin, target).inflate(3.0);
 
         List<CarriageContraptionEntity> nearby = mc.level.getEntitiesOfClass(
@@ -85,7 +98,7 @@ public final class CouplerOverlayHandler {
         double bestDistSqr = Double.MAX_VALUE;
 
         for (CarriageContraptionEntity cce : nearby) {
-            if (!(cce.getContraption() instanceof CarriageContraption cc)) {
+            if (cce.isRemoved() || !(cce.getContraption() instanceof CarriageContraption cc)) {
                 continue;
             }
             Vec3 localOrigin = cce.toLocalVector(origin, partialTick);
@@ -109,7 +122,7 @@ public final class CouplerOverlayHandler {
             }
         }
 
-        if (bestEntity == null || bestPos == null) {
+        if (bestEntity == null || bestPos == null || bestEntity.isRemoved()) {
             return null;
         }
         if (!(bestEntity.getContraption() instanceof CarriageContraption cc)) {
@@ -121,15 +134,26 @@ public final class CouplerOverlayHandler {
         if (targeted != null && targeted.state().getBlock() instanceof
                 EndFittingBlock fitting && !fitting.line.mechanical())
             return null;
-        Train train = CreateClient.RAILWAYS.trains.get(bestEntity.trainId);
-        if (train == null) {
+        Carriage carriage = bestEntity.getCarriage();
+        if (carriage == null || carriage.train == null) {
+            return null;
+        }
+        Train train = CreateClient.RAILWAYS.trains.get(carriage.train.id);
+        if (train != carriage.train) {
+            return null;
+        }
+        int carriageIndex = train.carriages.indexOf(carriage);
+        if (carriageIndex < 0) {
             return null;
         }
 
         Direction assemblyDirection = cc.getAssemblyDirection();
         boolean isLeading = CouplingInteractionValidator.computeIsLeading(bestPos, assemblyDirection);
-        boolean canDivide = ConductorHelper.canDivideTrain(train, bestEntity.carriageIndex, isLeading);
-        int splitIndex = CouplingInteractionValidator.computeSplitIndex(bestEntity.carriageIndex, isLeading);
+        boolean nearTargetEnd = CouplingInteractionValidator.isNearCouplerEnd(
+                bestPos, assemblyDirection, cc, train, carriageIndex, isLeading
+        );
+        boolean canDivide = nearTargetEnd && ConductorHelper.canDivideTrain(train, carriageIndex, isLeading);
+        int splitIndex = CouplingInteractionValidator.computeSplitIndex(carriageIndex, isLeading);
 
         return new AimedCouplerTarget(train, bestEntity, bestPos, isLeading, canDivide, splitIndex);
     }

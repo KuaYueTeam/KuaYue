@@ -27,6 +27,9 @@ public class CarriageAdditionalData {
     public boolean extremitiesInitialized = false;
     public float heightOffset = 0.0f;
     public boolean shouldRemap = false;
+    public boolean controlsKnown = false;
+    public boolean hasForwardControls = false;
+    public boolean hasBackwardControls = false;
     public @NotNull Pair<@Nullable Conductable, @Nullable Conductable> conductors;
     public boolean valid = true;
 
@@ -79,6 +82,9 @@ public class CarriageAdditionalData {
         ports.read(nbt);
         this.heightOffset = nbt.getFloat("heightOffset");
         this.shouldRemap = nbt.getBoolean("shouldRemap");
+        this.controlsKnown = nbt.getBoolean("controlsKnown");
+        this.hasForwardControls = this.controlsKnown && nbt.getBoolean("hasForwardControls");
+        this.hasBackwardControls = this.controlsKnown && nbt.getBoolean("hasBackwardControls");
     }
 
     private static @Nullable Conductable readConductor(
@@ -117,6 +123,12 @@ public class CarriageAdditionalData {
         return conductors.getSecond() != null;
     }
 
+    public void recordControls(boolean forward, boolean backward) {
+        this.controlsKnown = true;
+        this.hasForwardControls = forward;
+        this.hasBackwardControls = backward;
+    }
+
     public void reverse() {
         reverse(null);
     }
@@ -138,6 +150,11 @@ public class CarriageAdditionalData {
         }
         ports.reverse(pos -> transform == null ? pos : transform.apply(pos));
         this.conductors = Pair.of(second, first);
+        if (controlsKnown) {
+            boolean oldForward = this.hasForwardControls;
+            this.hasForwardControls = this.hasBackwardControls;
+            this.hasBackwardControls = oldForward;
+        }
         BlockPos oldLead = this.leadingExtremityPos;
         BlockPos oldTrail = this.trailingExtremityPos;
         if (transform != null && extremitiesInitialized) {
@@ -177,5 +194,10 @@ public class CarriageAdditionalData {
             nbt.put("conductor2", conductorTag);
         }
         nbt.putBoolean("shouldRemap", shouldRemap);
+        if (controlsKnown) {
+            nbt.putBoolean("controlsKnown", true);
+            nbt.putBoolean("hasForwardControls", hasForwardControls);
+            nbt.putBoolean("hasBackwardControls", hasBackwardControls);
+        }
     }
 }

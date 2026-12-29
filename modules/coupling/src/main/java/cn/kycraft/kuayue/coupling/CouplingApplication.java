@@ -111,6 +111,7 @@ public class CouplingApplication {
             @Override
             public void onDisassembled(Train train) {
                 ScheduleHandler.get().clearTrain(train);
+                TrainExtensionSystem.getInstance().clearForTrain(train);
             }
         });
         LOGGER.info("KuaYue coupling module initialized.");
