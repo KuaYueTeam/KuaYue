@@ -161,6 +161,10 @@ final class SurveyCanvas {
         return null;
     }
 
+    private boolean visible(Point p) {
+        return stroke == null || stroke.visible(p);
+    }
+
     UUID gateAt(double x, double y) {
         for (var e : gates.entrySet()) {
             var l = e.getValue();
@@ -173,7 +177,7 @@ final class SurveyCanvas {
         // a click just inside it into an arbitrary short leg on the approach track.
         UUID candidate = null;
         for (var gate : map.gates) {
-            if (!signals && !gate.boundary()) continue;
+            if (!visible(gate.point()) || !signals && !gate.boundary()) continue;
             var point = gate.point().xyz();
             int radius = gate.boundary() ? 3 : 2;
             if (Math.abs(x(point) - x) > radius || Math.abs(y(point) - y) > radius) continue;
@@ -189,13 +193,13 @@ final class SurveyCanvas {
                 .map(Gate::point).findFirst().orElse(null);
         var hits = new LinkedHashMap<String, Point>();
         for (var gate : map.gates)
-            if (gate.entry() && Math.hypot(x(gate.point().xyz()) - mx, y(gate.point().xyz()) - my) <= 6)
+            if (gate.entry() && visible(gate.point()) && Math.hypot(x(gate.point().xyz()) - mx, y(gate.point().xyz()) - my) <= 6)
                 hits.put(gate.point().key(), gate.point());
         for (var rail : map.rails) {
             var path = List.of(new Leg(rail.edge(), rail.lo(), rail.hi()));
             for (var c : doc.centresOn(path)) {
                 var p = c.point;
-                if (Math.hypot(x(p.xyz()) - mx, y(p.xyz()) - my) <= 6) hits.put(p.key(), p);
+                if (visible(p) && Math.hypot(x(p.xyz()) - mx, y(p.xyz()) - my) <= 6) hits.put(p.key(), p);
             }
         }
         return hits.size() == 1 ? hits.values().iterator().next() : null;
@@ -204,7 +208,7 @@ final class SurveyCanvas {
     List<Point> hitsAt(double x, double y) {
         // A division marker represents a surveyed cut. Projecting the click onto a nearby
         // rail instead moves it a fraction away from the exact address required by the server.
-        var divisions = map.divisions.stream().filter(p -> Math.abs(x(p.xyz()) - x) <= 4
+        var divisions = map.divisions.stream().filter(this::visible).filter(p -> Math.abs(x(p.xyz()) - x) <= 4
                 && Math.abs(y(p.xyz()) - y) <= 4).distinct().toList();
         if (!divisions.isEmpty()) return divisions;
         // Input may arrive between two frames, especially at high GUI scales.
@@ -218,6 +222,7 @@ final class SurveyCanvas {
     }
 
     private List<Point> hits() {
+        if (stroke != null) hits.removeIf(h -> !visible(h.point));
         if (hits.isEmpty()) return List.of();
         hits.sort(Comparator.comparingDouble(Hit::distance));
         var choices = new LinkedHashMap<String, Point>();
@@ -319,6 +324,7 @@ final class SurveyCanvas {
     }
 
     private void path(List<Leg> path, int color, float stroke, boolean arrows, boolean dashed) {
+        if (this.stroke != null) path = this.stroke.clip(path);
         double phase = 0;
         for (var leg : path) {
             for (var r : edges.getOrDefault(leg.edge(), List.of())) {
@@ -390,6 +396,7 @@ final class SurveyCanvas {
     }
 
     private void dot(Point p, int color, int size) {
+        if (!visible(p)) return;
         int x = x(p.xyz()), y = y(p.xyz());
         g.fill(x - size, y - size, x + size, y + size, color);
         if (size > 2) g.fill(x - size + 1, y - size + 1, x + size - 1, y + size - 1, BG);
@@ -425,7 +432,7 @@ final class SurveyCanvas {
         for (boolean start : List.of(true, false)) {
             var leg = start ? path.getFirst() : path.getLast();
             var pt = map.pointAt(leg.edge(), start ? leg.from() : leg.to());
-            if (pt == null) continue;
+            if (pt == null || !visible(pt)) continue;
             var t = map.tangent(pt);
             double angle = Math.atan2(t.z * sy, t.x * sx);
             int u = (int) Math.round(Math.sin(angle) * 5), v = (int) Math.round(Math.cos(angle) * 5);
@@ -441,6 +448,7 @@ final class SurveyCanvas {
     }
 
     private void gate(Gate gate) {
+        if (!visible(gate.point())) return;
         int x = x(gate.point().xyz()), y = y(gate.point().xyz());
         if (x < -72 || x >= width + 72 || y < top - 72 || y >= bottom + 72) return;
         boolean small = compact.contains(gate.id()) && !gate.id().equals(highlight)
@@ -513,12 +521,14 @@ final class SurveyCanvas {
         }
         for (int u = 10; u < w; u += 16)
             for (int v = t + 8; v < b; v += 16) g.fill(u, v, u + 1, v + 1, 0xff1b2c34);
+        boolean filtered = stroke != null && stroke.target() != null;
         for (var rail : map.rails) {
             var shape = rail.shape();
+            if (filtered) path(List.of(new Leg(rail.edge(), rail.lo(), rail.hi())), 0xff6f858f, 1.4f, false);
             for (int i = 1; i < shape.size(); i++) {
                 var a = shape.get(i - 1);
                 var q = shape.get(i);
-                line(x(a), y(a), x(q), y(q), 1.4f, 0xff6f858f);
+                if (!filtered) line(x(a), y(a), x(q), y(q), 1.4f, 0xff6f858f);
                 pick(rail, i, a, q, mx, my);
             }
         }
@@ -596,6 +606,7 @@ final class SurveyCanvas {
         if (joints)
             for (var ins : map.insulators) {
                 var p = ins.point();
+                if (!visible(p)) continue;
                 var n = map.tangent(p);
                 double a = Math.atan2(n.z * sy, n.x * sx);
                 int u = (int) Math.round(5 * Math.sin(a)), v = (int) Math.round(5 * Math.cos(a));
@@ -621,8 +632,10 @@ final class SurveyCanvas {
                     if (e.getKey().equals(current)) chosen = true;
                 }
             var pt = stock.point.xyz();
-            if (!stock.path.isEmpty() && !stock.pending) {
-                var mid = map.along(stock.path, length(stock.path) / 2);
+            var shown = stroke == null ? stock.path : stroke.clip(stock.path);
+            if (shown.isEmpty() && !visible(stock.point)) continue;
+            if (!shown.isEmpty() && !stock.pending) {
+                var mid = map.along(shown, length(shown) / 2);
                 if (mid != null) pt = mid.xyz();
             }
             var text =
@@ -642,7 +655,7 @@ final class SurveyCanvas {
         if (mileage) {
             var used = new HashSet<String>();
             for (var c : d.centres) {
-                if (c.pending || c.point == null) continue;
+                if (c.pending || c.point == null || !visible(c.point)) continue;
                 int xx = x(c.point.xyz()), yy = y(c.point.xyz());
                 var tangent = map.tangent(c.point);
                 boolean horizontal = Math.abs(tangent.x) > Math.abs(tangent.z);
@@ -660,7 +673,7 @@ final class SurveyCanvas {
             for (var route : d.routes)
                 if (!route.pending()) {
                     for (var m : route.mileage)
-                        if (!m.pending && m.point != null)
+                        if (!m.pending && m.point != null && visible(m.point))
                             label(
                                     x(m.point.xyz()),
                                     y(m.point.xyz()) + 13,
@@ -689,7 +702,9 @@ final class SurveyCanvas {
             cursor(d.base.point, MAIN);
         if (markPoint && selected != null && view.current() == null) cursor(selected, GOLD);
         if (!hits.isEmpty() && mx < w && my >= t && my < b) {
-            var pick = hits().getFirst();
+            var points = hits();
+            if (points.isEmpty()) return;
+            var pick = points.getFirst();
             if (stockAt(mx, my) == null && gateAt(mx, my) == null) dot(pick, TEXT, 3);
         }
     }

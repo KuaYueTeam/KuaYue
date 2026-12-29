@@ -64,6 +64,36 @@ class SurveyLinePreviewTest {
     }
 
     @Test
+    void targetFiltersTheCanvasAndUndoRestoresOnlyThePreviousChoices() {
+        var sheet = junction();
+        var map = sheet.map();
+        var line = new SurveyLinePreview(sheet, map.pointAt("in", 0));
+        var other = map.pointAt("left", 10);
+        var detour = map.pointAt("detour", 5);
+        var straight = map.pointAt("straight", 5);
+        assertTrue(line.visible(other));
+        line.finish(map.pointAt("right", 20));
+        assertFalse(line.visible(other));
+        assertTrue(line.visible(straight));
+        assertTrue(line.visible(detour));
+        assertTrue(line.clip(List.of(new Leg("left", 0, 20))).isEmpty());
+        assertTrue(line.drag(detour));
+        assertFalse(line.visible(straight));
+        assertTrue(line.visible(detour));
+        assertTrue(line.undo());
+        assertTrue(line.visible(straight));
+        assertFalse(line.visible(other));
+        assertTrue(line.undo());
+        assertTrue(line.visible(other));
+        assertTrue(line.drag(detour));
+        assertTrue(line.drag(map.pointAt("right", 7)));
+        line.finish(line.tip());
+        assertFalse(line.visible(other));
+        assertTrue(line.undo());
+        assertEquals(2, line.arms().size());
+    }
+
+    @Test
     void retractThroughTwoSwitchesThenContinueWithoutReleasing() {
         var sheet = junction();
         var map = sheet.map();
@@ -101,6 +131,9 @@ class SurveyLinePreviewTest {
         assertTrue(stroke.complete());
         assertEquals(75, length(stroke.path()), EPS);
         assertEquals(mid, stroke.tip());
+        assertFalse(stroke.visible(map.pointAt("stock", 44)));
+        assertTrue(stroke.visible(mid));
+        assertEquals(55, length(stroke.clip(List.of(new Leg("stock", 0, 100)))), EPS);
         assertEquals(original, sheet.document.stocks());
         assertTrue(stroke.undo());
         assertFalse(stroke.complete());

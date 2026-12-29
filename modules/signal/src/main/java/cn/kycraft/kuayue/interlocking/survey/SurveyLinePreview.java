@@ -20,6 +20,7 @@ final class SurveyLinePreview {
     private List<Leg> path = List.of();
     private List<List<Leg>> arms = List.of();
     private Point target;
+    private Map<String, List<Leg>> visible = Map.of();
     private List<List<Leg>> routes = List.of();
 
     SurveyLinePreview(StationSheet sheet, Point start) {
@@ -58,6 +59,52 @@ final class SurveyLinePreview {
 
     /** A selected end only filters outgoing arms. It never decides between two viable routes. */
     private void advance() {
+        extend();
+        updateVisible();
+    }
+
+    // Index the union of complete walks still consistent with the pencil. An endpoint
+    // inside a rail clips that rail too. Recompute only on a choice or undo, never on pan.
+    private void updateVisible() {
+        if (target == null) {
+            visible = Map.of();
+            return;
+        }
+        var ranges = new LinkedHashMap<String, List<Leg>>();
+        for (var route : routes) {
+            if (route.size() < path.size() || !route.subList(0, path.size()).equals(path)) continue;
+            for (var leg : route) {
+                var parts = ranges.computeIfAbsent(leg.edge(), k -> new ArrayList<>());
+                // All walks use the same split graph, so intervals are identical or disjoint.
+                var span = leg.from() < leg.to() ? leg : new Leg(leg.edge(), leg.to(), leg.from());
+                if (!parts.contains(span)) parts.add(span);
+            }
+        }
+        ranges.values().forEach(parts -> parts.sort(Comparator.comparingDouble(Leg::from)));
+        visible = ranges;
+    }
+
+    boolean visible(Point p) {
+        return target == null || visible.getOrDefault(p.edge(), List.of()).stream().anyMatch(l -> l.contains(p));
+    }
+
+    List<Leg> clip(List<Leg> legs) {
+        if (target == null) return legs;
+        var result = new ArrayList<Leg>();
+        for (var leg : legs) {
+            boolean forward = leg.from() < leg.to();
+            var ranges = visible.getOrDefault(leg.edge(), List.of());
+            for (var range : forward ? ranges : ranges.reversed()) {
+                if (!leg.overlaps(range)) continue;
+                double a = Math.max(Math.min(leg.from(), leg.to()), range.from());
+                double b = Math.min(Math.max(leg.from(), leg.to()), range.to());
+                result.add(new Leg(leg.edge(), forward ? a : b, forward ? b : a));
+            }
+        }
+        return result;
+    }
+
+    private void extend() {
         while (!complete()) {
             var next = map.arms(start, path);
             if (target != null) {
@@ -111,20 +158,28 @@ final class SurveyLinePreview {
     }
 
     void finish(Point end) {
-        if (end == null || PaperNetwork.matches(start, end) || complete() && PaperNetwork.matches(tip(), end))
+        if (end == null || PaperNetwork.matches(start, end) || target != null && PaperNetwork.matches(target, end))
             return;
         if (!sheet.endpoint(end) || !map.entryAt(start) && !map.entryAt(end))
             throw new IllegalArgumentException("正线须连接两架进站机，或一架进站机与站中心");
         var before = new Step(path, target, routes, false);
+        if (complete() && PaperNetwork.matches(tip(), end)) {
+            // Releasing on the entry reached by a drag must not consume an extra undo.
+            target = end;
+            routes = List.of(path);
+            updateVisible();
+            return;
+        }
         var at = offsets(path, end);
         if (at.size() == 1 && at.getFirst() > EPS) {
             path = List.of();
             target = end;
             append(before.path);
             routes = List.of(path);
-            arms = List.of();
+            advance();
         } else {
-            var viable = map.paths(start, end, first -> first.edge().equals(start.edge()),
+            var viable = map.paths(start, end, first -> first.edge().equals(start.edge())
+                                    && (!map.entryAt(start) || map.entryFaces(start, first.to() > first.from())),
                             last -> last.edge().equals(end.edge())).stream()
                     .filter(r -> r.size() > path.size() && r.subList(0, path.size()).equals(path))
                     .filter(r -> map.boundaries().stream().flatMap(p -> offsets(r, p).stream())
