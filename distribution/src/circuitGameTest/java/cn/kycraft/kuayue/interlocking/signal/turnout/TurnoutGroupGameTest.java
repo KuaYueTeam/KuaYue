@@ -414,6 +414,7 @@ public final class TurnoutGroupGameTest {
                     snapshot.forks.size() == 1
                             && snapshot.forks.values().iterator().next().fitted() == 6,
                     "测绘丢失主机 " + snapshot.forks);
+            require(!c.group().setNormalExit(g, 4).isEmpty() && c.group().normalExit() == 2, "未装齐不能改定位");
             var design = new TurnoutSurveyAcceptance(seed);
             var a = place(l, g, fan, 0, boxes.get(3), boxes.get(2));
             var d = place(l, g, fan, 3, boxes.get(4), boxes.get(3));
@@ -429,6 +430,26 @@ public final class TurnoutGroupGameTest {
                                     == 15,
                     "补装测绘");
             design.update(seed);
+            var turnout = LogicalTurnout.at(g, site);
+            require(turnout == c.group(), "现场道岔定位");
+            second.turnout().motor.singleLock(true);
+            require(!turnout.setNormalExit(g, 4).isEmpty() && turnout.normalExit() == 2, "单锁不能改定位");
+            second.turnout().motor.singleLock(false);
+            var reason = turnout.setNormalExit(g, 4);
+            require(reason.isEmpty(), "改定位失败 " + reason);
+            var changed = SwitchGeometry.find(g, site);
+            require(changed != null && changed.normal() == 4
+                    && CreateSurveyRails.capture(seed).forks.values().iterator().next().normal() == 4,
+                    "复测未读取新定位");
+            var machines = new PointMachine[fan.count()];
+            for (var drive : turnout.members.values()) {
+                machines[drive.slot] = drive.motor;
+                require(drive.motor.stroke() == (changed.needsReverse(drive.slot, 2) ? PointMachine.END : 0),
+                        "改变定位后表示不符 " + drive.slot);
+            }
+            require(SwitchGeometry.open(machines, changed.normal()) == 2, "改定位不应移动尖轨");
+            require(turnout.setNormalExit(g, 2).isEmpty() && SwitchGeometry.find(g, site).normal() == 2,
+                    "恢复原定位");
             crank(l, g, root, slave);
             c.motor.command(10);
             d.turnout().motor.command(10);

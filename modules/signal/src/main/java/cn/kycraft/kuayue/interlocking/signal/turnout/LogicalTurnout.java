@@ -124,7 +124,7 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         var machines = drives(graph);
         for (var m : machines)
             if (m == null) return "须装齐全部转辙机后才能改定位";
-            else if (m.phase() != PointMachine.Phase.SEATED || m.locked() || m.moving())
+            else if (!m.canRemap())
                 return "转辙机未处于解锁静止状态";
         int open = SwitchGeometry.open(machines, expectedNormal);
         if (open < 0) return "尖轨未到位";

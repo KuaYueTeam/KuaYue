@@ -51,6 +51,10 @@ public final class PointMachine {
         return routeLock;
     }
 
+    boolean canRemap() {
+        return phase == Phase.SEATED && !routeLock && !singleLock;
+    }
+
     public boolean moving() {
         return phase == Phase.UNLOCKING || phase == Phase.TRAVELLING || phase == Phase.CHECKING;
     }
