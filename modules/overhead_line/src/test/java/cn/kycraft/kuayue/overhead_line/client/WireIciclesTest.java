@@ -1,12 +1,14 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
+import cn.kycraft.kuayue.overhead_line.wire.ContactLines;
+import cn.kycraft.lattice.content.line.Line;
+import cn.kycraft.lattice.content.line.LineNetwork;
+import cn.kycraft.lattice.content.line.Section;
 import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-import java.util.Map;
-import java.util.UUID;
 import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -15,19 +17,28 @@ class WireIciclesTest {
     private static final List<Vec3> LINE = List.of(Vec3.ZERO, END);
 
     @Test void aHitImmediatelyClearsAFullLengthRootButLeavesItsNeighbours() {
-        var ice = new WireIcicles(new UUID(7, 42), LINE);
-        ice.follow(1, LINE, Map.of(0L, -1));
+        var net = new LineNetwork();
+        var wire = Line.create(ContactLines.CARRIER, .025, List.of(new Section.Run(ContactLines.CARRIER, LINE)));
+        net.install(wire);
+        var grades = net.data(wire.id(), ContactLines.ICE);
+        grades.visit(0, 16, (part, slot) -> part.set(slot, 3));
+        var ice = new WireIcicles(grades);
+        ice.follow(1, LINE);
         assertEquals(16, ice.drops().size());
         assertTrue(ice.drops().stream().allMatch(drop -> drop.length > .36 && drop.ice == 80));
         var debris = new ArrayList<Vec3>();
-        ice.breakRoots(Map.of(0L, 1 << 15), debris::add);
-        ice.breakRoots(Map.of(0L, 1 << 15), debris::add);
+        assertFalse(ice.hasBreaks());
+        grades.set(16, 0);
+        grades.parts().getFirst().signal(1 << 15);
+        assertTrue(ice.hasBreaks());
+        ice.breakRoots(debris::add);
+        ice.breakRoots(debris::add);
         var last = ice.drops().getLast();
-        assertEquals(List.of(last.site.point()), debris);
+        assertEquals(List.of(last.root), debris);
         assertEquals(0, last.ice);
         assertEquals(0, last.previous);
         assertEquals(80, ice.drops().getFirst().ice);
-        ice.follow(11, LINE, Map.of(0L, 0x3fffffff));
+        ice.follow(11, LINE);
         assertEquals(0, last.ice);
     }
 

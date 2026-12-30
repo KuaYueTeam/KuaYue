@@ -1,8 +1,8 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
-import cn.kycraft.kuayue.overhead_line.wire.IceStrip;
+import cn.kycraft.kuayue.overhead_line.wire.IceRoot;
 import cn.kycraft.kuayue.overhead_line.wire.WireDroppers;
-import cn.kycraft.lattice.content.line.LinePath;
+import cn.kycraft.lattice.content.line.LineSamples;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.level.block.Blocks;
@@ -18,9 +18,8 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.SplittableRandom;
-import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** Visual interpolation for a simulated cable. Contact roots share their slots with the server. */
@@ -33,6 +32,7 @@ final class WireIcicles {
     private static final double RANGE = 48;
     private final List<Drop> drops = new ArrayList<>();
     private List<Vec3> sampled;
+    private List<LineSamples.Part> parts = List.of();
     private long updated;
     private boolean visible;
 
@@ -40,8 +40,8 @@ final class WireIcicles {
         final double station, length, radius;
         int previous, ice;
         Vec3 root;
-        long chunk;
-        IceStrip.Site site;
+        LineSamples.Part part;
+        int slot;
         final float lean, ridge;
 
         Drop(double station, double length, double radius, SplittableRandom random) {
@@ -70,12 +70,15 @@ final class WireIcicles {
         }
     }
 
-    WireIcicles(UUID carrier, List<Vec3> points) {
-        var path = new LinePath(points);
+    WireIcicles(LineSamples samples) {
+        parts = samples.parts();
         int edge = 1;
-        for (var interval : path.chunkIntervals()) {
-            var strip = IceStrip.of(carrier, path, interval);
-            for (var site : strip.sites()) {
+        for (var part : parts) {
+            var path = part.path();
+            var points = path.points();
+            for (int slot = 0; slot < part.size(); slot++) {
+                var site = IceRoot.at(part, slot);
+                if (site == null) continue;
                 while (edge < points.size() - 1 && path.distanceAt(edge) < site.distance()) edge++;
                 double a = path.distanceAt(edge - 1);
                 double along = (site.distance() - a) / (path.distanceAt(edge) - a);
@@ -83,22 +86,22 @@ final class WireIcicles {
                 var random = new SplittableRandom(site.seed());
                 double length = random.nextDouble(.38, .68);
                 var drop = new Drop(station, length, .022 + length * .044, random);
-                drop.site = site;
-                drop.chunk = strip.chunk();
-                drop.root = site.point();
+                drop.part = part;
+                drop.slot = slot;
+                drop.root = path.at(site.distance());
                 drops.add(drop);
             }
         }
     }
 
-    void follow(long time, List<Vec3> points, Map<Long, Integer> words) {
+    void follow(long time, List<Vec3> points) {
         boolean fresh = sampled == null;
         sampled = points;
         updated = time;
         visible = false;
         for (var drop : drops) {
             drop.root = WireDroppers.sample(points, drop.station);
-            int grade = drop.site.grade(words.getOrDefault(drop.chunk, 0));
+            int grade = drop.part.get(drop.slot);
             int target = switch (grade) { case 1 -> 12; case 2 -> 38; case 3 -> FULL; default -> 0; };
             drop.previous = fresh ? target : drop.ice;
             drop.ice = drop.previous + Math.clamp(target - drop.previous, -3, 5);
@@ -106,10 +109,14 @@ final class WireIcicles {
         }
     }
 
-    void breakRoots(Map<Long, Integer> hits, java.util.function.Consumer<Vec3> shards) {
+    boolean hasBreaks() {
+        for (var part : parts) if (part.flags() != 0) return true;
+        return false;
+    }
+
+    void breakRoots(Consumer<Vec3> shards) {
         for (var drop : drops) {
-            int mask = hits.getOrDefault(drop.chunk, 0);
-            if ((mask & (1 << drop.site.slot())) == 0) continue;
+            if ((drop.part.flags() & (1 << drop.slot)) == 0) continue;
             if (drop.ice != 0 || drop.previous != 0) shards.accept(drop.root);
             drop.ice = drop.previous = 0;
         }

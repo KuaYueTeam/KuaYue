@@ -185,10 +185,10 @@ public final class PantographServerState {
     }
 
     private int sweepIce(ServerLevel level) {
-        var ice = ContactIce.get(level);
+        var network = LineNetwork.get(level);
         int severity = 0;
         for (var slide : contactQuery.slides())
-            severity += ice.sweep(slide.wireRef(), slide.from(), slide.to());
+            severity += ContactIce.sweep(network, slide.wireRef(), slide.from(), slide.to());
         return severity;
     }
 

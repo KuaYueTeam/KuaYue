@@ -7,7 +7,6 @@ import cn.kycraft.kuayue.overhead_line.render.CachedCurveRenderer;
 import cn.kycraft.kuayue.overhead_line.render.RenderCurve;
 import cn.kycraft.kuayue.overhead_line.render.WireMeshGenerator;
 import cn.kycraft.kuayue.overhead_line.wire.ContactLines;
-import cn.kycraft.kuayue.overhead_line.wire.IceUpdate;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
@@ -17,6 +16,8 @@ import cn.kycraft.kuayue.overhead_line.wire.WireDroppers;
 import cn.kycraft.kuayue.overhead_line.wire.WirePairs;
 import cn.kycraft.kuayue.overhead_line.wire.WirePreviewNetwork;
 import cn.kycraft.kuayue.overhead_line.wire.WireWeather;
+import cn.kycraft.lattice.content.line.LinePath;
+import cn.kycraft.lattice.content.line.LineSamples;
 import cn.kycraft.lattice.content.line.LineView;
 import cn.kycraft.lattice.content.line.client.LineRenderers;
 import net.minecraft.client.Minecraft;
@@ -34,7 +35,6 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.event.level.ChunkEvent;
 import net.neoforged.neoforge.event.level.LevelEvent;
-import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -80,12 +80,6 @@ public final class OverheadLineRenderEvents {
     }
 
     private OverheadLineRenderEvents() {}
-
-    /** Installs the watched-chunk ice receiver on the physical client. */
-    @SubscribeEvent
-    public static void registerIce(RegisterPayloadHandlersEvent event) {
-        IceUpdate.onUpdate(ContactIceClient::receive);
-    }
 
     /** Called after a final world-BE snapshot, never by GUI draft/slider changes. */
     public static void hangerCommitted(Level level, BlockPos pos) {
@@ -164,7 +158,6 @@ public final class OverheadLineRenderEvents {
                 WIRES.remove(link);
             }
         }
-        ContactIceClient.endTick();
         // Pairing only feeds dropper geometry; it never filters WIRES above. Cache the pairing
         // by connection revision and support-pose commits; unloaded endpoints wait for reload.
         var pairs = PAIRING.get(OverheadLineSync.clientRevision(), () -> WirePairs.match(renderable,
@@ -253,10 +246,7 @@ public final class OverheadLineRenderEvents {
 
     @SubscribeEvent
     public static void onLevelUnload(LevelEvent.Unload event) {
-        if (event.getLevel() == renderedLevel) {
-            ContactIceClient.clear();
-            clearGeometry();
-        }
+        if (event.getLevel() == renderedLevel) clearGeometry();
     }
 
     @SubscribeEvent
@@ -266,7 +256,6 @@ public final class OverheadLineRenderEvents {
 
     @SubscribeEvent
     public static void onChunkUnload(ChunkEvent.Unload event) {
-        if (event.getLevel() == renderedLevel) ContactIceClient.unload(event.getChunk().getPos().toLong());
         chunkChanged(event);
     }
 
@@ -276,7 +265,6 @@ public final class OverheadLineRenderEvents {
 
     @SubscribeEvent
     public static void onLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        ContactIceClient.clear();
         OverheadLineSync.clearClient();
         clearGeometry();
     }
@@ -330,6 +318,7 @@ public final class OverheadLineRenderEvents {
         private List<LineView.Mark> syncedMarks = List.of(), runners = List.of();
         private final long seed;
         private WireIcicles primaryIce, contactIce;
+        private LineSamples grades;
 
         private InstalledWire(WireSpanSimulation span, OverheadLineWirePlan plan, OverheadLineConnection link) {
             this.plan = plan;
@@ -343,22 +332,18 @@ public final class OverheadLineRenderEvents {
             long time = level.getGameTime();
             var geometry = span.current();
             boolean combined = plan.pins().railway();
-            if (carrier != null) {
-                var contact = combined ? contactIce : primaryIce;
-                var hits = ContactIceClient.broken(carrier);
-                if (contact != null && !hits.isEmpty())
-                    contact.breakRoots(hits, root -> WireIcicles.shards(level, root));
-            }
+            var contact = combined ? contactIce : primaryIce;
+            if (carrier != null && contact != null && contact.hasBreaks())
+                contact.breakRoots(root -> WireIcicles.shards(level, root));
             if ((time + seed) % WireIcicles.INTERVAL != 0) return;
             if (carrier != null) {
                 var points = combined ? geometry.contact() : geometry.primary();
-                var words = ContactIceClient.words(carrier);
-                var contact = combined ? contactIce : primaryIce;
                 // The server divides the settled arc into slots. Reuse that exact shape after a reload.
-                if (contact == null && !words.isEmpty() && span.isSleeping()) contact = new WireIcicles(carrier, points);
+                if (grades == null && span.isSleeping()) grades = ContactLines.ICE.client(carrier, new LinePath(points));
+                if (contact == null && grades != null && !grades.isEmpty()) contact = new WireIcicles(grades);
                 if (contact != null) {
-                    contact.follow(time, points, words);
-                    if (words.isEmpty() && !contact.visible()) contact = null;
+                    contact.follow(time, points);
+                    if (!contact.visible() && grades.isEmpty()) contact = null;
                 }
                 if (combined) contactIce = contact;
                 else primaryIce = contact;

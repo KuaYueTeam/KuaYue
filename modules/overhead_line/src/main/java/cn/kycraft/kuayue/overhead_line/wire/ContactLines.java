@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.pantograph.contact.OverheadLineContactWireSource;
 import cn.kycraft.lattice.content.line.Label;
 import cn.kycraft.lattice.content.line.Line;
+import cn.kycraft.lattice.content.line.LineData;
 import cn.kycraft.lattice.content.line.LineNetwork;
 import cn.kycraft.lattice.content.line.LinePreset;
 import cn.kycraft.lattice.content.line.Section;
@@ -28,6 +29,9 @@ public final class ContactLines {
     public static final ResourceLocation CARRIER = ResourceLocation.parse("kuayue:contact_span");
     /** Default conductor for ordinary electric wires installed on contact anchors. */
     public static final ResourceLocation TRACTION = ResourceLocation.parse("kuayue:traction");
+    /** Two-bit ice grades on the physical contact surface, independent of conductor splits. */
+    public static final LineData ICE = LineData.register(ResourceLocation.parse("kuayue:contact_ice"),
+            LineData.packed(16, 2).track(CARRIER, ContactIce.INTERVAL).persistent().synchronizedToClient());
     private static final String REF = "line:";
 
     private ContactLines() {}
