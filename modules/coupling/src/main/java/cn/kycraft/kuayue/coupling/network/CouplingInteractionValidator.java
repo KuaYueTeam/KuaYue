@@ -12,6 +12,7 @@ import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import cn.kycraft.lattice.create.content.train.CarriageContraptionEntityAccess;
+import cn.kycraft.lattice.create.interaction.CarriagePartPicker;
 import cn.kycraft.lattice.create.interaction.ContraptionInteractionShapes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -28,7 +29,6 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -199,27 +199,17 @@ public final class CouplingInteractionValidator {
         var wall = level.clip(new ClipContext(origin, target, ClipContext.Block.OUTLINE,
                 ClipContext.Fluid.NONE, player));
         if (wall.getType() == HitResult.Type.BLOCK) target = wall.getLocation();
-        AABB searchBox = new AABB(origin, target).inflate(3.0);
-
-        List<CarriageContraptionEntity> nearby = level.getEntitiesOfClass(
-                CarriageContraptionEntity.class,
-                searchBox
-        );
 
         CarriageContraptionEntity bestEntity = null;
         CarriageContraption bestContraption = null;
         BlockPos bestPos = null;
         double bestDistSqr = Double.MAX_VALUE;
 
-        for (CarriageContraptionEntity cce : nearby) {
-            if (cce.isRemoved() || !cce.level().dimension().equals(player.level().dimension())) {
-                continue;
-            }
-            if (!(cce.getContraption() instanceof CarriageContraption cc)) {
-                continue;
-            }
-            Vec3 localOrigin = cce.toLocalVector(origin, partial);
-            Vec3 localTarget = cce.toLocalVector(target, partial);
+        for (var candidate : CarriagePartPicker.candidates(level, origin, target, partial, 3)) {
+            var cce = candidate.entity();
+            var cc = candidate.carriage();
+            Vec3 localOrigin = candidate.start();
+            Vec3 localTarget = candidate.end();
             BlockHitResult nativeHit = clipContraptionBlocks(cc, localOrigin, localTarget);
             BlockHitResult picked = ContraptionInteractionShapes.pick(
                     cc,
