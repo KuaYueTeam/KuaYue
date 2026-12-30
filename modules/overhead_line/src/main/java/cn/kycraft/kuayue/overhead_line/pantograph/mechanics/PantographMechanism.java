@@ -279,7 +279,8 @@ public final class PantographMechanism {
         Vec3 bowHeadPivot = solution.bowHeadPivot();
         Vec3 contactPoint = solution.contactPoint();
 
-        PartPose base = new PartPose("base", models.base(), basePivot, axis, 0.0, order,
+        // The static base OBJ is in mounting-plane coordinates. Its hinge is already in the mesh.
+        PartPose base = new PartPose("base", models.base(), new Vec3(0, 0, 0), axis, 0.0, order,
                 basePivot, basePivot, 0.0);
         PartPose largeArm = new PartPose("large_arm", models.largeArm(), largeArmPivot, axis,
                 -solution.largeArmAngle(), order, largeArmPivot, largeArmTip,
@@ -293,7 +294,7 @@ public final class PantographMechanism {
                 -solution.connectingRodAngle(), order, pullRodTip, bowHeadPivot,
                 pullRodTip.distanceTo(bowHeadPivot));
         // The bow head is always horizontal: no rotation.
-        PartPose bowHead = new PartPose("bow_head", models.bowHead(), contactPoint, axis,
+        PartPose bowHead = new PartPose("bow_head", models.bowHead(), bowHeadPivot, axis,
                 0.0, order, contactPoint, contactPoint, 0.0);
         return new PantographPose(solution, base, largeArm, pullRod, smallArm, bowHead);
     }

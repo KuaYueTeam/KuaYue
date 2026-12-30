@@ -33,8 +33,12 @@ public final class PhaseInsulator {
     private PhaseInsulator() {}
 
     static Optional<Line.Attachment> at(Line carrier, double station) {
+        return at(carrier, station, 0);
+    }
+
+    static Optional<Line.Attachment> at(Line carrier, double station, double margin) {
         return carrier.attachments().stream().filter(f -> f.slot() == 0 && f.type().equals(TYPE)
-                && station >= f.from() && station <= f.to()).findFirst();
+                && station >= f.from() - margin && station <= f.to() + margin).findFirst();
     }
 
     static Line install(LineNetwork net, Line carrier, double station) {

@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.pantograph.entity;
 
 import cn.kycraft.kuayue.overhead_line.pantograph.contact.PantographLocalFrame;
+import cn.kycraft.kuayue.overhead_line.pantograph.block.PantographBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
@@ -10,7 +11,7 @@ import net.minecraft.world.phys.Vec3;
  * Pure frame math shared by placed and contraption pantographs.
  *
  * <p>The contract frame is right-handed: +X is the lateral right axis, +Y is up and +Z is the
- * longitudinal forward axis, with the origin at the block minimum corner. The block state's
+ * longitudinal forward axis, with the origin at the lower corner of the mounting plane. The block state's
  * {@code FACING} is the longitudinal forward direction, and {@code right = up x forward} keeps
  * {@code up = forward x right} for every horizontal facing.</p>
  */
@@ -24,9 +25,11 @@ public final class PantographFrames {
     public record LocalFrame(Vec3 originOffset, Vec3 right, Vec3 up, Vec3 forward) {
     }
 
+    /** Uses the same mounting plane for a rendered bow and its server contact query. */
     public static LocalFrame local(BlockState state) {
-        Direction facing = state.getValue(cn.kycraft.kuayue.overhead_line.pantograph.block.PantographBlock.FACING);
-        return local(facing);
+        LocalFrame frame = local(state.getValue(PantographBlock.FACING));
+        if (!state.getValue(PantographBlock.RECESSED)) return frame;
+        return new LocalFrame(frame.originOffset().add(0, -.5, 0), frame.right(), frame.up(), frame.forward());
     }
 
     public static LocalFrame local(Direction facing) {

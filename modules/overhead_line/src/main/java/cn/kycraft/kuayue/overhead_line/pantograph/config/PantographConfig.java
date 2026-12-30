@@ -36,24 +36,28 @@ public record PantographConfig(
     private static final Pattern RESOURCE_ID = Pattern.compile("^[a-z0-9_.-]+:[a-z0-9_./-]+$");
     private static final Set<String> ROTATION_ORDERS = Set.of("XYZ", "YXZ", "ZXY", "ZYX", "XZY", "YZX");
     private static final Set<String> PIVOT_REFS = Set.of(
-            "basePivot", "largeArmPivot", "pullRodPivot", "pullRodTip", "bowHeadPivotPlusOffset");
+            "mount", "largeArmPivot", "pullRodPivot", "pullRodTip", "bowHeadPivot");
     private static final Set<String> ROTATION_DRIVERS = Set.of(
             "fixedZero", "negativeLargeArmAngle", "negativePullRodAngle", "negativeConnectingRodAngle");
+
+    // HXD3D bow OBJ is anchored at linkage joint E. Use the midpoint of the two carbon strips.
+    private static final Vec3 SLIDING_SURFACE = new Vec3(.5, .171756, .0027235);
 
     /** Fixed geometry and motion shared by placed blocks and train actors. */
     public static final PantographConfig HXD3D = new PantographConfig(
             SUPPORTED_SCHEMA_VERSION, CANONICAL_MODEL_ID,
             new CoordinateSystem("block_min_corner", "lateral", "up", "longitudinal_forward", "right_handed", "block", "radian", "block_per_tick", "block_per_tick_squared", "tick"),
             new Parts(
-                    new Part("kuayue:block/hxd3d/pantograph/hxd3d_panto_base", new Vec3(1.0, 0.0, 0.0), "XYZ", "basePivot", "fixedZero"),
+                    new Part("kuayue:block/hxd3d/pantograph/hxd3d_panto_base", new Vec3(1.0, 0.0, 0.0), "XYZ", "mount", "fixedZero"),
                     new Part("kuayue:block/hxd3d/pantograph/hxd3d_panto_large_arm", new Vec3(1.0, 0.0, 0.0), "XYZ", "largeArmPivot", "negativeLargeArmAngle"),
                     new Part("kuayue:block/hxd3d/pantograph/hxd3d_panto_pull_rod", new Vec3(1.0, 0.0, 0.0), "XYZ", "pullRodPivot", "negativePullRodAngle"),
                     new Part("kuayue:block/hxd3d/pantograph/hxd3d_panto_small_arm", new Vec3(1.0, 0.0, 0.0), "XYZ", "pullRodTip", "negativeConnectingRodAngle"),
-                    new Part("kuayue:block/hxd3d/pantograph/hxd3d_panto_bow_head", new Vec3(1.0, 0.0, 0.0), "XYZ", "bowHeadPivotPlusOffset", "fixedZero")),
+                    new Part("kuayue:block/hxd3d/pantograph/hxd3d_panto_bow_head", new Vec3(1.0, 0.0, 0.0), "XYZ", "bowHeadPivot", "fixedZero")),
             new Joints(new Vec3(0.0, 0.25, 0.28125), new Vec3(0.0, 0.25, 0.28125), new Vec3(0.0, 0.25, 0.83125)),
             new LinkLengths(0.55, 1.59, 1.22, 0.195625, 1.58, 2.8099800957),
-            new BowContact(2.0, 2.0, new Vec3(0.0, 0.0, 0.0), 0.05, 0.05),
-            new Limits(0.5152936704, 2.2773869487, 2.0943951024, 2.9670597284),
+            new BowContact(1.4375, 1.990848, .234227, SLIDING_SURFACE, 0.05, 0.05),
+            new Limits(0.5152936704 + SLIDING_SURFACE.y(), 2.2773869487 + SLIDING_SURFACE.y(),
+                    2.0943951024, 2.9670597284),
             new PantographMotion(0.012, 0.012, 0.014, 0.02, 0.004));
 
     public PantographConfig {
@@ -143,6 +147,8 @@ public record PantographConfig(
         if (!(contact.bowAngleWidth() >= contact.slidingPlateWidth())) {
             throw invalid("bowContact.bowAngleWidth", "must be >= bowContact.slidingPlateWidth");
         }
+        requireFinite("bowContact.stripSpacing", contact.stripSpacing());
+        if (contact.stripSpacing() < 0) throw invalid("bowContact.stripSpacing", "must be non-negative");
         requireVec3("bowContact.bowHeadOffset", contact.bowHeadOffset());
         if (Math.abs(contact.bowHeadOffset().x()) > 4.0
                 || Math.abs(contact.bowHeadOffset().y()) > 4.0
@@ -273,7 +279,7 @@ public record PantographConfig(
         String expectedDriver;
         switch (key) {
             case "base" -> {
-                expectedPivotRef = "basePivot";
+                expectedPivotRef = "mount";
                 expectedDriver = "fixedZero";
             }
             case "large_arm" -> {
@@ -289,7 +295,7 @@ public record PantographConfig(
                 expectedDriver = "negativeConnectingRodAngle";
             }
             case "bow_head" -> {
-                expectedPivotRef = "bowHeadPivotPlusOffset";
+                expectedPivotRef = "bowHeadPivot";
                 expectedDriver = "fixedZero";
             }
             default -> throw new IllegalArgumentException("Unknown part key: " + key);
@@ -401,9 +407,11 @@ public record PantographConfig(
     public record Joints(Vec3 basePivot, Vec3 pullRodPivot, Vec3 largeArmPivot) {
     }
 
+    /** Full lateral widths and centre spacing of the two carbon strips, in blocks. */
     public record BowContact(
             double slidingPlateWidth,
             double bowAngleWidth,
+            double stripSpacing,
             Vec3 bowHeadOffset,
             double contactTolerance,
             double detachTolerance) {

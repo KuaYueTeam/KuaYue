@@ -1,0 +1,8 @@
+{
+  "pantograph.arc": {
+    "subtitle": "sounds.kuayue.pantograph.arc",
+    "sounds": [
+      { "type": "event", "name": "minecraft:block.redstone_torch.burnout" }
+    ]
+  }
+}

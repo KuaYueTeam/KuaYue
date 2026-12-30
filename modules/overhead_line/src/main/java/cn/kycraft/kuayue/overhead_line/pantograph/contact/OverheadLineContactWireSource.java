@@ -155,7 +155,8 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
             var carrier = net.find(ContactLines.id(connection));
             if (carrier.isPresent()) {
                 var id = carrier.get().id();
-                wires.add(ContactWire.of(ContactLines.reference(id), kind, net.path(id).points(), ElectricalState.UNAVAILABLE));
+                wires.add(ContactWire.of(ContactLines.reference(id), kind,
+                        underside(net.path(id).points(), carrier.get().radius()), ElectricalState.UNAVAILABLE));
                 return;
             }
         }
@@ -219,7 +220,12 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
             markCoveredChunksPending(pending, from, to);
             return;
         }
-        wires.add(ContactWire.of(wireRef, kind, samples, ElectricalState.UNAVAILABLE));
+        wires.add(ContactWire.of(wireRef, kind, underside(samples, connection.wireDia() / 2), ElectricalState.UNAVAILABLE));
+    }
+
+    // Rendered paths describe the wire axis. The carbon touches the lower face.
+    static List<Vec3> underside(List<Vec3> axis, double radius) {
+        return axis.stream().map(point -> point.add(0, -radius, 0)).toList();
     }
 
     /**

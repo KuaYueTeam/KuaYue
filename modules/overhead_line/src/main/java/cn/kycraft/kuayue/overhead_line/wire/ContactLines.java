@@ -64,11 +64,16 @@ public final class ContactLines {
 
     /** Tests the physical sliding surface, independently of the voltage of adjacent pieces. */
     public static boolean insulated(LineNetwork net, String reference, Vec3 point) {
+        return nearInsulator(net, reference, point, 0);
+    }
+
+    /** Checks the projected contact against insulating runners, allowing a margin in blocks along the span. */
+    public static boolean nearInsulator(LineNetwork net, String reference, Vec3 point, double margin) {
         if (!reference.startsWith(REF)) return false;
         UUID id = UUID.fromString(reference.substring(REF.length()));
         var carrier = net.find(id);
         if (carrier.isEmpty() || carrier.get().attachments().isEmpty()) return false;
-        return PhaseInsulator.at(carrier.get(), net.path(id).project(point)).isPresent();
+        return PhaseInsulator.at(carrier.get(), net.path(id).project(point), margin).isPresent();
     }
 
     private static Section.Run curve(ServerLevel level, OverheadLineConnection span) {

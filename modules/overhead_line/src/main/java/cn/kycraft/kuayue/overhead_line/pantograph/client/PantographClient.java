@@ -34,6 +34,7 @@ public final class PantographClient implements BlockEntityRenderer<PantographBlo
     @SubscribeEvent
     public static void tick(net.neoforged.neoforge.client.event.ClientTickEvent.Post event) {
         var mc = Minecraft.getInstance();
+        ArcEffects.tick(mc.level);
         if (mc.level == null) {
             animations.clear();
             pending.clear();
@@ -99,6 +100,7 @@ public final class PantographClient implements BlockEntityRenderer<PantographBlo
             if (p.raised()) pending.put(b, p.identity());
             else pending.remove(b);
         }));
+        PantographArcPayload.setClientHandler(ArcEffects::play);
         PantographContactStatePayload.setClientHandler(p -> update(p.identity(), b ->
                 b.applyClientContactState(p.inContact(), p.energized(), p.wireRef())));
         PantographHeightPayload.setClientHandler(p -> update(p.identity(), b ->
@@ -118,6 +120,11 @@ public final class PantographClient implements BlockEntityRenderer<PantographBlo
                     matrices.getModelViewProjection(), buffers,
                     LevelRenderer.getLightColor(world, ctx.localPos), OverlayTexture.NO_OVERLAY);
         });
+    }
+
+    @SubscribeEvent
+    static void renderArcs(RenderLevelStageEvent event) {
+        ArcEffects.render(event);
     }
 
     @SubscribeEvent
@@ -156,6 +163,11 @@ public final class PantographClient implements BlockEntityRenderer<PantographBlo
             double height = animations.computeIfAbsent(be, key -> new BowAnimation(
                     Math.clamp(key.getCurrentHeight(), key.getConfig().limits().minHeight(), key.getConfig().limits().maxHeight())))
                     .sample(partial);
+            var contact = be.getDisplaySnapshot();
+            if (contact.inContact() && contact.raisedCommand()
+                    && Math.abs(height - contact.targetHeight()) <= config.bowContact().detachTolerance()) {
+                height = contact.targetHeight();
+            }
             height = Math.clamp(height, config.limits().minHeight(), config.limits().maxHeight());
             var pose = mechanism.poseForHeight(height);
             var parts = pose.parts();

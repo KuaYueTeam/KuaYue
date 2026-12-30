@@ -1,4 +1,5 @@
 {
+    "sounds.kuayue.pantograph.arc": "受电弓拉弧",
     "item.kuayue.phase_insulator": "分相绝缘器",
     "kuayue.overhead_line.phase_insulator.no_room": "此处空间不足，请避开挂点和已有绝缘器",
     "item.kuayue.fe_contact_wire": "FE 接触线",

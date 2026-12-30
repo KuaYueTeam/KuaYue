@@ -42,8 +42,14 @@ public final class PhaseInsulatorRenderer extends DefaultLineRenderer {
             Vec3 side = axis.cross(new Vec3(0, 1, 0)).normalize();
             Vec3 up = side.cross(axis);
             double end = PhaseInsulator.LENGTH / 2;
-            Vec3 top = mark.point().add(up.scale(.18));
-            mesh.band(mark, -end, end, Math.max(.035, line.radius() + .005), CERAMIC);
+            // The carbon strip passes under the runner and both clamps without a step.
+            Vec3 contact = mark.point().subtract(up.scale(line.radius()));
+            double runnerRadius = Math.max(.035, line.radius() + .005);
+            double clampRadius = Math.max(.056, runnerRadius + .01);
+            Vec3 runner = contact.add(up.scale(runnerRadius));
+            Vec3 collar = contact.add(up.scale(clampRadius));
+            Vec3 top = runner.add(up.scale(.18));
+            mesh.tube(List.of(runner.subtract(axis.scale(end)), runner.add(axis.scale(end))), runnerRadius, CERAMIC);
             mesh.tube(List.of(top.subtract(axis.scale(.62)), top.add(axis.scale(.62))), .032, 0x557470);
             for (int i = -5; i <= 5; i++) {
                 Vec3 centre = top.add(axis.scale(.09 * i));
@@ -51,12 +57,12 @@ public final class PhaseInsulatorRenderer extends DefaultLineRenderer {
             }
             for (int sign : new int[]{-1, 1}) {
                 Vec3 out = axis.scale(sign);
-                var clamp = mark.point().add(out.scale(end - .12));
-                mesh.band(mark, sign * (end - .2), sign * end, .056, BRONZE);
+                var clamp = collar.add(out.scale(end - .12));
+                mesh.tube(List.of(collar.add(out.scale(end - .2)), collar.add(out.scale(end))), clampRadius, BRONZE);
                 mesh.tube(List.of(clamp, top.add(out.scale(.62)), top.add(out.scale(.51))), .038, STEEL);
                 for (int edge : new int[]{-1, 1}) {
                     Vec3 offset = side.scale(.078 * edge);
-                    var tip = mark.point().add(out.scale(.28)).add(offset);
+                    var tip = runner.add(out.scale(.28)).add(offset);
                     mesh.tube(List.of(clamp, clamp.add(offset), tip, tip.add(up.scale(.09)).subtract(out.scale(.08))),
                             .016, BRONZE);
                 }

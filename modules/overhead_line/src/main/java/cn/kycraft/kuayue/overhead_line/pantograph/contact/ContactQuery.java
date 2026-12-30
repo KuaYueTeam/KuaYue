@@ -126,10 +126,11 @@ public final class ContactQuery {
     }
 
     /**
-     * Geometric and tolerance parameters. Widths are full widths as defined by the contract.
+     * Geometric parameters in blocks. A zero strip spacing samples a single sliding surface.
+     * For twin strips the lower of the two wire crossings limits the raised bow.
      */
     public record Parameters(double slidingPlateWidth, double bowAngleWidth, double contactTolerance,
-                             double detachTolerance, double maxSweepStep, double teleportThreshold) {
+                             double detachTolerance, double maxSweepStep, double teleportThreshold, double stripSpacing) {
         public Parameters {
             requireFinitePositive(slidingPlateWidth, "slidingPlateWidth");
             requireFinitePositive(bowAngleWidth, "bowAngleWidth");
@@ -142,6 +143,8 @@ public final class ContactQuery {
             if (!Double.isFinite(detachTolerance) || detachTolerance < contactTolerance) {
                 throw new IllegalArgumentException("detachTolerance must be finite and at least contactTolerance");
             }
+            if (!Double.isFinite(stripSpacing) || stripSpacing < 0)
+                throw new IllegalArgumentException("stripSpacing must be finite and non-negative");
             requireFinitePositive(maxSweepStep, "maxSweepStep");
             requireFinitePositive(teleportThreshold, "teleportThreshold");
         }
@@ -149,13 +152,19 @@ public final class ContactQuery {
         /** Parameters with the contract sweep step and teleport threshold. */
         public static Parameters of(double slidingPlateWidth, double bowAngleWidth,
                                     double contactTolerance, double detachTolerance) {
+            return of(slidingPlateWidth, bowAngleWidth, contactTolerance, detachTolerance, 0);
+        }
+
+        /** Uses two parallel strips separated longitudinally by the given centre spacing in blocks. */
+        public static Parameters of(double slidingPlateWidth, double bowAngleWidth,
+                                    double contactTolerance, double detachTolerance, double stripSpacing) {
             return new Parameters(slidingPlateWidth, bowAngleWidth, contactTolerance, detachTolerance,
-                    MAX_SWEEP_STEP, DEFAULT_TELEPORT_THRESHOLD);
+                    MAX_SWEEP_STEP, DEFAULT_TELEPORT_THRESHOLD, stripSpacing);
         }
 
         public Parameters withSweep(double maxSweepStep, double teleportThreshold) {
             return new Parameters(slidingPlateWidth, bowAngleWidth, contactTolerance, detachTolerance,
-                    maxSweepStep, teleportThreshold);
+                    maxSweepStep, teleportThreshold, stripSpacing);
         }
     }
 
@@ -390,6 +399,16 @@ public final class ContactQuery {
      * lowest candidate is independent of the head's local height.
      */
     private Evaluation evaluateAt(PantographLocalFrame baseFrame, Vec3 headWorld, Parameters parameters) {
+        if (parameters.stripSpacing() == 0) return stripAt(baseFrame, headWorld, parameters);
+        Vec3 offset = baseFrame.forward().scale(parameters.stripSpacing() / 2);
+        var rear = stripAt(baseFrame, headWorld.subtract(offset), parameters);
+        if (rear.unavailableReason() != null) return rear;
+        var front = stripAt(baseFrame, headWorld.add(offset), parameters);
+        if (front.unavailableReason() != null || rear.candidate() == null) return front;
+        return front.candidate() != null && isBetter(front.candidate(), rear.candidate()) ? front : rear;
+    }
+
+    private Evaluation stripAt(PantographLocalFrame baseFrame, Vec3 headWorld, Parameters parameters) {
         PantographLocalFrame headFrame = baseFrame.withOrigin(headWorld);
         double halfBow = parameters.bowAngleWidth() * 0.5;
 

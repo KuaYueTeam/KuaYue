@@ -17,7 +17,13 @@ import cn.kycraft.kuayue.overhead_line.pantograph.mechanics.PantographMechanical
 import cn.kycraft.kuayue.overhead_line.pantograph.power.PantographPowerController;
 import cn.kycraft.kuayue.overhead_line.pantograph.power.PowerSource;
 import cn.kycraft.kuayue.overhead_line.pantograph.power.PantographConnection;
+import cn.kycraft.kuayue.overhead_line.pantograph.network.PantographArcPayload;
+import cn.kycraft.kuayue.overhead_line.wire.ContactLines;
+import cn.kycraft.kuayue.overhead_line.wire.WireWeather;
+import cn.kycraft.lattice.content.line.LineNetwork;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
+import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -48,6 +54,7 @@ public final class PantographServerState {
     private long lastTick = Long.MIN_VALUE;
     private final ContactQuery.Parameters queryParameters;
     private final PantographPowerController power;
+    private final ContactArcing arcing = new ContactArcing();
     private final PantographConnection connection = new PantographConnection();
     @Nullable
     private PantographMechanism mechanism;
@@ -79,7 +86,7 @@ public final class PantographServerState {
                 config.bowContact().slidingPlateWidth(),
                 config.bowContact().bowAngleWidth(),
                 config.bowContact().contactTolerance(),
-                config.bowContact().detachTolerance());
+                config.bowContact().detachTolerance(), config.bowContact().stripSpacing());
         this.power = new PantographPowerController(identity, PowerSource.NONE);
     }
 
@@ -164,6 +171,14 @@ public final class PantographServerState {
         };
         List<PantographEvent> events = controller.tick(input);
         wireRef = result.wireRef();
+        if (identity.isTrain() && arcing.tick(lastTick, frame.origin(), controller.isRaisedCommand(),
+                controller.isInContact(), result,
+                () -> ContactLines.nearInsulator(LineNetwork.get(level), result.wireRef(), result.contactPoint(), .35),
+                () -> WireWeather.snowing(level, BlockPos.containing(result.contactPoint())), level.random::nextDouble)) {
+            Vec3 point = result.contactPoint();
+            PacketDistributor.sendToPlayersNear(level, null, point.x, point.y, point.z, 64,
+                    new PantographArcPayload(dimension.location(), point, arcing.travelDirection(), lastTick ^ identity.pos().asLong()));
+        }
         // Electrical values follow the mechanical result; without a supply the port stays unavailable
         // with zero available power.
         power.updateContact(controller.isInContact(), controller.isEnergized());

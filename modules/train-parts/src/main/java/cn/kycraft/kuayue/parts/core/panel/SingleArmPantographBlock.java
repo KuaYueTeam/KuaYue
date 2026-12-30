@@ -21,7 +21,8 @@ import org.jetbrains.annotations.Nullable;
 
 public class SingleArmPantographBlock extends FullShapeDirectionalBlock {
     public static final BooleanProperty OPEN = BlockStateProperties.OPEN;
-    static final BooleanProperty RECESSED = BooleanProperty.create("recessed");
+    /** True when the pantograph base sits half a block below the anchor on a locomotive roof. */
+    public static final BooleanProperty RECESSED = BooleanProperty.create("recessed");
     private static final VoxelShape FOLDED = Block.box(0, 0, 0, 16, 11, 16);
     private static final VoxelShape FOLDED_ON_ROOF = FOLDED.move(0, -0.5, 0);
     private static final VoxelShape RAISED_ON_ROOF = Block.box(0, -8, 0, 16, 16, 16);

@@ -120,6 +120,19 @@ class ContactLinesTest {
         assertEquals(Optional.of(wire(a).b().port()), net.mate(wire(b).a().port()));
     }
 
+    @Test void runnerApproachIsMeasuredAlongTheSameSpanInBothDirections() {
+        var span = span(0, 16, "", TRACTION);
+        String ref = reference(id(span));
+        PhaseInsulator.install(net, net.line(id(span)), 6);
+        for (double station : List.of(4.8, 7.2)) {
+            assertTrue(nearInsulator(net, ref, x(station), .35));
+            assertFalse(insulated(net, ref, x(station)));
+        }
+        assertFalse(nearInsulator(net, ref, x(4.6), .35));
+        assertFalse(nearInsulator(net, ref, x(7.4), .35));
+        assertTrue(insulated(net, ref, x(6)));
+    }
+
     private static ContactQuery.Pose pose(double x, Vec3 previous) {
         return new ContactQuery.Pose(PantographLocalFrame.of(x(x), new Vec3(0, 0, -1),
                 new Vec3(0, 1, 0), new Vec3(1, 0, 0)), 0, previous);

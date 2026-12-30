@@ -12,8 +12,8 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
  */
 @EventBusSubscriber(modid = KuaYue.MODID)
 public final class PantographSyncNetwork {
-    /** Protocol version 9: fixed geometry, state-only synchronization. */
-    public static final String PROTOCOL_VERSION = "9";
+    /** Includes one-shot contact arc events alongside incremental state. */
+    public static final String PROTOCOL_VERSION = "10";
 
     private PantographSyncNetwork() {
     }
@@ -21,6 +21,8 @@ public final class PantographSyncNetwork {
     @SubscribeEvent
     public static void register(RegisterPayloadHandlersEvent event) {
         event.registrar(PROTOCOL_VERSION)
+                .playToClient(PantographArcPayload.TYPE, PantographArcPayload.CODEC,
+                        (data, context) -> context.enqueueWork(data::dispatch))
                 .playToServer(RaiseFinished.TYPE, RaiseFinished.CODEC, (message, context) ->
                         context.enqueueWork(() -> cn.kycraft.kuayue.overhead_line.pantograph.power.PantographConnection
                                 .onRaiseFinished(context.player(), message.identity())))

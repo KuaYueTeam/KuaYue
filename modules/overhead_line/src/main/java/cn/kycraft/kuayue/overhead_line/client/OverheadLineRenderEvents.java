@@ -4,7 +4,6 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.render.CachedCurveRenderer;
-// import cn.kycraft.kuayue.overhead_line.render.OverheadLineCurveGenerator;
 import cn.kycraft.kuayue.overhead_line.render.RenderCurve;
 import cn.kycraft.kuayue.overhead_line.render.WireMeshGenerator;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
@@ -13,6 +12,7 @@ import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWirePlan;
 import cn.kycraft.kuayue.overhead_line.wire.WireDroppers;
+import cn.kycraft.kuayue.overhead_line.wire.WireWeather;
 import cn.kycraft.kuayue.overhead_line.wire.WirePreviewNetwork;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -36,7 +36,7 @@ import cn.kycraft.kuayue.overhead_line.wire.WirePairs;
 
 @EventBusSubscriber(modid = KuaYue.MODID, value = Dist.CLIENT)
 public final class OverheadLineRenderEvents {
-    private static final Map<OverheadLineConnection, RenderedWire> WIRES = new HashMap<>();
+    private static final Map<OverheadLineConnection, InstalledWire> WIRES = new HashMap<>();
     private static ClientLevel renderedLevel;
     private static final Map<OverheadLineConnection, Droppers> DROPPERS = new HashMap<>();
     private static final java.util.Set<BlockPos> COMMITTED_HANGERS = new java.util.HashSet<>();
@@ -128,15 +128,6 @@ public final class OverheadLineRenderEvents {
                 continue;
             }
             renderable.add(link);
-            // Legacy static curves are temporarily disabled.
-            // if (link.installation() == null) {
-            //     if (!(WIRES.get(link) instanceof LegacyWire old)
-            //             || !old.from.equals(from.primary()) || !old.to.equals(to.primary())) {
-            //         var curve = OverheadLineCurveGenerator.generate(from.primary(), to.primary(), link.kind());
-            //         WIRES.put(link, new LegacyWire(from.primary(), to.primary(), List.of(curve)));
-            //     }
-            //     continue;
-            // }
             // Every connection gets its own render plan, independent of same-arm pairing.
             var plan = OverheadLineWirePlan.of(link, from, to);
             if (plan == null) {
@@ -145,13 +136,16 @@ public final class OverheadLineRenderEvents {
                 continue;
             }
             try {
-                if (WIRES.get(link) instanceof InstalledWire installed && installed.plan.material() == plan.material()) {
+                var installed = WIRES.get(link);
+                if (installed != null && installed.plan.material() == plan.material()) {
                     installed.span.tick(plan.pins());
                     installed.plan = plan;
                 } else {
                     var span = new WireSpanSimulation(plan.pins(), plan.installation(), plan.material(), link.straight());
-                    WIRES.put(link, new InstalledWire(span, plan));
+                    installed = new InstalledWire(span, plan, link);
+                    WIRES.put(link, installed);
                 }
+                installed.weather(level);
             } catch (IllegalArgumentException invalidPose) {
                 WIRES.remove(link);
             }
@@ -168,7 +162,9 @@ public final class OverheadLineRenderEvents {
                 }));
         DROPPERS.keySet().retainAll(pairs.keySet());
         pairs.forEach((top, bottom) -> {
-            if (WIRES.get(top) instanceof InstalledWire upper && WIRES.get(bottom) instanceof InstalledWire lower) {
+            var upper = WIRES.get(top);
+            var lower = WIRES.get(bottom);
+            if (upper != null && lower != null) {
                 var old = DROPPERS.get(top);
                 if (old == null || old.upper != upper || old.lower != lower) {
                     DROPPERS.put(top, new Droppers(upper, lower, top.wireDia()));
@@ -202,14 +198,32 @@ public final class OverheadLineRenderEvents {
             for (var entry : WIRES.entrySet()) {
                 for (var curve : entry.getValue().meshes(entry.getKey(), partialTick)) {
                     if (!frustum.isVisible(curve.bounds())) continue;
-                    var out = buffers.getBuffer(type);
                     drew = true;
-                    CachedCurveRenderer.render(curve, pose, out, camera, level);
+                    CachedCurveRenderer.render(curve, pose, buffers.getBuffer(type), camera, level);
                 }
             }
         } finally {
             if (drew) buffers.endBatch(type);
         }
+        boolean ice = false;
+        for (var entry : WIRES.entrySet()) {
+            var wire = entry.getValue();
+            if (wire.primaryIce == null) continue;
+            var geometry = wire.meshedGeometry;
+            double radius = entry.getKey().wireDia() / 2;
+            if (wire.primaryIce.visible() && frustum.isVisible(wire.curves.getFirst().bounds().expandTowards(0, -.5, 0))) {
+                wire.primaryIce.render(level, pose, buffers.getBuffer(WireIcicles.renderType()), camera,
+                        partialTick, geometry.primary(), radius);
+                ice = true;
+            }
+            if (wire.contactIce != null && wire.contactIce.visible()
+                    && frustum.isVisible(wire.curves.get(1).bounds().expandTowards(0, -.5, 0))) {
+                wire.contactIce.render(level, pose, buffers.getBuffer(WireIcicles.renderType()), camera,
+                        partialTick, geometry.contact(), radius);
+                ice = true;
+            }
+        }
+        if (ice) buffers.endBatch(WireIcicles.renderType());
     }
 
     @SubscribeEvent
@@ -276,30 +290,41 @@ public final class OverheadLineRenderEvents {
         }
     }
 
-    private interface RenderedWire {
-        List<RenderCurve> meshes(OverheadLineConnection link, double partialTick);
-    }
-
-    // private record LegacyWire(Vec3 from, Vec3 to, List<RenderCurve> curves) implements RenderedWire {
-    //     @Override
-    //     public List<RenderCurve> meshes(OverheadLineConnection link, double partialTick) {
-    //         return curves;
-    //     }
-    // }
-
-    private static final class InstalledWire implements RenderedWire {
+    private static final class InstalledWire {
         private final WireSpanSimulation span;
         private OverheadLineWirePlan plan;
         private WireSpanSimulation.Geometry meshedGeometry;
         private List<RenderCurve> curves;
 
-        private InstalledWire(WireSpanSimulation span, OverheadLineWirePlan plan) {
+        private final long seed;
+        private WireIcicles primaryIce, contactIce;
+
+        private InstalledWire(WireSpanSimulation span, OverheadLineWirePlan plan, OverheadLineConnection link) {
             this.plan = plan;
             this.span = span;
+            seed = link.from().blockPos().asLong() ^ Long.rotateLeft(link.to().blockPos().asLong(), 29)
+                    ^ link.from().bone().hashCode() * 31L ^ link.kind().id().hashCode();
         }
 
-        @Override
-        public List<RenderCurve> meshes(OverheadLineConnection link, double partialTick) {
+        private void weather(ClientLevel level) {
+            long time = level.getGameTime();
+            if ((time + seed) % WireIcicles.INTERVAL != 0) return;
+            if (primaryIce == null) {
+                if (!level.isRaining()) return;
+                var pins = plan.pins();
+                primaryIce = new WireIcicles(pins.from(), pins.to(), seed);
+                if (pins.railway()) contactIce = new WireIcicles(pins.contactFrom(), pins.contactTo(), ~seed);
+            }
+            var geometry = span.current();
+            primaryIce.update(time, geometry.primary(), pos -> WireWeather.snowing(level, pos));
+            if (contactIce != null)
+                contactIce.update(time, geometry.contact(), pos -> WireWeather.snowing(level, pos));
+            if (!level.isRaining() && !primaryIce.visible() && (contactIce == null || !contactIce.visible())) {
+                primaryIce = contactIce = null;
+            }
+        }
+
+        private List<RenderCurve> meshes(OverheadLineConnection link, double partialTick) {
             var geometry = span.interpolate(partialTick);
             if (geometry != meshedGeometry) {
                 var meshes = new ArrayList<RenderCurve>(2 + geometry.droppers().size());
