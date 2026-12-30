@@ -35,7 +35,7 @@ public final class WireSelectionService {
     public static synchronized @Nullable Selection requireKind(ServerPlayer player, OverheadLineWireKind kind) {
         var selection = SELECTIONS.get(player.getUUID());
         if (selection != null && selection.kind() != kind) {
-            clear(player);
+            cancel(player);
             return null;
         }
         return selection;
@@ -48,9 +48,19 @@ public final class WireSelectionService {
         WirePreviewNetwork.send(player, selection);
     }
 
+    /** Clears a selection without notifying the player; callers provide their own outcome message. */
     public static synchronized void clear(ServerPlayer player) {
         var removed = SELECTIONS.remove(player.getUUID());
         if (removed != null) WirePreviewNetwork.send(player, null);
+    }
+
+    /** Clears a selection and tells the player it was cancelled; silent when nothing was selected. */
+    public static synchronized boolean cancel(ServerPlayer player) {
+        var removed = SELECTIONS.remove(player.getUUID());
+        if (removed == null) return false;
+        WirePreviewNetwork.send(player, null);
+        Allwires.showMessage(player, "cancelled");
+        return true;
     }
 
     private static synchronized void forget(Player player) {
@@ -62,7 +72,11 @@ public final class WireSelectionService {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         var selection = get(player);
         if (selection == null) return;
-        if (!player.isAlive() || !holdingKind(player, selection.kind())) clear(player);
+        if (!player.isAlive()) {
+            clear(player);
+            return;
+        }
+        if (!holdingKind(player, selection.kind())) cancel(player);
     }
 
     private static boolean holdingKind(Player player, OverheadLineWireKind kind) {
