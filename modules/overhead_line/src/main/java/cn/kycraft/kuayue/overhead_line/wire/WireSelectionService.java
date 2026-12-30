@@ -21,7 +21,10 @@ import java.util.UUID;
  */
 @EventBusSubscriber(modid = KuaYue.MODID)
 public final class WireSelectionService {
-    public record Selection(OverheadLineWireKind kind, OverheadLineEndpoint endpoint) {}
+    /** Binds the first click to its installation item, including the contact wire variant. */
+    public record Selection(Allwires item, OverheadLineEndpoint endpoint) {
+        OverheadLineWireKind kind() { return item.kind(); }
+    }
 
     private static final Map<UUID, Selection> SELECTIONS = new HashMap<>();
 
@@ -31,19 +34,20 @@ public final class WireSelectionService {
         return player == null ? null : SELECTIONS.get(player.getUUID());
     }
 
-    /** Returns the selection when it belongs to this wire kind, clearing a stale other kind first. */
-    public static synchronized @Nullable Selection requireKind(ServerPlayer player, OverheadLineWireKind kind) {
+    /** Returns the selection for this exact item, clearing any other variant first. */
+    public static synchronized @Nullable Selection requireItem(ServerPlayer player, Allwires item) {
         var selection = SELECTIONS.get(player.getUUID());
-        if (selection != null && selection.kind() != kind) {
+        if (selection != null && selection.item() != item) {
             clear(player);
             return null;
         }
         return selection;
     }
 
-    public static synchronized void select(ServerPlayer player, OverheadLineWireKind kind,
+    /** Retains the selected anchor on the server and echoes its physical wire kind to the client. */
+    public static synchronized void select(ServerPlayer player, Allwires item,
                                            OverheadLineEndpoint endpoint) {
-        var selection = new Selection(kind, endpoint);
+        var selection = new Selection(item, endpoint);
         SELECTIONS.put(player.getUUID(), selection);
         WirePreviewNetwork.send(player, selection);
     }
@@ -62,13 +66,13 @@ public final class WireSelectionService {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         var selection = get(player);
         if (selection == null) return;
-        if (!player.isAlive() || !holdingKind(player, selection.kind())) clear(player);
+        if (!player.isAlive() || !holdingItem(player, selection.item())) clear(player);
     }
 
-    private static boolean holdingKind(Player player, OverheadLineWireKind kind) {
+    private static boolean holdingItem(Player player, Allwires item) {
         for (var hand : InteractionHand.values()) {
             ItemStack stack = player.getItemInHand(hand);
-            if (stack.getItem() instanceof Allwires wire && wire.kind() == kind && wire.acceptsItem(stack))
+            if (stack.is(item) && item.acceptsItem(stack))
                 return true;
         }
         return false;

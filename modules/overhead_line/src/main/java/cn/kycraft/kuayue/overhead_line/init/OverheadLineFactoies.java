@@ -62,6 +62,15 @@ public class OverheadLineFactoies {
                     (Function<Item.Properties, OverheadLineElectricRailwayWire>)
                             properties -> new OverheadLineElectricRailwayWire(properties, wireDia));
         });
+        FactoryRegistry.registerItem("contact_wire", (id, params) -> {
+            double wireDia = WireDiameter.fromParams(params);
+            if (params == null || !params.has("line_type"))
+                throw new IllegalArgumentException("Missing contact_wire line_type for " + id);
+            var type = net.minecraft.resources.ResourceLocation.parse(params.get("line_type").getAsString());
+            return (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,
+                    (Function<Item.Properties, OverheadLineEltricWire>)
+                            properties -> new OverheadLineEltricWire(properties, wireDia, type));
+        });
         FactoryRegistry.registerItem(ELECTRONIC_WIRE, (id, params) -> {
             double wireDia = WireDiameter.fromParams(params);
             return (Reg<ItemReg<?>, Item>) (Reg<?, ?>) ItemReg.of(id,

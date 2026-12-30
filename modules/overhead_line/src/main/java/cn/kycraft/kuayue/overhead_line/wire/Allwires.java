@@ -38,6 +38,11 @@ public abstract class Allwires extends Item {
         return false;
     }
 
+    /** Filters physical anchors consistently for placement and client preview. */
+    public boolean acceptsAnchor(OverheadLineEndpoint endpoint) {
+        return true;
+    }
+
     public final OverheadLineWireKind kind() { return kind; }
     public final boolean acceptsItem(ItemStack stack) { return canInstall(stack); }
     public final boolean isStraight(ItemStack stack) { return straight(stack); }
@@ -60,7 +65,8 @@ public abstract class Allwires extends Item {
 
         if (level instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player) {
             var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind,
-                    kind == OverheadLineWireKind.STEEL_STRING ? context.getClickLocation() : player.getEyePosition());
+                    kind == OverheadLineWireKind.STEEL_STRING ? context.getClickLocation() : player.getEyePosition())
+                    .stream().filter(this::acceptsAnchor).toList();
             if (candidates.isEmpty()) {
                 showMessage(player, "missing_anchor");
                 return InteractionResult.FAIL;
@@ -79,7 +85,7 @@ public abstract class Allwires extends Item {
             return;
         }
         var current = candidates.getFirst();
-        var selection = WireSelectionService.requireKind(player, kind);
+        var selection = WireSelectionService.requireItem(player, this);
         OverheadLineEndpoint first = selection == null ? null : selection.endpoint();
         if (first == null || !first.dimension().equals(current.dimension())) {
             // First click selects the same physical slot the preview highlights: nearest available,
@@ -87,7 +93,7 @@ public abstract class Allwires extends Item {
             boolean exclusive = kind.usesElectronicSlots()
                     && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos());
             current = OverheadLineAnchors.retainOrAvailable(null, candidates, kind, data, exclusive);
-            WireSelectionService.select(player, kind, current);
+            WireSelectionService.select(player, this, current);
             showMessage(player, "first_selected", current.blockPos().toString(), String.valueOf(current.bone()));
             return;
         }
@@ -104,7 +110,7 @@ public abstract class Allwires extends Item {
         }
 
         var firstCandidates = OverheadLineAnchors.installationCandidates(level, first.blockPos(), kind,
-                player.getEyePosition());
+                player.getEyePosition()).stream().filter(this::acceptsAnchor).toList();
         if (firstCandidates.isEmpty()) {
             WireSelectionService.clear(player);
             showMessage(player, "first_invalid");
@@ -145,7 +151,7 @@ public abstract class Allwires extends Item {
         // installs consume nothing, so they store an empty refund instead of an item.
         boolean infiniteMaterials = player.hasInfiniteMaterials();
         var refund = installRefund(used, infiniteMaterials);
-        var result = OverheadLineSync.add(level, connection, refund,
+        var result = OverheadLineSync.add(level, connection, refund, used,
                 fromSupport.connectionMax(), toSupport.connectionMax());
         settleInstall(result, used, infiniteMaterials);
         switch (result) {

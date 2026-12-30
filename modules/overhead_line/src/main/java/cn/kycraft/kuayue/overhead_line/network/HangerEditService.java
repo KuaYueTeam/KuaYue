@@ -119,6 +119,7 @@ public final class HangerEditService {
                     session.root.yawDegrees(), session.root.scale());
             entity.applyHangerEdit(session.root, request.adjustment(), next);
             if (!OverheadLineSync.replaceAll(level, prepared.replacements())) {
+                entity.applyHangerEdit(session.root, session.adjustment, next);
                 reject(player, session, "线路存档暂不可编辑"); return;
             }
             session.variant = request.variant(); session.adjustment = entity.hangerAdjustment();

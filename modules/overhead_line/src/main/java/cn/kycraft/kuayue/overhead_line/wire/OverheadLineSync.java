@@ -6,6 +6,7 @@ import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.RemovedConnection;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineBatch.Action;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineRecalculator.Replacement;
+import cn.kycraft.lattice.content.line.LineNetwork;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -94,10 +95,22 @@ public class OverheadLineSync {
      */
     public static AddResult add(ServerLevel level, OverheadLineConnection link, ItemStack refundStack,
                                 int fromMax, int toMax) {
+        return add(level, link, refundStack, refundStack, fromMax, toMax);
+    }
+
+    static AddResult add(ServerLevel level, OverheadLineConnection link, ItemStack refundStack, ItemStack used,
+                         int fromMax, int toMax) {
         boolean electronic = link.kind().usesElectronicSlots();
         boolean fromExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, link.from().blockPos());
         boolean toExclusive = electronic && OverheadLineAnchors.exclusiveElectronicSlots(level, link.to().blockPos());
-        var result = STORAGE.get(level.dimension()).add(link, refundStack, fromMax, toMax, fromExclusive, toExclusive);
+        AddResult result;
+        try {
+            result = STORAGE.get(level.dimension()).add(link, refundStack, fromMax, toMax, fromExclusive, toExclusive,
+                    () -> ContactLines.install(level, link, used));
+        } catch (IllegalArgumentException | IllegalStateException invalid) {
+            com.mojang.logging.LogUtils.getLogger().warn("Unable to install contact span {}", link, invalid);
+            return AddResult.STORAGE_UNAVAILABLE;
+        }
         if (result == AddResult.ADDED) PacketDistributor.sendToPlayersInDimension(level, link);
         return result;
     }
@@ -108,6 +121,7 @@ public class OverheadLineSync {
      */
     public static void removeAt(ServerLevel level, BlockPos pos) {
         var removed = STORAGE.get(level.dimension()).removeAt(level.dimension(), pos);
+        for (var span : removed) ContactLines.dismantle(LineNetwork.get(level), span);
         sendBatches(Action.REMOVE, removed.iterator(), packet -> PacketDistributor.sendToPlayersInDimension(level, packet));
     }
 
@@ -117,6 +131,7 @@ public class OverheadLineSync {
      */
     public static Optional<RemovedConnection> removeOldestAt(ServerLevel level, BlockPos pos) {
         var removed = STORAGE.get(level.dimension()).removeOldestAt(level.dimension(), pos);
+        removed.ifPresent(record -> ContactLines.dismantle(LineNetwork.get(level), record.connection()));
         removed.ifPresent(connection -> PacketDistributor.sendToPlayersInDimension(level,
                 new OverheadLineBatch(Action.REMOVE, List.of(connection.connection()))));
         return removed;
@@ -130,7 +145,13 @@ public class OverheadLineSync {
     public static boolean replaceAll(ServerLevel level, List<Replacement> replacements) {
         if (replacements.isEmpty()) return true;
         var next = replacements.stream().map(Replacement::replacement).toList();
-        if (!STORAGE.get(level.dimension()).replaceInstallations(next)) return false;
+        try {
+            if (!STORAGE.get(level.dimension()).replaceInstallations(next, () -> ContactLines.reshape(level, next)))
+                return false;
+        } catch (IllegalArgumentException | IllegalStateException invalid) {
+            com.mojang.logging.LogUtils.getLogger().warn("Unable to update contact spans", invalid);
+            return false;
+        }
         broadcastReplacements(level, replacements);
         return true;
     }

@@ -4,6 +4,8 @@ import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
+import cn.kycraft.kuayue.overhead_line.wire.ContactLines;
+import cn.kycraft.lattice.content.line.LineNetwork;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
@@ -29,7 +31,9 @@ import java.util.Set;
  * <ul>
  *   <li>Connections come from {@link OverheadLineSavedData#connections(ResourceKey)} for the
  *       configured dimension.</li>
- *   <li>World anchors are resolved through {@link OverheadLineAnchors#resolveLoaded(Level,
+ *   <li>Installed carriers supply the authoritative settled samples even after a remote
+ *       support unloads. Conductor occupancy is resolved separately at the point of contact.</li>
+ *   <li>Other world anchors are resolved through {@link OverheadLineAnchors#resolveLoaded(Level,
  *       OverheadLineEndpoint, OverheadLineWireKind)}, which only reads loaded chunks.</li>
  *   <li>The contact-wire polyline is the settled geometry of the existing
  *       {@link WireSpanSimulation} (the same sag/catenary model the renderer and physics use),
@@ -139,6 +143,15 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
         boolean single = cn.kycraft.kuayue.overhead_line.wire.WirePairs.contact(connection);
         boolean contactKind = single || from.contactBone() != null;
 
+        if (contactKind && connection.installation() != null) {
+            var net = LineNetwork.get(level);
+            var carrier = net.find(ContactLines.id(connection));
+            if (carrier.isPresent()) {
+                var id = carrier.get().id();
+                wires.add(ContactWire.of(ContactLines.reference(id), kind, net.path(id).points(), ElectricalState.UNAVAILABLE));
+                return;
+            }
+        }
         boolean fromLoaded = isChunkLoadedAt(level, from.blockPos());
         boolean toLoaded = isChunkLoadedAt(level, to.blockPos());
         if (!fromLoaded || !toLoaded) {
@@ -231,7 +244,7 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
      * geometry. A span whose simulation does not sleep within {@value #MAX_SETTLE_TICKS} ticks is
      * rejected instead of returning half-settled geometry.
      */
-    static WireSpanSimulation.Geometry settledSimulationGeometry(WireSpanSimulation.Endpoints endpoints,
+    public static WireSpanSimulation.Geometry settledSimulationGeometry(WireSpanSimulation.Endpoints endpoints,
                                                                   WireSpanSimulation.Installation installation,
                                                                   OverheadLineMaterial material, boolean straight) {
         WireSpanSimulation simulation = new WireSpanSimulation(endpoints, installation, material, straight);

@@ -1,4 +1,5 @@
 {
+    "item.kuayue.fe_contact_wire": "FE Contact Wire",
     "itemGroup.kuayue.power_grid": "Kuayue · Power Grid",
     "item.kuayue.electronic_wire.tooltip.summary": "Used to install _electrical wires_ between compatible connection points.",
     "item.kuayue.electronic_wire.tooltip.condition1": "When connecting",

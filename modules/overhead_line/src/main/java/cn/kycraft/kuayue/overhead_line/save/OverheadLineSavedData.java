@@ -336,11 +336,18 @@ public final class OverheadLineSavedData extends SavedData {
      */
     public AddResult add(OverheadLineConnection link, ItemStack refundStack, int fromMax, int toMax,
                          boolean fromExclusive, boolean toExclusive) {
+        return add(link, refundStack, fromMax, toMax, fromExclusive, toExclusive, () -> {});
+    }
+
+    /** Runs the server carrier installation once after capacity checks and before publishing the span. */
+    public AddResult add(OverheadLineConnection link, ItemStack refundStack, int fromMax, int toMax,
+                         boolean fromExclusive, boolean toExclusive, Runnable installCarrier) {
         if (unreadableData != null) return AddResult.STORAGE_UNAVAILABLE;
         var stored = link.inDimension(Level.OVERWORLD);
         var result = cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.checkAdd(index(), stored,
                 fromMax, toMax, fromExclusive, toExclusive);
         if (result != AddResult.ADDED) return result;
+        installCarrier.run();
         connections.put(ConnectionKey.of(stored), new StoredConnection(stored, refundStack));
         linesChanged();
         return AddResult.ADDED;
@@ -355,6 +362,11 @@ public final class OverheadLineSavedData extends SavedData {
      * untouched and returns false.
      */
     public boolean replaceInstallations(List<OverheadLineConnection> replacements) {
+        return replaceInstallations(replacements, () -> {});
+    }
+
+    /** Updates the carrier curves only after validating all stored connections in the batch. */
+    public boolean replaceInstallations(List<OverheadLineConnection> replacements, Runnable updateCarriers) {
         if (unreadableData != null) return false;
         var plan = new ArrayList<Map.Entry<ConnectionKey, Installation>>(replacements.size());
         Set<ConnectionKey> seen = new HashSet<>();
@@ -365,6 +377,7 @@ public final class OverheadLineSavedData extends SavedData {
             if (!connections.containsKey(key) || !seen.add(key)) return false;
             plan.add(Map.entry(key, replacement.installation()));
         }
+        updateCarriers.run();
         for (var step : plan) {
             var existing = connections.get(step.getKey());
             var connection = existing.connection();

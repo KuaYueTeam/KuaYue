@@ -79,7 +79,7 @@ public final class WirePairs {
         return null;
     }
 
-    private static boolean contactAnchor(OverheadLineEndpoint endpoint) {
+    static boolean contactAnchor(OverheadLineEndpoint endpoint) {
         return endpoint.bone() != null && armSuffix(endpoint.bone(), CONTACT_BONE) != null;
     }
 

@@ -27,6 +27,7 @@ public final class OverheadCreativeTabEvents {
             // 第一行：线材、支架和配重
             "overhead_line_wire",
             "electronic_wire",
+            "fe_contact_wire",
             "steel_string",
             "overhead_line_support_a1",
             "overhead_line_support_a2",

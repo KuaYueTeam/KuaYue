@@ -25,6 +25,17 @@
       }
     },
     {
+      "id": "kuayue:fe_contact_wire",
+      "type": "contact_wire",
+      "properties": {
+        "tab": "kuayue:power_grid"
+      },
+      "params": {
+        "line_type": "kuayue:fe",
+        "wire_dia": 0.05
+      }
+    },
+    {
       "id": "kuayue:electronic_wire",
       "type": "electronic_wire",
       "properties": {
