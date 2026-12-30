@@ -13,10 +13,13 @@
 | 测绘图 | 6 | `SurveyDocumentCodec` |
 | 联锁工程 | 3 | `DesignFiles` |
 | 工程内编辑数据 | 7 | `AuthoringCodec` |
-| 6502 编译成品 | 9 | `RelayPlanCodec` |
-| 纯 CBI 计划 | 4 | `CbiPlanCodec` |
+| 组合模板文件 | 2 | `AuthoringCodec` |
+| 6502 编译成品 | 10 | `RelayPlanCodec` |
+| 纯 CBI 计划 | 5 | `CbiPlanCodec` |
 | CBI 操表画面 | 2 | `CbiScreenCodec` |
 | 本机运行图 | 1 | `DiagramFile` |
+
+本机库和交换盘的 V1 组合模板无法直接导入 V2。升级前请备份自编模板，升级后按[组合模板说明](railway-computer.md#编辑组合模板)重建或重新导入。
 
 部分早期的 `.cbi_screen` 画面会把版本 2 写成 `TAG_Long`（`2L`）。即使数值相同也无法按现行格式打开。请在联锁设计台重新导出画面，再在使用该画面的操表和车务终端重新选择。
 
