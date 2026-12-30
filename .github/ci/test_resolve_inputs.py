@@ -114,8 +114,8 @@ class ResolveInputsTests(unittest.TestCase):
     def test_repository_lock_file_is_the_pinned_lattice_commit(self):
         lock = ri.load_lattice_lock(ri.DEFAULT_LOCK_FILE)
         self.assertEqual(lock['repository'], 'LatticeTeam/Lattice')
-        self.assertEqual(lock['sha'], '5c03123135718b78937ea08b18e45b439b976461')
-        self.assertEqual(lock['ref'], 'master')
+        self.assertEqual(lock['sha'], '6a1ac189eccdf52d04c91bdcff0659ce860d5121')
+        self.assertEqual(lock['ref'], 'feat/line')
 
     def test_default_head_resolves_branch_and_sha(self):
         sha = '1' * 40
