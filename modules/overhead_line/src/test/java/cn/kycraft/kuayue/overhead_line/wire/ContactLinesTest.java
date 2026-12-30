@@ -1,6 +1,11 @@
 package cn.kycraft.kuayue.overhead_line.wire;
 
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
+import cn.kycraft.kuayue.overhead_line.pantograph.contact.ContactQuery;
+import cn.kycraft.kuayue.overhead_line.pantograph.contact.ContactWireSource;
+import cn.kycraft.kuayue.overhead_line.pantograph.contact.ElectricalState;
+import cn.kycraft.kuayue.overhead_line.pantograph.contact.PantographLocalFrame;
+import cn.kycraft.kuayue.overhead_line.pantograph.contact.TransientEvent;
 import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Installation;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
 import cn.kycraft.lattice.content.line.Line;
@@ -15,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static cn.kycraft.kuayue.overhead_line.wire.ContactLines.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -40,7 +46,7 @@ class ContactLinesTest {
     private static Vec3 x(double x) { return new Vec3(x, 64, 0); }
 
     private Line wire(OverheadLineConnection span) {
-        return conductor(net, reference(id(span))).orElseThrow();
+        return conductor(net, reference(id(span)), net.path(id(span)).at(0)).orElseThrow();
     }
 
     @Test void matchingSystemsJoinOnOneArmAndDismantlingReleasesBothNeighbours() {
@@ -92,5 +98,65 @@ class ContactLinesTest {
         assertThrows(IllegalStateException.class, () -> saved.replaceInstallations(List.of(span),
                 () -> { throw new IllegalStateException(); }));
         assertEquals(revision, saved.lineRevision());
+    }
+
+    @Test void aNeutralSectionCanSpanSeveralCarriersAndSurviveLaterSplicing() {
+        var a = span(0, 20, "", TRACTION);
+        var c = span(40, 60, "", TRACTION);
+        var fitted = PhaseInsulator.install(net, net.line(id(a)), 8);
+        PhaseInsulator.install(net, net.line(id(c)), 12);
+        var b = span(20, 40, "", TRACTION);
+        var left = conductor(net, reference(id(a)), x(1)).orElseThrow();
+        var start = conductor(net, reference(id(a)), x(17)).orElseThrow();
+        var end = conductor(net, reference(id(c)), x(42)).orElseThrow();
+        var right = conductor(net, reference(id(c)), x(54)).orElseThrow();
+        assertNotEquals(left.id(), start.id());
+        assertNotEquals(end.id(), right.id());
+        assertEquals(Optional.of(start.b().port()), net.mate(wire(b).a().port()));
+        assertEquals(Optional.of(end.a().port()), net.mate(wire(b).b().port()));
+        assertTrue(conductor(net, reference(id(c)), x(52)).isEmpty());
+        net.detach(fitted, fitted.attachments().getFirst());
+        assertEquals(left.id(), wire(a).id());
+        assertEquals(Optional.of(wire(a).b().port()), net.mate(wire(b).a().port()));
+    }
+
+    private static ContactQuery.Pose pose(double x, Vec3 previous) {
+        return new ContactQuery.Pose(PantographLocalFrame.of(x(x), new Vec3(0, 0, -1),
+                new Vec3(0, 1, 0), new Vec3(1, 0, 0)), 0, previous);
+    }
+
+    @Test void movingBowKeepsItsHeightAndNeverReceivesPowerFromARunner() {
+        var span = span(0, 20, "", TRACTION);
+        var ref = reference(id(span));
+        var source = new ContactWireSource() {
+            public boolean isAvailable() { return true; }
+            public WireSnapshot snapshot() {
+                return new WireSnapshot(List.of(ContactWire.of(ref, span.kind(), net.path(id(span)).points(),
+                        ElectricalState.ENERGIZED)), Set.of());
+            }
+            public boolean insulated(ContactWire wire, Vec3 point) {
+                return ContactLines.insulated(net, wire.wireRef(), point);
+            }
+        };
+        var query = ContactQuery.of(source);
+        var cfg = ContactQuery.Parameters.of(1, 2, .03, .1);
+        assertTrue(query.query(net, pose(8, null), cfg, 1).isEnergized());
+        var first = PhaseInsulator.install(net, net.line(id(span)), 8);
+        var contact = query.query(net, pose(8, null), cfg, 2);
+        assertTrue(contact.isFound() && contact.currentCollecting());
+        assertEquals(0, contact.targetHeight());
+        assertEquals(ElectricalState.DEENERGIZED, contact.electricalState());
+        assertTrue(query.query(net, pose(11, null), cfg, 3).isEnergized());
+        assertTrue(query.query(net, pose(8, x(5)), cfg, 4).transientEvents().isEmpty());
+        assertTrue(query.query(net, pose(11, x(8)), cfg, 5).transientEvents().isEmpty());
+        var both = PhaseInsulator.install(net, first, 14);
+        for (var pass : List.of(pose(18, x(4)), pose(4, x(18)))) {
+            var result = query.query(net, pass, cfg, 4);
+            assertTrue(result.isEnergized());
+            assertEquals(List.of(TransientEvent.Kind.INSULATOR_PASSED, TransientEvent.Kind.INSULATOR_PASSED),
+                    result.transientEvents().stream().map(TransientEvent::kind).toList());
+        }
+        net.detach(both, both.attachments().getFirst());
+        assertTrue(query.query(net, pose(8, null), cfg, 5).isEnergized());
     }
 }

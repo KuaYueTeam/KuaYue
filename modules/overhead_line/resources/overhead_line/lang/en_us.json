@@ -1,4 +1,6 @@
 {
+    "item.kuayue.phase_insulator": "Phase Insulator",
+    "kuayue.overhead_line.phase_insulator.no_room": "Leave room on both sides of the insulator, clear of supports and other fittings",
     "item.kuayue.fe_contact_wire": "FE Contact Wire",
     "itemGroup.kuayue.power_grid": "Kuayue · Power Grid",
     "item.kuayue.electronic_wire.tooltip.summary": "Used to install _electrical wires_ between compatible connection points.",

@@ -1,6 +1,8 @@
 package cn.kycraft.kuayue.overhead_line;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.overhead_line.wire.ContactLines;
+import cn.kycraft.lattice.content.line.LineViews;
 import cn.kycraft.kuayue.overhead_line.init.OverheadLineFactoies;
 import cn.kycraft.kuayue.overhead_line.tab.AllCrativeTabs;
 import io.micronaut.context.annotation.Context;
@@ -17,5 +19,6 @@ public class OverheadLineModule {
     public void init(){
         AllCrativeTabs.register();
         OverheadLineFactoies.register();
+        LineViews.registerInline(ContactLines.CARRIER);
     }
 }

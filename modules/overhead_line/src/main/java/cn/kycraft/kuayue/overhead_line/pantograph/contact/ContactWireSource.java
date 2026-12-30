@@ -44,6 +44,11 @@ public interface ContactWireSource {
         return 0L;
     }
 
+    /** Whether this point is on an insulating runner. Mechanical contact continues over its length. */
+    default boolean insulated(ContactWire wire, Vec3 point) {
+        return false;
+    }
+
     /** Reads the current connection data. May be called from the index rebuild only. */
     WireSnapshot snapshot();
 

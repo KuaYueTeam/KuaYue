@@ -171,7 +171,7 @@ public final class ContactQuery {
     }
 
     private record SampleOutcome(Vec3 headWorld, @Nullable Candidate candidate, boolean inContact,
-                                 boolean collecting) {}
+                                 boolean collecting, boolean insulated) {}
 
     private static final class ContactState {
         boolean inContact;
@@ -314,7 +314,8 @@ public final class ContactQuery {
             boolean contacting = updateContactState(state, candidate, parameters);
             boolean collecting = contacting && candidate != null
                     && candidate.lateral() <= parameters.slidingPlateWidth() * 0.5 + EPSILON;
-            outcomes.add(new SampleOutcome(headWorld, candidate, contacting, collecting));
+            boolean insulated = candidate != null && source.insulated(candidate.wire(), candidate.contactWorld());
+            outcomes.add(new SampleOutcome(headWorld, candidate, contacting, collecting, insulated));
         }
 
         List<TransientEvent> transientEvents = collectTransientEvents(outcomes, sweep);
@@ -329,7 +330,8 @@ public final class ContactQuery {
 
         Candidate candidate = current.candidate();
         double targetHeight = frame.toLocal(candidate.contactWorld()).y;
-        ElectricalState electricalState = supplyState(candidate.wire(), candidate.contactWorld(), energizedStates);
+        ElectricalState electricalState = current.insulated() ? ElectricalState.DEENERGIZED
+                : supplyState(candidate.wire(), candidate.contactWorld(), energizedStates);
         if (electricalState == null) {
             electricalState = ElectricalState.UNAVAILABLE;
         }
@@ -517,8 +519,15 @@ public final class ContactQuery {
         List<String> passedRefs = new ArrayList<>();
 
         boolean inGap = false;
+        boolean enteredRunner = false;
         for (int i = 1; i < outcomes.size() - 1; i++) {
             SampleOutcome outcome = outcomes.get(i);
+            if (outcome.insulated() && !outcomes.get(i - 1).insulated()) enteredRunner = true;
+            if (enteredRunner && !outcomes.get(i + 1).insulated()) {
+                if (outcome.collecting()) events.add(new TransientEvent(TransientEvent.Kind.INSULATOR_PASSED,
+                        outcome.candidate().wireRef(), outcome.headWorld()));
+                enteredRunner = false;
+            }
             if (outcome.candidate() == null) {
                 if (!inGap) {
                     boolean before = anyCandidate(outcomes, 0, i);

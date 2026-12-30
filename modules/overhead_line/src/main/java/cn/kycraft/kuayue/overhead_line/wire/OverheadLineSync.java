@@ -8,6 +8,8 @@ import cn.kycraft.kuayue.overhead_line.wire.OverheadLineBatch.Action;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineRecalculator.Replacement;
 import cn.kycraft.lattice.content.line.LineNetwork;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -130,8 +132,22 @@ public class OverheadLineSync {
      * record that was actually removed is broadcast, so a client can never drop an unrelated span.
      */
     public static Optional<RemovedConnection> removeOldestAt(ServerLevel level, BlockPos pos) {
+        return removeOldestAt(level, pos, false);
+    }
+
+    /** Survival wrench removal drops each installed insulator at the support, along with the normal wire refund. */
+    public static Optional<RemovedConnection> removeOldestAt(ServerLevel level, BlockPos pos, boolean dropFittings) {
         var removed = STORAGE.get(level.dimension()).removeOldestAt(level.dimension(), pos);
-        removed.ifPresent(record -> ContactLines.dismantle(LineNetwork.get(level), record.connection()));
+        removed.ifPresent(record -> {
+            var carrier = ContactLines.dismantle(LineNetwork.get(level), record.connection());
+            if (dropFittings && carrier.isPresent()) {
+                for (var fitting : carrier.get().attachments()) {
+                    if (fitting.type().equals(PhaseInsulator.TYPE))
+                        Block.popResource(level, pos,
+                                new ItemStack(BuiltInRegistries.ITEM.get(PhaseInsulator.TYPE)));
+                }
+            }
+        });
         removed.ifPresent(connection -> PacketDistributor.sendToPlayersInDimension(level,
                 new OverheadLineBatch(Action.REMOVE, List.of(connection.connection()))));
         return removed;

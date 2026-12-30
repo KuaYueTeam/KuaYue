@@ -25,6 +25,13 @@
       }
     },
     {
+      "id": "kuayue:phase_insulator",
+      "type": "overhead_material",
+      "properties": {
+        "tab": "kuayue:power_grid"
+      }
+    },
+    {
       "id": "kuayue:fe_contact_wire",
       "type": "contact_wire",
       "properties": {

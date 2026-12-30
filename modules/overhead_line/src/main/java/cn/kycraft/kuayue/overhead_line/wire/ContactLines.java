@@ -51,10 +51,24 @@ public final class ContactLines {
     /** Reference used by a pantograph's mechanical query. */
     public static String reference(UUID id) { return REF + id; }
 
-    /** Looks up the fixed conductor under the selected bow contact, on the owning server thread. */
-    public static Optional<Line> conductor(LineNetwork net, String reference) {
+    /**
+     * Finds the fixed piece at a world-space bow contact on the owning server thread.
+     * The carrier reference stays constant over an insulator, which has no conductor.
+     */
+    public static Optional<Line> conductor(LineNetwork net, String reference, Vec3 point) {
         if (!reference.startsWith(REF)) return Optional.empty();
-        return net.fixedInsert(UUID.fromString(reference.substring(REF.length())), 0);
+        UUID id = UUID.fromString(reference.substring(REF.length()));
+        if (net.find(id).isEmpty()) return Optional.empty();
+        return net.fixedInsertAt(id, 0, net.path(id).project(point));
+    }
+
+    /** Tests the physical sliding surface, independently of the voltage of adjacent pieces. */
+    public static boolean insulated(LineNetwork net, String reference, Vec3 point) {
+        if (!reference.startsWith(REF)) return false;
+        UUID id = UUID.fromString(reference.substring(REF.length()));
+        var carrier = net.find(id);
+        if (carrier.isEmpty() || carrier.get().attachments().isEmpty()) return false;
+        return PhaseInsulator.at(carrier.get(), net.path(id).project(point)).isPresent();
     }
 
     private static Section.Run curve(ServerLevel level, OverheadLineConnection span) {
@@ -98,20 +112,26 @@ public final class ContactLines {
     private static void splice(LineNetwork net, Section.Anchor anchor) {
         var spans = net.supportedBy(anchor).stream().map(net::line).filter(l -> l.type().equals(CARRIER)).toList();
         if (spans.size() != 2) return;
-        Line first = net.fixedInsert(spans.getFirst().id(), 0).orElseThrow();
-        Line second = net.fixedInsert(spans.getLast().id(), 0).orElseThrow();
-        if (!first.type().equals(second.type())) return;
-        var a = port(spans.getFirst(), first, anchor);
-        var b = port(spans.getLast(), second, anchor);
-        if (net.mate(a).isEmpty() && net.mate(b).isEmpty()) net.connect(a, b);
+        var first = endpoint(net, spans.getFirst(), anchor);
+        var second = endpoint(net, spans.getLast(), anchor);
+        if (!first.wire().type().equals(second.wire().type())) return;
+        if (net.mate(first.port()).isEmpty() && net.mate(second.port()).isEmpty())
+            net.connect(first.port(), second.port());
     }
 
-    private static Line.Port port(Line span, Line insert, Section.Anchor anchor) {
+    private record Endpoint(Line wire, Line.Port port) {}
+
+    private static Endpoint endpoint(LineNetwork net, Line span, Section.Anchor anchor) {
         var curve = (Section.Run) span.route().getFirst();
-        return (curve.start().orElseThrow().equals(anchor) ? insert.a() : insert.b()).port();
+        boolean start = curve.start().orElseThrow().equals(anchor);
+        var wire = net.fixedInsertAt(span.id(), 0, start ? 0 : net.path(span.id()).length()).orElseThrow();
+        return new Endpoint(wire, (start ? wire.a() : wire.b()).port());
     }
 
-    static void dismantle(LineNetwork net, OverheadLineConnection span) {
-        if (carries(span)) net.find(id(span)).ifPresent(line -> net.remove(line.id(), line.revision()));
+    static Optional<Line> dismantle(LineNetwork net, OverheadLineConnection span) {
+        if (!carries(span)) return Optional.empty();
+        var carrier = net.find(id(span));
+        carrier.ifPresent(line -> net.remove(line.id(), line.revision()));
+        return carrier;
     }
 }

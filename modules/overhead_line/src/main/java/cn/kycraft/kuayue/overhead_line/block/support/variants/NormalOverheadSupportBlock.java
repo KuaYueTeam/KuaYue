@@ -155,7 +155,7 @@ public class NormalOverheadSupportBlock extends Block implements IWrenchable {
 
             // Exactly one span is taken per request. An empty result means the data changed
             // concurrently, so never fall through to support removal here.
-            var removed = OverheadLineSync.removeOldestAt(serverLevel, pos);
+            var removed = OverheadLineSync.removeOldestAt(serverLevel, pos, !player.hasInfiniteMaterials());
             if (removed.isEmpty()) return InteractionResult.SUCCESS;
             var refund = removed.get().refundStack();
             if (shouldDropRefund(player.hasInfiniteMaterials(), refund)) {

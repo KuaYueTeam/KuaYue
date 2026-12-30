@@ -11,7 +11,7 @@ import java.util.Objects;
  * detail about wires or gaps that were passed between the two ticks.
  *
  * @param kind     event kind
- * @param wireRef  reference of the passed wire for {@link Kind#WIRE_PASSED}, {@code null} for a gap
+ * @param wireRef  reference of the wire or its insulating runner, {@code null} for a gap
  * @param position world-space bow-head position at which the event was observed
  */
 public record TransientEvent(Kind kind, @Nullable String wireRef, Vec3 position) {
@@ -30,6 +30,8 @@ public record TransientEvent(Kind kind, @Nullable String wireRef, Vec3 position)
          * The bow crossed a stretch with no usable contact wire while there was a wire before and
          * after it (for example a broken span or a gap between two spans).
          */
-        GAP_CROSSED
+        GAP_CROSSED,
+        /** The sliding plate crossed an insulating runner between ticks. */
+        INSULATOR_PASSED
     }
 }

@@ -28,6 +28,7 @@ public final class OverheadCreativeTabEvents {
             "overhead_line_wire",
             "electronic_wire",
             "fe_contact_wire",
+            "phase_insulator",
             "steel_string",
             "overhead_line_support_a1",
             "overhead_line_support_a2",

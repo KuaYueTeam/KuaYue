@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.Nullable;
 
@@ -44,7 +45,7 @@ import java.util.Set;
  *       the span inputs change, so a query never re-simulates the same span. No geometry is
  *       reimplemented here.</li>
  *   <li>Contact anchors on independent electric wires and legacy combined spans supply samples.</li>
- *   <li>Electrical state is always {@link ElectricalState#UNAVAILABLE}: the overhead-line data
+ *   <li>Conductors report {@link ElectricalState#UNAVAILABLE}. The overhead-line data
  *       carries no live electrification information and the {@code power_network} package is an
  *       unused skeleton.</li>
  * </ul>
@@ -112,6 +113,12 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
         revision = revision * 31L + System.identityHashCode(level);
         revision = revision * 31L + System.identityHashCode(data);
         return revision * 31L + (data == null ? 0L : data.lineRevision());
+    }
+
+    @Override
+    public boolean insulated(ContactWire wire, Vec3 point) {
+        var level = currentLevel();
+        return level != null && ContactLines.insulated(LineNetwork.get(level), wire.wireRef(), point);
     }
 
     @Override
