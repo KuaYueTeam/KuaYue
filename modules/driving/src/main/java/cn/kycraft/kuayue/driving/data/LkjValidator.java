@@ -167,11 +167,16 @@ public final class LkjValidator {
                     point(f.from(), r, loc + "/道口 " + f.name(), errors);
                 else range(f.from(), f.to(), r.length(), loc + "/工务 " + f.name(), errors);
             }
+            var correctedSignals = new HashSet<UUID>();
             for (var c : r.corrections()) {
                 point(c.at(), r, loc + "/校正记录 " + (r.corrections().indexOf(c) + 1), errors);
                 var s = signals.get(c.signalId());
                 if (s == null || s.direction() != c.direction())
                     error(errors, loc + "/校正记录 " + (r.corrections().indexOf(c) + 1), "信号机或方向引用无效");
+                else if (s.at() != c.at())
+                    error(errors, loc + "/校正点 " + s.number(), "校正位置须与信号机一致，请重新设置校正点");
+                if (!correctedSignals.add(c.signalId()))
+                    error(errors, loc, "同一信号机只能设置一个校正点");
             }
             var stockNumbers = new HashSet<String>();
             for (var track : r.tracks()) {

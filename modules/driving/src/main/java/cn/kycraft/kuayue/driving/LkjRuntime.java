@@ -319,25 +319,23 @@ public final class LkjRuntime {
         double historical = history.get(tick), window = automatic ? automaticWindow : manualWindow;
         List<Double> matches = new ArrayList<>();
         var ordered = signals();
-        UUID previousSignal = null, nextSignal = null;
+        Map<UUID, Double> contextSignals = new HashMap<>();
+        SignalView previous = null;
         for (var signal : ordered) {
-            if (signal.at() <= historical) previousSignal = signal.id();
+            if (signal.at() <= historical) previous = signal;
             else {
-                nextSignal = signal.id();
+                contextSignals.put(signal.id(), signal.at());
                 break;
             }
         }
-        Set<UUID> contextSignals = new HashSet<>();
-        if (previousSignal != null) contextSignals.add(previousSignal);
-        if (nextSignal != null) contextSignals.add(nextSignal);
+        if (previous != null) contextSignals.put(previous.id(), previous.at());
         var spliceOwners = switchSignalOwners();
         for (int pieceIndex = 0; pieceIndex < pieces.size(); pieceIndex++) {
             Piece piece = pieces.get(pieceIndex);
             for (var point : route(piece).corrections()) {
-                if (!contextSignals.contains(point.signalId())) continue;
-                double axis = piece.axis(point.at());
+                Double axis = contextSignals.get(point.signalId());
+                if (axis == null) continue;
                 Integer owner = spliceOwners.get(point.signalId());
-                // B's calibration position may differ from the splice coordinate itself.
                 if ((owner == null ? !piece.contains(axis) : owner != pieceIndex)
                         || point.direction().sign() != piece.direction()
                         || (automatic && !point.automatic())) continue;

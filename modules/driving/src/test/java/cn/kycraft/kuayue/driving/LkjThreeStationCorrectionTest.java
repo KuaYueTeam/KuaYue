@@ -48,16 +48,15 @@ class LkjThreeStationCorrectionTest {
         return track.pathRouteId();
     }
 
-    private static Project point(Project project, UUID route, String number, double offset, boolean automatic) {
+    private static Project point(Project project, UUID route, String number, boolean automatic) {
         var signal = project.route(route).orElseThrow().signals().stream()
                 .filter(s -> s.number().equals(number)).findFirst().orElseThrow();
         return LkjProjectEdits.edit(project, route, LkjProjectEdits.Kind.CORRECTION, -1, Map.of(
-                "signal", signal.id().toString(), "at", Double.toString(signal.at() + offset),
-                "direction", signal.direction().name(), "automatic", Boolean.toString(automatic)));
+                "signal", signal.id().toString(), "automatic", Boolean.toString(automatic)));
     }
 
     private static Project bothSidings() {
-        return point(point(imported, bSide, "T乙", 0, true), cSide, "T丙", 0, true);
+        return point(point(imported, bSide, "T乙", true), cSide, "T丙", true);
     }
 
     private static final class Run {
@@ -170,7 +169,7 @@ class LkjThreeStationCorrectionTest {
 
     @Test
     void onlyCorrectionsOnTheChosenPathApply() throws IOException {
-        var project = point(point(imported, main, "T乙", 0, true), main, "T丙", 0, true);
+        var project = point(point(imported, main, "T乙", true), main, "T丙", true);
         var straight = new Run(project);
         straight.advance(1700 - 450 + 20);
         assertTrue(straight.joint().accepted());
@@ -192,8 +191,8 @@ class LkjThreeStationCorrectionTest {
     }
 
     @Test
-    void entrySwitchUsesTheSelectedStockRecordAndKeepsItsSurveyedOffset() throws IOException {
-        var project = point(imported, bSide, "X乙", 4, false);
+    void entrySwitchUsesTheSelectedStockSignalAndKeepsItsRecord() throws IOException {
+        var project = point(imported, bSide, "X乙", false);
         var id = project.route(bSide).orElseThrow().corrections().getFirst().id();
         project = LkjJointSettingsTest.toggle(project, bSide, "X乙", true);
         var points = project.route(bSide).orElseThrow().corrections();
@@ -207,7 +206,7 @@ class LkjThreeStationCorrectionTest {
         side.sideAtB();
         side.advance(15);
         assertTrue(side.joint().accepted());
-        assertEquals(1104, side.runtime.position());
+        assertEquals(1100, side.runtime.position());
     }
 
     @Test
@@ -229,7 +228,7 @@ class LkjThreeStationCorrectionTest {
 
     @Test
     void manualOnlyPointAndReverseCrossingDoNotTriggerAutomaticCorrection() throws IOException {
-        var manual = new Run(point(imported, bSide, "T乙", 0, false));
+        var manual = new Run(point(imported, bSide, "T乙", false));
         manual.sideAtB();
         manual.advance(VIA_SIDING + 20);
         assertFalse(manual.joint().accepted());
@@ -246,7 +245,7 @@ class LkjThreeStationCorrectionTest {
 
     @Test
     void missingOnePassageCanCloseTheNextSelectionAndExceedTheNextWindow() throws IOException {
-        var run = new Run(point(bothSidings(), main, "T丙", 0, true));
+        var run = new Run(point(bothSidings(), main, "T丙", true));
         run.sideAtB();
         run.advance(VIA_SIDING + 30);
         // No joint pulse at B. At the physical midpoint of C's choice window the host is past X.
@@ -264,13 +263,14 @@ class LkjThreeStationCorrectionTest {
 
     @Test
     void ambiguousPointsAreRefusedEvenIfOneIsCloser() throws IOException {
-        var run = new Run(point(bothSidings(), bSide, "T乙", 5, true));
+        var run = new Run(point(bothSidings(), bSide, "X3乙", true));
         run.sideAtB();
-        run.advance(VIA_SIDING + 1);
+        run.runtime.windows(200, 300);
+        run.advance(VIA_SIDING - 100);
         var result = run.joint();
         assertFalse(result.accepted());
         assertEquals("校正目标不唯一", result.reason());
-        assertEquals(1721, run.runtime.position());
+        assertEquals(1620, run.runtime.position());
     }
 
     @Test
@@ -323,7 +323,7 @@ class LkjThreeStationCorrectionTest {
 
     @Test
     void approachingEntryCanSnapOutOfTheSidingInputWindow() throws IOException {
-        var run = new Run(point(imported, main, "X乙", 0, true));
+        var run = new Run(point(imported, main, "X乙", true));
         run.advance(START_TO_CHOICE);
         assertEquals(1075, run.runtime.position());
         assertEquals(1, run.runtime.permissions().size());
@@ -334,26 +334,21 @@ class LkjThreeStationCorrectionTest {
     }
 
     @Test
-    void calibrationFollowsThePointOnTheSelectedPath() throws IOException {
-        var run = new Run(point(imported, bSide, "T乙", 12, true));
-        run.sideAtB();
-        run.advance(VIA_SIDING + 12 + 7);
-        assertTrue(run.joint().accepted());
-        assertEquals(1732, run.runtime.position());
-
-        // Copying the main-line number 1700 onto the 1720 m siding path creates a false -20 m shift.
-        var copied = new Run(point(imported, bSide, "T乙", -20, true));
-        copied.sideAtB();
-        copied.advance(VIA_SIDING);
-        assertTrue(copied.joint().accepted());
-        assertEquals(1700, copied.runtime.position());
+    void correctionRequiresOneSignalAndRejectsAnIndependentPosition() {
+        var configured = bothSidings();
+        var point = configured.route(bSide).orElseThrow().corrections().getFirst();
+        assertThrows(IllegalArgumentException.class, () -> point(configured, bSide, "T乙", true));
+        assertThrows(IllegalArgumentException.class, () -> LkjProjectEdits.edit(configured, bSide,
+                LkjProjectEdits.Kind.CORRECTION, 0, Map.of(
+                        "signal", point.signalId().toString(), "at", "1700", "automatic", "true")));
     }
 
     @Test
-    void aPointAtTheRightDistanceButLinkedToANonAdjacentSignalIsIgnored() throws IOException {
+    void nonAdjacentSignalIsIgnoredEvenInAWideWindow() throws IOException {
         // X乙 is 1100. The train has passed X3乙 before it reaches T乙.
-        var run = new Run(point(imported, bSide, "X乙", 620, true));
+        var run = new Run(point(imported, bSide, "X乙", true));
         run.sideAtB();
+        run.runtime.windows(700, 300);
         run.advance(VIA_SIDING - 10);
         assertEquals(1710, run.runtime.position());
         assertFalse(run.joint().accepted());

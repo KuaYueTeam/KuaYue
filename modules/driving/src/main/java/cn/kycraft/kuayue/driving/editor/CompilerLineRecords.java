@@ -76,6 +76,14 @@ final class CompilerLineRecords {
     /** Build an unsaved edit. Only the standard properties form submits the change. */
     static Row draft(Route route, Tool tool, Row moving, List<Double> picks, UUID signal) {
         var kind = moving == null ? tool.kind() : moving.kind();
+        if (kind == Kind.CORRECTION) {
+            for (int i = 0; i < route.corrections().size(); i++) {
+                var point = route.corrections().get(i);
+                if (point.signalId().equals(signal))
+                    return new Row(kind, i, kind.label, List.of(signal.toString(), Boolean.toString(point.automatic())));
+            }
+            return new Row(kind, -1, kind.label, List.of(signal.toString(), "false"));
+        }
         var fields = LkjRecordSchema.fields(kind);
         var values = new LinkedHashMap<String, String>();
         if (moving == null) {
@@ -95,7 +103,6 @@ final class CompilerLineRecords {
         } else values.replace("at", metres(from));
         if (kind == Kind.NEUTRAL)
             values.put("markers", picks.stream().skip(2).map(CompilerLineRecords::metres).collect(Collectors.joining(" ")));
-        if (kind == Kind.CORRECTION && signal != null) values.put("signal", signal.toString());
         if (kind == Kind.MILEAGE && moving == null) {
             double km = route.kilometre(from);
             if (Double.isFinite(km)) values.put("kilometreAtFrom", Double.toString(km));
@@ -109,7 +116,7 @@ final class CompilerLineRecords {
         if (row == null) return null;
         return switch (row.kind()) {
             case FACILITY -> Tool.valueOf(row.values().getFirst());
-            case SIGNAL, TRACK, GRADE, CURVE, LIMIT, MILEAGE, NEUTRAL, CORRECTION, BOUNDARY ->
+            case SIGNAL, TRACK, GRADE, CURVE, LIMIT, MILEAGE, NEUTRAL, BOUNDARY ->
                     Tool.valueOf(row.kind().name());
             default -> null;
         };

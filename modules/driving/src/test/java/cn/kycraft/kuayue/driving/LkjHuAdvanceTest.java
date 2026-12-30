@@ -36,6 +36,43 @@ class LkjHuAdvanceTest {
     }
 
     @Test
+    void wheelCrossingDoesNotRequireAPulseOrConsumeAnotherSignal() throws Exception {
+        var p = ThreeStationSurvey.project();
+        for (boolean pulse : List.of(false, true)) {
+            for (double position : List.of(1099.5, 1100d, 1100.25, 1100.5)) {
+                var r = approach(p, position);
+                LkjTrackCodeTest.code(r.rig, "U", 10);
+                if (pulse) joint(r, 1, r.rig.tick);
+                LkjTrackCodeTest.code(r.rig, "HU", 10);
+                assertEquals(pulse && position < 1100 ? 1100 : position, r.host.runtime().position());
+                assertEquals(position < 1100 && !pulse ? 1100 : 1450, stop(r));
+                assertEquals(1, r.host.runtime().distanceTravelled());
+            }
+        }
+    }
+
+    @Test
+    void jointCorrectionAtEntryHandsHuToTheChosenExitExactlyOnce() throws Exception {
+        var p = ThreeStationSurvey.project();
+        var down = p.journeys().getFirst().downRouteId();
+        var route = p.route(down).orElseThrow();
+        var side = route.tracks().stream().filter(t -> !t.mainLine()
+                && signal(route, "X乙").id().equals(t.entrySignalId())).findFirst().orElseThrow().pathRouteId();
+        for (boolean siding : List.of(false, true)) {
+            var configured = LkjJointSettingsTest.toggle(p, siding ? side : down, "X乙", true);
+            var r = approach(configured, 1090);
+            if (siding) assertTrue(r.host.runtime().choose(ChoiceKind.SIDING, 3).accepted());
+            change(r, siding ? "UU" : "U");
+            // Half a metre travelled between the passage and delivery of the event.
+            assertEquals(1100.5, r.host.runtime().position());
+            assertEquals(1, r.host.runtime().distanceTravelled());
+            assertEquals(siding ? 1470 : 1450, stop(r));
+            LkjTrackCodeTest.code(r.rig, "HU", 10);
+            assertEquals(siding ? 1470 : 1450, stop(r));
+        }
+    }
+
+    @Test
     void uuToHuAtEntryTakesSelectedExitAndRetainsTheTurnoutLimit() throws Exception {
         var p = ThreeStationSurvey.project();
         var r = approach(p, 1090);

@@ -63,7 +63,7 @@ class LkjFilePipelineTest {
                                         UUID.randomUUID(), FacilityKind.TUNNEL, "隧道", 700, 800)),
                         List.of(
                                 new Correction(
-                                        UUID.randomUUID(), sig, 498, Direction.FORWARD, true)),
+                                        UUID.randomUUID(), sig, 500, Direction.FORWARD, true)),
                         List.of());
         return new Project(
                 UUID.randomUUID(),
@@ -72,6 +72,24 @@ class LkjFilePipelineTest {
                 List.of(new Station(a, 1, "甲"), new Station(b, 2, "乙")),
                 List.of(route),
                 Set.of(rid));
+    }
+
+    @Test
+    void oldOffsetCorrectionMustBeReboundBeforeCompilation() throws Exception {
+        var tag = LkjDataCodec.writeProject(project());
+        var route = tag.getList("routes", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0);
+        route.getList("corrections", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).putDouble("at", 498);
+        var stale = LkjDataCodec.readProject(tag);
+        var error = assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.compile(stale));
+        assertTrue(error.getMessage().contains("校正位置须与信号机一致"));
+        var path = stale.routes().getFirst();
+        var record = LkjProjectEdits.rows(stale, path.id()).stream()
+                .filter(row -> row.kind() == LkjProjectEdits.Kind.CORRECTION).findFirst().orElseThrow();
+        var fixed = LkjProjectEdits.edit(stale, path.id(), record.kind(), record.index(),
+                LkjRecordSchema.displayFields(record.kind(), record.values()));
+        var result = LkjDataCodec.load(LkjDataCodec.compile(fixed));
+        assertTrue(result.valid());
+        assertEquals(500, result.data().routes().getFirst().corrections().getFirst().at());
     }
 
     @Test

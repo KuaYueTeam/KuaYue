@@ -197,12 +197,10 @@ public final class LkjSurveyRefresh {
                 a.facilities().stream().map(v -> v.kind() == FacilityKind.CROSSING
                         ? new Facility(v.id(), v.kind(), v.name(), move.at(v.from()), move.at(v.from()))
                         : new Facility(v.id(), v.kind(), v.name(), move.start(v.from(), v.to()), move.at(v.to()))).toList(),
-                a.corrections().stream().map(v -> {
-                    var before = required(a, v.signalId());
-                    var after = signals.stream().filter(s -> s.id().equals(v.signalId())).findFirst();
-                    double at = before.at() == v.at() && after.isPresent() ? after.get().at() : move.at(v.at());
-                    return new Correction(v.id(), v.signalId(), at, v.direction(), v.automatic());
-                }).toList(),
+                a.corrections().stream().map(v -> new Correction(v.id(),
+                        signals.stream().filter(s -> s.id().equals(v.signalId())).findFirst().orElseThrow(() ->
+                                new IllegalArgumentException("交路 " + a.number() + " 的校正点仍引用已移除的信号机，请先删除校正点")),
+                        v.automatic())).toList(),
                 connections, a.journeyId(), a.lineDirection(), b.lineId(), b.lineName(), tracks, a.combinations());
     }
 
@@ -234,7 +232,6 @@ public final class LkjSurveyRefresh {
         var id = route.id();
         boolean changed = positions.containsKey(id);
         if (changed) {
-            route.corrections().forEach(c -> required(route, c.signalId()));
             route.stations().forEach(s -> required(route, s.alignmentSignalId()));
             for (var t : route.tracks()) {
                 required(route, t.entrySignalId());

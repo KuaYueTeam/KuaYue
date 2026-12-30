@@ -35,7 +35,6 @@ final class CompilerLineView {
     private List<Mark> marks;
     private Row selection, moving;
     private Tool tool = SELECT;
-    private UUID signal;
     private final List<Double> picks = new ArrayList<>();
     private List<Mark> hovered = List.of();
     private List<LkjLineMap.Hit> hits = List.of();
@@ -88,7 +87,6 @@ final class CompilerLineView {
         tool = moving == null ? selected : moveTool(moving);
         if (tool == null || tool == MOVE) tool = SELECT;
         picks.clear();
-        signal = null;
         hovered = List.of();
         hits = List.of();
         bar.clearAllChildren();
@@ -128,7 +126,7 @@ final class CompilerLineView {
 
     private void click() {
         if (actions.busy().getAsBoolean()) return;
-        if (tool == SELECT || tool == BRANCH || tool == TRANSFER || tool == CORRECTION && signal == null
+        if (tool == SELECT || tool == BRANCH || tool == TRANSFER || tool == CORRECTION
                 || tool == TRACK && moving == null && !hovered.isEmpty()) {
             if (hovered.isEmpty()) return;
             var distinct = hovered.stream().map(Mark::row).distinct().toList();
@@ -160,8 +158,9 @@ final class CompilerLineView {
         if (tool == BRANCH || tool == TRANSFER) {
             actions.link().accept(route.signals().get(row.index()).id(), tool == TRANSFER);
         } else if (tool == CORRECTION) {
-            signal = route.signals().get(row.index()).id();
-            status(text("map_pick_point"));
+            var signal = route.signals().get(row.index()).id();
+            actions.draft().accept(CompilerLineRecords.draft(route, tool, null, List.of(), signal));
+            status(text("map_properties"));
         } else {
             actions.select().accept(row);
             status(text("kind." + row.kind().name().toLowerCase(Locale.ROOT)));
@@ -179,9 +178,8 @@ final class CompilerLineView {
     }
 
     private void draft() {
-        var draft = CompilerLineRecords.draft(route, tool, moving, picks, signal);
+        var draft = CompilerLineRecords.draft(route, tool, moving, picks, null);
         picks.clear();
-        signal = null;
         actions.draft().accept(draft);
         status(text("map_properties"));
     }
@@ -195,7 +193,7 @@ final class CompilerLineView {
             line(g, x, y, e.getValue(), 0, Double.MAX_VALUE, SIDE, 2);
         line(g, x, y, plan.lines().get(route.id()), 0, Double.MAX_VALUE, NORMAL, 3);
         var near = new ArrayList<Mark>();
-        boolean onlySignal = tool == BRANCH || tool == TRANSFER || tool == CORRECTION && signal == null;
+        boolean onlySignal = tool == BRANCH || tool == TRANSFER || tool == CORRECTION;
         var font = Minecraft.getInstance().font;
         for (var m : marks) {
             var path = plan.lines().get(m.path());

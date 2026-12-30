@@ -145,8 +145,14 @@ public final class LkjData {
 
     public record Facility(UUID id, FacilityKind kind, String name, double from, double to) {}
 
+    /** One correction per route signal. Position and facing on disk must equal the signal's. */
     public record Correction(
-            UUID id, UUID signalId, double at, Direction direction, boolean automatic) {}
+            UUID id, UUID signalId, double at, Direction direction, boolean automatic) {
+        /** Capture this route's signal position and facing for manual or automatic correction. */
+        public Correction(UUID id, Signal signal, boolean automatic) {
+            this(id, signal.id(), signal.at(), signal.direction(), automatic);
+        }
+    }
 
     public record Choice(
             UUID id, int number, String name, UUID routeId, double entryAt, Direction direction,

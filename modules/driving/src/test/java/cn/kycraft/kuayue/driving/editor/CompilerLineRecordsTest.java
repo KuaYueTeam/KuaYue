@@ -29,6 +29,7 @@ class CompilerLineRecordsTest {
         var draft = draft(p.route(id).orElseThrow(), SIGNAL, null, List.of(35.25), null);
         var fields = LkjRecordSchema.displayFields(draft.kind(), draft.values());
         fields.put("number", "TY");
+        fields.put("automatic", "true");
         p = LkjProjectEdits.edit(p, id, draft.kind(), -1, fields);
         var route = p.route(id).orElseThrow();
         var graph = LkjLineMap.view(p.withLibrary(List.of()), id);
@@ -44,6 +45,12 @@ class CompilerLineRecordsTest {
                 .filter(s -> s.id().equals(signal.id())).findFirst().orElseThrow();
         assertEquals("TY", moved.number());
         assertEquals(23.5, moved.at());
+        var revised = edited.route(id).orElseThrow();
+        var correction = draft(revised, CORRECTION, null, List.of(), moved.id());
+        assertEquals(0, correction.index());
+        assertEquals(List.of(moved.id().toString(), "true"), correction.values());
+        assertEquals(23.5, revised.corrections().getFirst().at());
+        assertEquals(23.5, marks(revised, List.of(correction)).getFirst().from());
     }
 
     @Test
@@ -71,9 +78,10 @@ class CompilerLineRecordsTest {
             var point = draft(r, CROSSING, null, List.of(104d), null);
             assertEquals(List.of("104", "104"), point.values().subList(2, 4));
             var id = r.signals().getFirst().id();
-            var correction = draft(r, CORRECTION, null, List.of(44d), id);
+            var correction = draft(r, CORRECTION, null, List.of(), id);
             assertEquals(id.toString(), correction.values().getFirst());
-            assertEquals("44", correction.values().get(1));
+            assertEquals(List.of(id.toString(), "false"), correction.values());
+            assertNull(moveTool(correction));
         }
     }
 

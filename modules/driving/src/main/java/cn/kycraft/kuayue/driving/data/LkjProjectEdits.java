@@ -134,14 +134,7 @@ public final class LkjProjectEdits {
         }
         for (int i = 0; i < r.corrections().size(); i++) {
             var v = r.corrections().get(i);
-            rows.add(
-                    row(
-                            Kind.CORRECTION,
-                            i,
-                            v.signalId(),
-                            v.at(),
-                            v.direction(),
-                            v.automatic()));
+            rows.add(row(Kind.CORRECTION, i, v.signalId(), v.automatic()));
         }
         for (int ci = 0; ci < r.connections().size(); ci++) {
             var v = r.connections().get(ci);
@@ -406,7 +399,7 @@ public final class LkjProjectEdits {
                         type == SignalKind.BLOCK ? null : station(p, v.text("station")),
                         old == null ? null : old.sourceSignalId(), v.enumeration("huAdvance", HuAdvance.class));
                 set(b.signals, index, next);
-                signalCorrection(b, old, next, v.bool("automatic"));
+                signalCorrection(b, next, v.bool("automatic"));
             }
             case BOUNDARY ->
                     set(
@@ -449,16 +442,15 @@ public final class LkjProjectEdits {
                                     v.text("name"),
                                     v.number("from"),
                                     v.number("to")));
-            case CORRECTION ->
-                    set(
-                            b.corrections,
-                            index,
-                            new Correction(
-                                    index < 0 ? UUID.randomUUID() : r.corrections().get(index).id(),
-                                    signal(r, v.text("signal")),
-                                    v.number("at"),
-                                    v.enumeration("direction", Direction.class),
-                                    v.bool("automatic")));
+            case CORRECTION -> {
+                UUID targetId = v.identity("signal");
+                var target = r.signals().stream().filter(s -> s.id().equals(targetId))
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException("信号机不属于当前径路"));
+                UUID id = index < 0 ? UUID.randomUUID() : r.corrections().get(index).id();
+                if (b.corrections.stream().anyMatch(c -> c.signalId().equals(target.id()) && !c.id().equals(id)))
+                    throw new IllegalArgumentException("该信号机已有校正点，请编辑原记录");
+                set(b.corrections, index, new Correction(id, target, v.bool("automatic")));
+            }
             case COMBINATION -> {
                 UUID target = v.identity("route");
                 var targetRoute = p.route(target).orElseThrow(() -> new IllegalArgumentException("目标径路不存在"));
@@ -556,18 +548,14 @@ public final class LkjProjectEdits {
     }
 
     /** The switch edits this route's existing correction records, never the field equipment. */
-    private static void signalCorrection(Builder b, Signal old, Signal next, boolean enabled) {
-        var points = b.corrections.stream().filter(c -> c.signalId().equals(next.id())).toList();
-        if (points.isEmpty()) {
-            if (enabled) b.corrections.add(new Correction(UUID.randomUUID(), next.id(),
-                    next.at(), next.direction(), true));
+    private static void signalCorrection(Builder b, Signal next, boolean enabled) {
+        for (int i = 0; i < b.corrections.size(); i++) {
+            var point = b.corrections.get(i);
+            if (!point.signalId().equals(next.id())) continue;
+            b.corrections.set(i, new Correction(point.id(), next, enabled));
             return;
         }
-        if (enabled && points.size() > 1 && points.stream().noneMatch(Correction::automatic))
-            throw new IllegalArgumentException("该信号机有多个校正点，请在校正点表中选择启用项");
-        b.corrections.replaceAll(c -> !c.signalId().equals(next.id()) ? c :
-                new Correction(c.id(), next.id(), c.at() == old.at() ? next.at() : c.at(),
-                        next.direction(), enabled && (points.size() == 1 || c.automatic())));
+        if (enabled) b.corrections.add(new Correction(UUID.randomUUID(), next, true));
     }
 
     /** Deleting a main entry removes its sidings and paired return path, even when unnumbered. */

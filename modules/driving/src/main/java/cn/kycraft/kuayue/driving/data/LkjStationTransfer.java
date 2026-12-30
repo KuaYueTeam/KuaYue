@@ -81,10 +81,17 @@ final class LkjStationTransfer {
         a.mileageAt(a.length()).ifPresent(last -> mileage.add(new Mileage(a.length(), length,
                 a.kilometre(a.length()), last.sign())));
         var signals = new ArrayList<>(a.signals());
+        var corrections = new ArrayList<>(a.corrections());
         for (var s : b.signals()) {
-            if (s.at() >= begin && s.at() <= cut && signals.stream().noneMatch(other -> other.equipment().equals(s.equipment())))
-                signals.add(new Signal(s.id(), s.number(), s.kind(), s.direction(), offset + s.at(),
-                        s.stationId(), s.sourceSignalId(), s.huAdvance()));
+            if (s.at() < begin || s.at() > cut || signals.stream().anyMatch(other -> other.equipment().equals(s.equipment())))
+                continue;
+            var copied = new Signal(s.id(), s.number(), s.kind(), s.direction(), offset + s.at(),
+                    s.stationId(), s.sourceSignalId(), s.huAdvance());
+            signals.add(copied);
+            // The outgoing route owns the exit at the splice.
+            if (s.at() < cut)
+                for (var point : b.corrections()) if (point.signalId().equals(s.id()))
+                    corrections.add(new Correction(point.id(), copied, point.automatic()));
         }
         var grades = new ArrayList<>(a.grades());
         for (var g : b.grades()) if (g.to() > begin && g.from() < cut)
@@ -105,9 +112,6 @@ final class LkjStationTransfer {
                 neutral.add(new NeutralSection(n.id(), n.direction(), offset + Math.max(begin, n.from()), offset + Math.min(cut, n.to()), markers));
             else if (!markers.isEmpty()) neutral.add(new NeutralSection(n.id(), n.direction(), null, null, markers));
         }
-        var corrections = new ArrayList<>(a.corrections());
-        for (var v : b.corrections()) if (v.at() >= begin && v.at() < cut && !exit.id().equals(v.signalId()))
-            corrections.add(new Correction(v.id(), v.signalId(), offset + v.at(), v.direction(), v.automatic()));
         var boundaries = new ArrayList<>(a.boundaries());
         for (var v : b.boundaries()) if (v.at() >= begin && v.at() < cut)
             boundaries.add(new Boundary(v.id(), v.stationId(), v.direction(), offset + v.at()));

@@ -2826,7 +2826,7 @@ final class CompilerLayout {
                     I18n.get("screen.kuayue.compiler.linked")
                             + signalLabel(values.get(0))
                             + I18n.get("screen.kuayue.compiler.automatic_correction")
-                            + chinese(values.get(3))
+                            + chinese(values.get(1))
                             + distance;
             case CONNECTION ->
                     signalLabel(values.get(0))
@@ -3019,9 +3019,9 @@ final class CompilerLayout {
                         n,
                         signalLabel(v.get(0)),
                         I18n.get("screen.kuayue.compiler.correction_point"),
-                        chinese(v.get(2)),
-                        chinese(v.get(3)),
-                        v.get(1),
+                        chinese(currentRoute().corrections().get(row.index()).direction().name()),
+                        chinese(v.get(1)),
+                        CompilerLineRecords.metres(currentRoute().corrections().get(row.index()).at()),
                         ""
                     };
             case CONNECTION ->
