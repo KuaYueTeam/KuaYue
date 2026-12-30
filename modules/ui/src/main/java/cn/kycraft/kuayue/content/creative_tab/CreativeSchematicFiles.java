@@ -5,9 +5,15 @@ import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
 import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.Objects;
 
 /**
  * File-system helpers shared by the client and server sides of the creative tab's
@@ -21,6 +27,9 @@ import java.util.Arrays;
 public final class CreativeSchematicFiles {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(CreativeSchematicFiles.class);
+    private static final String QUICK_SCHEMATIC_PREFIX = "kuayue_";
+    private static final int QUICK_SCHEMATIC_READABLE_LIMIT = 48;
+    private static final int QUICK_SCHEMATIC_HASH_BYTES = 8;
 
     private CreativeSchematicFiles() {
     }
@@ -69,14 +78,95 @@ public final class CreativeSchematicFiles {
     }
 
     /**
-     * Writes {@code bytes} to {@code target} unless the file already contains the same bytes,
-     * creating parent directories as needed. Refuses targets outside {@code base}.
+     * Derives the file name used for both the client-side copy and the server-side uploaded
+     * copy of a quick-acquire schematic. The name embeds the pack and parcel identity, the
+     * sanitized blueprint path and a content hash, so blueprints that share a relative path
+     * across packs or parcels, or a player's own schematic with the same original file name,
+     * never map to the same file.
+     *
+     * @param packId       pack ID that owns the blueprint, or {@code null}
+     * @param parcelId     parcel ID that owns the blueprint, or {@code null}
+     * @param relativePath relative blueprint path, stored with {@code /} separators
+     * @param bytes        packed schematic bytes that will be stored under this name
+     * @return a single-segment file name ending in {@code ".nbt"}, or {@code null} when the
+     *         path is invalid or does not name a {@code ".nbt"} blueprint
+     */
+    @Nullable
+    public static String quickSchematicFileName(
+            @Nullable String packId,
+            @Nullable String parcelId,
+            @Nullable String relativePath,
+            byte[] bytes
+    ) {
+        String normalized = normalizeFileName(relativePath);
+        if (normalized == null || !normalized.endsWith(".nbt")) {
+            return null;
+        }
+        Objects.requireNonNull(bytes, "bytes");
+        StringBuilder readable = new StringBuilder();
+        appendNameSegment(readable, packId);
+        appendNameSegment(readable, parcelId);
+        appendNameSegment(readable, normalized.substring(0, normalized.length() - ".nbt".length()));
+        if (readable.length() > QUICK_SCHEMATIC_READABLE_LIMIT) {
+            readable.setLength(QUICK_SCHEMATIC_READABLE_LIMIT);
+        }
+        String hash = contentHash(bytes);
+        if (readable.isEmpty()) {
+            return QUICK_SCHEMATIC_PREFIX + hash + ".nbt";
+        }
+        return QUICK_SCHEMATIC_PREFIX + readable + "_" + hash + ".nbt";
+    }
+
+    private static void appendNameSegment(StringBuilder builder, @Nullable String raw) {
+        if (raw == null || raw.isBlank()) {
+            return;
+        }
+        if (!builder.isEmpty()) {
+            builder.append('_');
+        }
+        String trimmed = raw.trim();
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            boolean safe = (c >= 'a' && c <= 'z')
+                    || (c >= 'A' && c <= 'Z')
+                    || (c >= '0' && c <= '9')
+                    || c == '.' || c == '-' || c == '_';
+            builder.append(safe ? c : '_');
+        }
+    }
+
+    /**
+     * Computes the full lowercase hexadecimal SHA-256 digest of the supplied bytes, used to
+     * verify that a locally stored blueprint matches the blueprint held by the other side.
+     *
+     * @param bytes blueprint bytes to hash
+     * @return lowercase hexadecimal SHA-256 digest
+     */
+    public static String sha256Hex(byte[] bytes) {
+        Objects.requireNonNull(bytes, "bytes");
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(digest.digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
+        }
+    }
+
+    private static String contentHash(byte[] bytes) {
+        return sha256Hex(bytes).substring(0, QUICK_SCHEMATIC_HASH_BYTES * 2);
+    }
+
+    /**
+     * Writes {@code bytes} to {@code target} only when no file exists there yet, creating
+     * parent directories as needed. An existing file is never overwritten unless it already
+     * contains exactly the same bytes. Refuses targets outside {@code base}.
      *
      * @param base   normalized root directory the target must stay inside
      * @param target normalized target file path
      * @param bytes  packed schematic bytes to write
-     * @return {@code true} when the target already had identical bytes or was written
-     *         successfully; {@code false} when the path was refused or writing failed
+     * @return {@code true} when the target already had identical bytes or was newly written;
+     *         {@code false} when the path was refused, an existing file has different
+     *         contents, or writing failed
      */
     public static boolean writeIfNeeded(Path base, Path target, byte[] bytes) {
         if (!target.startsWith(base)) {
@@ -84,19 +174,37 @@ public final class CreativeSchematicFiles {
             return false;
         }
         try {
-            if (Files.isRegularFile(target)
-                    && Files.size(target) == bytes.length
-                    && Arrays.equals(Files.readAllBytes(target), bytes)) {
-                return true;
+            if (Files.exists(target)) {
+                if (hasSameBytes(target, bytes)) {
+                    return true;
+                }
+                LOGGER.warn("Refusing to overwrite existing schematic file {}", target);
+                return false;
             }
             Path parent = target.getParent();
             if (parent != null) {
                 Files.createDirectories(parent);
             }
-            Files.write(target, bytes);
+            Files.write(target, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
             return true;
+        } catch (FileAlreadyExistsException race) {
+            if (hasSameBytes(target, bytes)) {
+                return true;
+            }
+            LOGGER.warn("Refusing to overwrite existing schematic file {}", target);
+            return false;
         } catch (IOException | RuntimeException failure) {
             LOGGER.warn("Unable to write quick schematic file {}", target, failure);
+            return false;
+        }
+    }
+
+    private static boolean hasSameBytes(Path target, byte[] bytes) {
+        try {
+            return Files.isRegularFile(target)
+                    && Files.size(target) == bytes.length
+                    && Arrays.equals(Files.readAllBytes(target), bytes);
+        } catch (IOException | RuntimeException failure) {
             return false;
         }
     }

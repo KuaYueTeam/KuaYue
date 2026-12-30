@@ -12,36 +12,42 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
+import java.io.IOException;
 import java.lang.ref.WeakReference;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 
 /**
  * Client-side cache and request helper for the Create schematic item offered by the creative
  * tab's quick-acquire slot for one blueprint.
  *
  * <p>The item stack is created authoritatively on the server through
- * {@link CreativeTabNetwork}: the client sends the selected page and blueprint path, and the
- * server writes the uploaded schematic file and returns the schematic item stack. The client
- * only writes its own local copy under Create's client schematic directory so the schematic
- * renders and previews normally, and caches the server-created stack per blueprint until the
- * client level changes.</p>
+ * {@link CreativeTabNetwork}. The client first sends only the selected page and blueprint path
+ * and does not write its local schematic copy before the server answers. If a local schematic
+ * file already exists under the derived file name, the request also carries that file's SHA-256
+ * hash so the server can skip blueprint transfer when its own blueprint matches. When the
+ * server has the blueprint in its pack snapshot, it returns the schematic item stack together
+ * with its own blueprint bytes unless the hash matched; the client then writes those bytes (or
+ * reuses its existing local copy) in Create's client schematic directory. When the server does
+ * not have the blueprint, it asks the client to upload its copy; the server stores the uploaded
+ * bytes and creates the stack, and the client writes its local copy from the same uploaded
+ * bytes. The server-created stack is cached per blueprint until the client level changes.</p>
  */
 final class SchematicQuickItem {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(SchematicQuickItem.class);
     private static final Map<Key, ItemStack> STACKS = new HashMap<>();
-    private static final Set<Key> REQUESTED = new HashSet<>();
+    private static final Map<Key, byte[]> PENDING = new HashMap<>();
     @Nullable
     private static WeakReference<Level> cachedLevel;
 
     static {
         CreativeTabNetwork.setClientResponseHandler(SchematicQuickItem::receive);
+        CreativeTabNetwork.setClientUploadRequestHandler(SchematicQuickItem::receiveUploadRequest);
     }
 
     @Nullable
@@ -65,14 +71,23 @@ final class SchematicQuickItem {
         if (data.isEmpty()) {
             return new SchematicQuickItem(null, null, null);
         }
-        String fileName = CreativeSchematicFiles.normalizeFileName(schematicPath);
+        byte[] bytes = data.get();
+        if (bytes.length == 0 || bytes.length > CreativeTabNetwork.MAX_BLUEPRINT_BYTES) {
+            return new SchematicQuickItem(null, null, null);
+        }
+        String fileName = CreativeSchematicFiles.quickSchematicFileName(
+                page.getPackId(),
+                page.getParcelId(),
+                schematicPath,
+                bytes
+        );
         if (fileName == null) {
             return new SchematicQuickItem(null, null, null);
         }
         return new SchematicQuickItem(
                 new Key(page.getPackId(), page.getParcelId(), schematicPath),
                 fileName,
-                data.get()
+                bytes
         );
     }
 
@@ -86,8 +101,11 @@ final class SchematicQuickItem {
     }
 
     /**
-     * Requests the server-created schematic item stack for this blueprint if it is not cached
-     * yet. The local client schematic copy is written when the request is first sent.
+     * Sends the request for this blueprint to the server if it is not cached or already pending.
+     * When a local schematic file with the derived name already exists, its SHA-256 hash is sent
+     * so the server can verify its own blueprint and skip transferring blueprint bytes. The
+     * local client schematic copy is only written after the server either sends its own
+     * blueprint bytes back or accepts the client's uploaded bytes.
      */
     void request() {
         if (key == null || fileName == null || bytes == null) {
@@ -99,17 +117,25 @@ final class SchematicQuickItem {
             return;
         }
         ensureLevel(level);
-        if (STACKS.containsKey(key) || !REQUESTED.add(key)) {
+        if (STACKS.containsKey(key) || PENDING.containsKey(key)) {
             return;
         }
-        writeClientFile(fileName, bytes);
+        String localHash = localFileHash(fileName);
+        PENDING.put(key, bytes);
         try {
-            PacketDistributor.sendToServer(
-                    new CreativeTabNetwork.Request(key.packId(), key.parcelId(), key.schematicPath())
-            );
+            PacketDistributor.sendToServer(new CreativeTabNetwork.Request(
+                    key.packId(),
+                    key.parcelId(),
+                    key.schematicPath(),
+                    localHash
+            ));
         } catch (RuntimeException failure) {
-            REQUESTED.remove(key);
-            LOGGER.warn("Unable to request quick schematic item for {}", fileName, failure);
+            PENDING.remove(key);
+            LOGGER.warn(
+                    "Unable to request quick schematic item for {}",
+                    key.schematicPath(),
+                    failure
+            );
         }
     }
 
@@ -140,18 +166,61 @@ final class SchematicQuickItem {
         ensureLevel(level);
         Key key = new Key(response.packId(), response.parcelId(), response.schematicPath());
         ItemStack stack = response.stack();
+        byte[] ownBytes = PENDING.remove(key);
         if (stack == null || stack.isEmpty()) {
-            REQUESTED.remove(key);
             return;
         }
+        byte[] blueprint = response.blueprint();
+        if (blueprint == null || blueprint.length == 0) {
+            blueprint = ownBytes;
+        }
+        if (blueprint != null && blueprint.length > 0) {
+            String fileName = CreativeSchematicFiles.quickSchematicFileName(
+                    response.packId(),
+                    response.parcelId(),
+                    response.schematicPath(),
+                    blueprint
+            );
+            if (fileName != null) {
+                writeClientFile(fileName, blueprint);
+            }
+        }
         STACKS.put(key, stack.copy());
+    }
+
+    private static void receiveUploadRequest(CreativeTabNetwork.UploadRequest request) {
+        Level level = Minecraft.getInstance().level;
+        if (level == null) {
+            return;
+        }
+        ensureLevel(level);
+        Key key = new Key(request.packId(), request.parcelId(), request.schematicPath());
+        byte[] bytes = PENDING.get(key);
+        if (bytes == null) {
+            return;
+        }
+        try {
+            PacketDistributor.sendToServer(new CreativeTabNetwork.Upload(
+                    key.packId(),
+                    key.parcelId(),
+                    key.schematicPath(),
+                    bytes
+            ));
+        } catch (RuntimeException failure) {
+            PENDING.remove(key);
+            LOGGER.warn(
+                    "Unable to upload quick schematic blueprint for {}",
+                    key.schematicPath(),
+                    failure
+            );
+        }
     }
 
     private static void ensureLevel(Level level) {
         Level previous = cachedLevel == null ? null : cachedLevel.get();
         if (previous != level) {
             STACKS.clear();
-            REQUESTED.clear();
+            PENDING.clear();
             cachedLevel = new WeakReference<>(level);
         }
     }
@@ -163,6 +232,20 @@ final class SchematicQuickItem {
                 clientBase.resolve(fileName).normalize(),
                 bytes
         );
+    }
+
+    private static String localFileHash(String fileName) {
+        Path clientBase = CreatePaths.SCHEMATICS_DIR.toAbsolutePath().normalize();
+        Path target = clientBase.resolve(fileName).normalize();
+        if (!target.startsWith(clientBase) || !Files.isRegularFile(target)) {
+            return "";
+        }
+        try {
+            return CreativeSchematicFiles.sha256Hex(Files.readAllBytes(target));
+        } catch (IOException | RuntimeException failure) {
+            LOGGER.warn("Unable to hash local quick schematic file {}", target, failure);
+            return "";
+        }
     }
 
     record Key(String packId, String parcelId, String schematicPath) {
