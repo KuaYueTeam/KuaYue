@@ -13,10 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AllOverheadDirectionalBlockTest {
     @Test
-    void readsConfiguredCapacityAndDefaultsToUnlimited() {
+    void readsConfiguredCapacityAndDefaultsToZero() {
         assertEquals(8, read("{\"connection_max\":8}"));
         assertEquals(0, read("{\"connection_max\":0}"));
-        assertEquals(Integer.MAX_VALUE, read("{}"));
+        assertEquals(0, read("{}"));
     }
 
     @Test

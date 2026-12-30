@@ -79,6 +79,11 @@ public final class HangerAdjustScreen extends ModularUIScreen {
     public void tick() {
         super.tick();
         modularUI.tick();
+        if (editor.draft.saving() && ++editor.waitTicks >= 200) {
+            editor.draft.sendFailed();
+            editor.showSaveStatus();
+            editor.status.setText(Component.literal("保存响应超时，请重新打开确认").withStyle(ChatFormatting.RED));
+        }
     }
 
     @Override
@@ -408,6 +413,8 @@ public final class HangerAdjustScreen extends ModularUIScreen {
         }
 
         /** The only apply path: called by the Save button or its keyboard activation. */
+        private int waitTicks;
+
         private void save() {
             if (screen != null && screen.modularUI.getDragHandler().isDragging()) {
                 screen.modularUI.getDragHandler().stopDrag();
@@ -416,6 +423,7 @@ public final class HangerAdjustScreen extends ModularUIScreen {
                 status.setText(Component.literal("错误：连接已断开").withStyle(ChatFormatting.RED));
                 return;
             }
+            waitTicks = 0;
             var request = draft.beginSave();
             if (request == null) return;
             try {

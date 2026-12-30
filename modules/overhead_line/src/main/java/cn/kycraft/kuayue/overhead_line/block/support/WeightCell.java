@@ -109,21 +109,38 @@ public final class WeightCell extends Block {
         return Shapes.empty();
     }
 
-    @Override protected void tick(BlockState state,ServerLevel level,BlockPos pos,RandomSource random) {
-        if (parts(level,pos).isEmpty()) level.removeBlock(pos,false);
+    // The persisted cell itself is the cleanup record, including for saves predating this index.
+    static void recover(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
+        chunk.findBlocks(state -> state.getBlock() instanceof WeightCell,
+                (pos, state) -> level.scheduleTick(pos.immutable(), state.getBlock(), 20));
     }
+
+    @Override protected void tick(BlockState state,ServerLevel level,BlockPos pos,RandomSource random) {
+        // end_weight_cell is retired: remove any legacy cell that survived an old save.
+        level.removeBlock(pos,false);
+    }
+
+    static boolean orphaned(List<Part> indexed, java.util.function.BooleanSupplier restore) {
+        return indexed.isEmpty() && !restore.getAsBoolean();
+    }
+
+    private static final Map<BlockGetter, Map<BlockPos, Set<BlockPos>>> OWNED =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     static void publish(OverheadModelBlockEntity be,boolean remove) {
         Level level=be.getLevel();
         if (level==null || be.weight==null) return;
         var index=INDEX.computeIfAbsent(level,k->new java.util.concurrent.ConcurrentHashMap<>());
+        var reverse=OWNED.computeIfAbsent(level,k->new HashMap<>());
         var owner=be.getBlockPos();
-        Set<BlockPos> old=new HashSet<>();
-        index.forEach((pos,list)->{
-            if (list.removeIf(part->part.owner.equals(owner))) old.add(pos);
-        });
-        var bounds = remove ? null : WeightGeometry.bounds(be, Double.NaN);
-        if (!remove) add(index, owner, bounds);
+        var old=reverse.getOrDefault(owner, Set.of());
+        for (var pos:old) index.get(pos).removeIf(part->part.owner.equals(owner));
+        Set<BlockPos> current = new HashSet<>();
+        if (remove) reverse.remove(owner);
+        else {
+            add(index, owner, WeightGeometry.bounds(be, Double.NaN), current);
+            reverse.put(owner, current);
+        }
         for (BlockPos pos:old) if (index.get(pos).isEmpty()) {
             index.remove(pos);
             if (level instanceof ServerLevel server && server.hasChunkAt(pos)
@@ -133,8 +150,7 @@ public final class WeightCell extends Block {
         if (!remove && level instanceof ServerLevel server) {
             // end_weight_cell blocks are retired; clean up any legacy placement instead of expanding the owner selection shape.
             var cleanup = new HashSet<>(old);
-            for (BlockPos cursor : BlockPos.betweenClosed(BlockPos.containing(bounds.minX, bounds.minY, bounds.minZ),
-                    BlockPos.containing(bounds.maxX, bounds.maxY, bounds.maxZ))) cleanup.add(cursor.immutable());
+            cleanup.addAll(current);
             for (BlockPos pos : cleanup) {
                 if (server.hasChunkAt(pos) && server.getBlockState(pos).getBlock() instanceof WeightCell)
                     server.removeBlock(pos,false);
@@ -161,6 +177,10 @@ public final class WeightCell extends Block {
     }
 
     static void add(Map<BlockPos,List<Part>> index,BlockPos owner,AABB raw) {
+        add(index, owner, raw, new HashSet<>());
+    }
+
+    static void add(Map<BlockPos,List<Part>> index,BlockPos owner,AABB raw,Set<BlockPos> current) {
         AABB bounds=raw;
         double lo=bounds.minY,hi=bounds.maxY;
         if (!(hi>lo && hi-lo<1024)) return;
@@ -169,6 +189,7 @@ public final class WeightCell extends Block {
             var pos=cursor.immutable();
             var cell=new AABB(pos);
             if (!bounds.intersects(cell)) continue;
+            current.add(pos);
             index.computeIfAbsent(pos,k->new java.util.concurrent.CopyOnWriteArrayList<>())
                     .add(new Part(owner,bounds.intersect(cell)));
         }

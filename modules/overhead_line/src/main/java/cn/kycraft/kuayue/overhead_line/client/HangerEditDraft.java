@@ -59,6 +59,7 @@ public final class HangerEditDraft {
     public int close() {
         if (closed) return -1;
         closed = true;
+        pending = null;
         current = confirmed;
         return ++revision;
     }

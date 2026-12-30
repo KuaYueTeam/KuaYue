@@ -39,7 +39,7 @@ import java.util.Set;
  *       snapshot (which only runs two initial settle ticks). Settled geometries are cached until
  *       the span inputs change, so a query never re-simulates the same span. No geometry is
  *       reimplemented here.</li>
- *   <li>Contact anchors on independent electric wires and legacy combined spans supply samples.</li>
+ *   <li>Contact anchors on independent electric wires and installed combined spans supply samples.</li>
  *   <li>Electrical state is always {@link ElectricalState#UNAVAILABLE}: the overhead-line data
  *       carries no live electrification information and the {@code power_network} package is an
  *       unused skeleton.</li>
@@ -60,8 +60,15 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
      */
     private static final int MAX_SETTLE_TICKS = 1200;
 
-    /** Simple bound on cached spans so edited/removed connections cannot grow the cache forever. */
-    private static final int MAX_CACHED_SPANS = 512;
+    // Pin the working set of the current snapshot. A fixed-size LRU thrashes on cyclic scans.
+    private static final int MAX_NEW_SPANS_PER_TICK = 8;
+    private long budgetTick = Long.MIN_VALUE;
+    private int remaining;
+    private boolean deferred;
+    private long batchRevision;
+    private long requestedTick = Long.MIN_VALUE;
+    private final Set<SpanKey> live = new HashSet<>();
+    private final Set<SpanKey> failed = new HashSet<>();
 
     private final ResourceKey<Level> dimension;
     private final Map<SpanKey, WireSpanSimulation.Geometry> settledSpans = new HashMap<>();
@@ -107,7 +114,14 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
         long revision = 0x9E3779B97F4A7C15L;
         revision = revision * 31L + System.identityHashCode(level);
         revision = revision * 31L + System.identityHashCode(data);
-        return revision * 31L + (data == null ? 0L : data.lineRevision());
+        revision = revision * 31L + (data == null ? 0L : data.lineRevision());
+        // The index samples revision before snapshot(). Request exactly one continuation
+        // per subsequent tick, even when multiple pantographs query the same dimension.
+        if (deferred && level.getGameTime() != budgetTick && requestedTick != level.getGameTime()) {
+            requestedTick = level.getGameTime();
+            batchRevision++;
+        }
+        return revision * 31L + batchRevision;
     }
 
     @Override
@@ -121,12 +135,20 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
             return new WireSnapshot(List.of(), Set.of());
         }
 
+        if (budgetTick != level.getGameTime()) {
+            budgetTick = level.getGameTime();
+            remaining = MAX_NEW_SPANS_PER_TICK;
+        }
+        deferred = false;
+        live.clear();
         List<ContactWire> wires = new ArrayList<>();
         Set<ChunkPos> pending = new HashSet<>();
         List<OverheadLineConnection> connections = data.connections(dimension).toList();
         for (OverheadLineConnection connection : connections) {
             translate(level, connection, wires, pending);
         }
+        settledSpans.keySet().retainAll(live);
+        failed.retainAll(live);
         return new WireSnapshot(wires, pending);
     }
 
@@ -166,7 +188,7 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
         }
 
         if (!contactKind) {
-            // Recognised non-contact connection (electronic wire or legacy wire): never a contact
+            // Recognised non-contact connection (electronic wire): never a contact
             // wire for the pantograph, but kept in the snapshot for completeness.
             wires.add(ContactWire.invalid(wireRef, kind, ElectricalState.UNAVAILABLE));
             return;
@@ -183,8 +205,24 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
         WireSpanSimulation.Geometry geometry;
         try {
             var span = OverheadLineAnchors.Span.between(fromResolved, toResolved);
-            geometry = settledGeometry(span.pins(), span.restore(installation),
+            var key = new SpanKey(span.pins(), span.restore(installation),
                     span.material(connection.material()), connection.straight());
+            live.add(key);
+            geometry = settledSpans.get(key);
+            if (geometry == null) {
+                if (failed.contains(key) || remaining == 0) {
+                    if (!failed.contains(key)) deferred = true;
+                    markCoveredChunksPending(pending, from, to);
+                    return;
+                }
+                remaining--;
+                try {
+                    geometry = settledGeometry(key.endpoints(), key.installation(), key.material(), key.straight());
+                } catch (RuntimeException failure) {
+                    failed.add(key);
+                    throw failure;
+                }
+            }
         } catch (RuntimeException ex) {
             // The stored span cannot be simulated (for example an out-of-range or degenerate
             // span) or did not settle within the bound. Report the covered chunks as pending
@@ -205,9 +243,8 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
     /**
      * Returns the settled geometry of a span, using the same lifecycle as the client renderer:
      * construct the simulation, then call {@link WireSpanSimulation#tick} with unchanged pins
-     * until it reports sleeping. The geometry is cached per exact span input; the cache is
-     * cleared wholesale when it reaches the bound, so stale entries for edited/removed spans are
-     * eventually reclaimed. Package-visible so the contact tests can compare the adapter's
+     * until it reports sleeping. Only exact inputs reused by the latest snapshot remain cached.
+     * Package-visible so the contact tests can compare the adapter's
      * settled shape with an independently advanced simulation without touching the renderer.
      */
     WireSpanSimulation.Geometry settledGeometry(WireSpanSimulation.Endpoints endpoints,
@@ -219,9 +256,6 @@ public final class OverheadLineContactWireSource implements ContactWireSource {
             return cached;
         }
         WireSpanSimulation.Geometry geometry = settledSimulationGeometry(endpoints, installation, material, straight);
-        if (settledSpans.size() >= MAX_CACHED_SPANS) {
-            settledSpans.clear();
-        }
         settledSpans.put(key, geometry);
         return geometry;
     }
