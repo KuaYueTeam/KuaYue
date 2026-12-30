@@ -1,0 +1,18 @@
+{
+  "item.kuayue.route_ticket": "Train Staff Ticket",
+  "item.kuayue.route_ticket_copy": "Train Staff Ticket (Duplicate)",
+  "item.kuayue.green_permit": "Green Permit",
+  "item.kuayue.red_permit": "Red Permit",
+  "item.kuayue.dispatch_order": "Dispatcher's Order",
+  "item.kuayue.shunting_authority": "Outbound / Following Shunting Notice",
+  "item.kuayue.light_vehicle_permit": "Light Vehicle Permit",
+  "item.kuayue.dispatch_order_log": "Dispatcher's Order Register",
+  "item.kuayue.ctc_mode_log": "CTC Control Mode Change Register",
+  "item.kuayue.written_notice": "Written Notice",
+  "item.kuayue.departure_route_notice": "Semi-Automatic Block Departure Route Notice",
+  "item.kuayue.separation_chart": "Railway Vehicle Separation Table",
+  "item.kuayue.shunting_notice": "Shunting Work Notice (A)",
+  "item.kuayue.shunting_notice_b": "Shunting Work Notice (B)",
+  "kuayue.document.inspect": "Right-click to read · Scroll to zoom · Drag to pan",
+  "kuayue.document.approximation": "In-game font. Paper colors and spacing are estimates."
+}

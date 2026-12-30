@@ -1,0 +1,18 @@
+{
+  "item.kuayue.route_ticket": "路票",
+  "item.kuayue.route_ticket_copy": "路票副页",
+  "item.kuayue.green_permit": "绿色许可证",
+  "item.kuayue.red_permit": "红色许可证",
+  "item.kuayue.dispatch_order": "调度命令",
+  "item.kuayue.shunting_authority": "出站／跟踪调车通知书",
+  "item.kuayue.light_vehicle_permit": "轻型车辆使用书",
+  "item.kuayue.dispatch_order_log": "调度命令登记簿",
+  "item.kuayue.ctc_mode_log": "CTC 控制模式转换登记簿",
+  "item.kuayue.written_notice": "书面通知",
+  "item.kuayue.departure_route_notice": "半自动闭塞发车进路通知书",
+  "item.kuayue.separation_chart": "铁路车辆编组隔离表",
+  "item.kuayue.shunting_notice": "调车作业通知单（甲种）",
+  "item.kuayue.shunting_notice_b": "调车作业通知单（乙种）",
+  "kuayue.document.inspect": "右键查阅 · 滚轮缩放 · 左键拖动",
+  "kuayue.document.approximation": "使用游戏字体，纸色和排版间距为猜测"
+}

@@ -40,6 +40,7 @@ public final class KuaYueMod {
                 KuaYue.MODID, KuaYueContentRegistrationProvider::build);
         // Content registration can be triggered by any eager application bean.
         // Install all definition providers before starting that context.
+        cn.kycraft.kuayue.dispatch.document.RailwayForms.register(modEventBus);
         cn.kycraft.kuayue.train.TrainDataDrivenModule.install();
         cn.kycraft.kuayue.parts.core.factory.BlockFactories.install();
         cn.kycraft.kuayue.parts.bogeys.data.BogeyDataDrivenModule.install();
@@ -54,8 +55,10 @@ public final class KuaYueMod {
         cn.kycraft.kuayue.spi.coupling.TrainCouplingHook.get();
         KuaYue.REGISTRY.register(modEventBus);
         if (net.neoforged.fml.loading.FMLEnvironment.dist
-                == net.neoforged.api.distmarker.Dist.CLIENT)
+                == net.neoforged.api.distmarker.Dist.CLIENT) {
             KuaYue.REGISTRY.registerClient(modEventBus);
+            cn.kycraft.kuayue.dispatch.document.client.RailwayFormRenderer.register(modEventBus);
+        }
         modEventBus.addListener(
                 AddPackFindersEvent.class,
                 event ->
