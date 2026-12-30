@@ -322,6 +322,19 @@ class LkjThreeStationCorrectionTest {
     }
 
     @Test
+    void passingApproachSignalCannotConsumeEntryCorrectionFiftyMetresAhead() throws IOException {
+        var run = new Run(point(imported, main, "X乙", true));
+        run.advance(START_TO_CHOICE - 25);
+        assertEquals(1050, run.runtime.position());
+        assertEquals(1050, run.at("A乙"));
+        assertFalse(run.joint().accepted());
+        assertEquals(1050, run.runtime.position());
+        run.advance(50);
+        assertTrue(run.joint().accepted());
+        assertEquals(1100, run.runtime.position());
+    }
+
+    @Test
     void approachingEntryCanSnapOutOfTheSidingInputWindow() throws IOException {
         var run = new Run(point(imported, main, "X乙", true));
         run.advance(START_TO_CHOICE);

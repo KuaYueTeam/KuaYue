@@ -107,6 +107,21 @@ class LkjHuAdvanceTest {
     }
 
     @Test
+    void previousTickPulseCannotAdvanceTwiceAcrossShortSections() throws Exception {
+        for (double start : List.of(129.75, 129.9)) {
+            var rig = LkjTrackCodeTest.station(160, 0);
+            assertTrue(rig.host.runtime().alignPosition(rig.tick, start));
+            LkjTrackCodeTest.code(rig, "U", 10);
+            assertEquals(start + 0.25, rig.host.runtime().position(), 1e-8);
+            rig.provider.emit(TrainInputEvents.JOINT,
+                    new TrainInputEvents.JointPassage(UUID.randomUUID(), 1, rig.frame, true, false), rig.tick);
+            LkjTrackCodeTest.code(rig, "HU", 10);
+            assertEquals(start + 0.75, rig.host.runtime().position(), 1e-8);
+            assertEquals(160, LkjTrackCodeTest.target(rig).routePositionMeters());
+        }
+    }
+
+    @Test
     void blockAdvancesOnlyWithinFiftyMetresAndNeverSkipsAnotherShortBlock() throws Exception {
         var p = ThreeStationSurvey.project();
         for (double at : List.of(650d, 650.5, 700d)) {

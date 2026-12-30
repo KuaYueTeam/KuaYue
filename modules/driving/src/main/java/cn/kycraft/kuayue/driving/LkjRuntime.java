@@ -318,13 +318,15 @@ public final class LkjRuntime {
         if (!positioned || !history.containsKey(tick)) return Result.no("输入不可用或事件超出位置历史");
         double historical = history.get(tick), window = automatic ? automaticWindow : manualWindow;
         List<Double> matches = new ArrayList<>();
-        var ordered = signals();
         Map<UUID, Double> contextSignals = new HashMap<>();
         SignalView previous = null;
-        for (var signal : ordered) {
+        for (var signal : signals()) {
             if (signal.at() <= historical) previous = signal;
             else {
-                contextSignals.put(signal.id(), signal.at());
+                // A pulse on the step that passed a signal belongs to that signal alone,
+                // even if only its neighbour has automatic correction enabled.
+                if (!automatic || previous == null || previous.at() <= history.getOrDefault(tick - 1, historical))
+                    contextSignals.put(signal.id(), signal.at());
                 break;
             }
         }

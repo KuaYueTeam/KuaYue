@@ -898,6 +898,9 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         }
         // A new consist invalidates the axle reference, even if speed pulses never stopped.
         if (hasSpeedSample()) memory.lastSpeedTick = tick;
+        // Track code is sampled before movement. A joint crossed during this step can
+        // arrive with HU on the next tick, after the wheels already passed this signal.
+        var approached = memory.runtime != null && memory.runtime.positioned() ? memory.runtime.nextSignal() : null;
         if (validSpeed()) {
             double magnitude = Math.abs(signedSpeed);
             updatePerformance(gap ? Double.NaN : (magnitude - previousMagnitude) * 20);
@@ -946,7 +949,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                 refreshCurve();
                 restriction = evaluate();
                 if (!signalInputUnavailable && (cabSignal == LkjCabSignal.U || cabSignal == LkjCabSignal.UU))
-                    approach = new Approach(tick, carriers.sourceId(), memory.runtime.nextSignal());
+                    approach = new Approach(tick, carriers.sourceId(), approached);
                 evaluationResult(null);
             } catch (RuntimeException invalid) {
                 evaluationResult(invalid);
