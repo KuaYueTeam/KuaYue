@@ -122,3 +122,5 @@ config="kuayue-driving.mixins.json"
 config="kuayue-coupling.mixins.json"
 [[mixins]]
 config="kuayueos.client.mixins.json"
+[[mixins]]
+config="kuayueos.creative.client.mixins.json"
