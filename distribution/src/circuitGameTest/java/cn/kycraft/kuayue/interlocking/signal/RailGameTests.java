@@ -50,6 +50,7 @@ public class RailGameTests {
             event.register(cn.kycraft.kuayue.interlocking.design.QingheTurnoutGameTest.class);
             event.register(
                     cn.kycraft.kuayue.interlocking.signal.turnout.TurnoutGroupGameTest.class);
+            event.register(cn.kycraft.kuayue.interlocking.signal.turnout.DoubleSlipGameTest.class);
             return;
         }
         if ("1".equals(System.getenv("KUAYUE_SIGNAL_INSTALLATION_TESTS"))) {

@@ -45,7 +45,15 @@ public final class TurnoutItem extends BlockItem {
                             var stack = player.getMainHandItem();
                             if (!(stack.getItem() instanceof TurnoutItem)) return;
                             var sel = selection(stack, player.level());
-                            if (sel == null || sel.count() < 2) return;
+                            if (sel == null) return;
+                            if (sel.count() == 1) {
+                                var graph = Create.RAILWAYS.getGraph(player.level(), sel.site());
+                                var fan = graph == null ? null : SwitchGeometry.find(graph, sel.site());
+                                if (fan == null || !DoubleSlip.matches(player.level(), graph, fan)) return;
+                                var other = SwitchGeometry.find(graph, fan.stem());
+                                if (other != null) select(stack, player, Selection.of(other, graph, 0), 0);
+                                return;
+                            }
                             select(
                                     stack,
                                     player,
@@ -116,6 +124,7 @@ public final class TurnoutItem extends BlockItem {
 
     static void select(ItemStack stack, Player p, Selection base, int slot) {
         var n = new CompoundTag();
+        String role = null;
         if (base != null) {
             var graph = Create.RAILWAYS.getGraph(p.level(), base.site);
             var fan = graph == null ? null : SwitchGeometry.find(graph, base.site);
@@ -124,9 +133,11 @@ public final class TurnoutItem extends BlockItem {
                 fail(p, "道岔已变化，请重新选轨");
                 return;
             }
+            if (DoubleSlip.matches(p.level(), graph, fan))
+                role = DoubleSlip.switchDrive(graph, fan) != null ? "心轨机" : "尖轨机";
             var selected = Selection.of(fan, graph, slot);
             selected.write(n);
-            n.putLongArray("Sites", new TurnoutPlacement(graph, fan).positions(slot).stream()
+            n.putLongArray("Sites", DoubleSlip.positions(p.level(), graph, fan, slot).stream()
                     .mapToLong(BlockPos::asLong).toArray());
         }
         CustomData.update(
@@ -137,6 +148,12 @@ public final class TurnoutItem extends BlockItem {
                     else t.put("Turnout", n);
                 });
         if (base != null) {
+            if (role != null) {
+                var hint = n.getLongArray("Sites").length == 0 ? "本端已装齐" : "右键安装" + role;
+                p.displayClientMessage(Component.literal("复式交分道岔　" + hint
+                        + "　切换转辙机方向键 + 滚轮切换两端"), true);
+                return;
+            }
             String label = SwitchGeometry.driveLabel(slot, base.count, base.normal);
             p.displayClientMessage(
                     Component.literal(
@@ -197,7 +214,7 @@ public final class TurnoutItem extends BlockItem {
                 || shape.normal() != target.normal
                 || !shape.axis().equals(target.axis)) return fail(player, "道岔已变化，请重新选轨");
         // Never authorise a placement from the preview stored on the held item.
-        if (!new TurnoutPlacement(graph, shape).positions(target.slot).contains(pos))
+        if (!DoubleSlip.positions(level, graph, shape, target.slot).contains(pos))
             return fail(player, "请在与基本轨同高的高亮机位安装");
         var reason = LogicalTurnoutBlockEntity.check(level, graph, shape, target.slot, pos);
         if (!reason.isEmpty()) return fail(player, reason);
@@ -207,7 +224,8 @@ public final class TurnoutItem extends BlockItem {
             be.attach(graph, shape, target.slot);
             select(stack, player, null, 0);
             player.displayClientMessage(
-                    Component.literal(shape.label(target.slot) + "　" + be.role()), true);
+                    Component.literal((be.slip ? "复式交分道岔" : shape.label(target.slot))
+                            + "　" + be.role()), true);
         }
         return result;
     }

@@ -34,7 +34,35 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         public final PointMachine motor = new PointMachine();
         final Set<BlockPos> followers = new HashSet<>();
         private boolean installed = true;
-        private int last = -1;
+        private PointMachine frog;
+        private int last = -1, lastFrog = -1;
+
+        private void updateFrog() {
+            if (opposite == null || followers.isEmpty()) frog = null;
+            else if (frog == null) frog = new PointMachine();
+        }
+
+        PointMachine actuator(boolean follower) {
+            return follower && frog != null ? frog : motor;
+        }
+
+        /** Combined indication of the switch and its movable frog, in a single control circuit. */
+        public PointMachine.Contacts contacts() {
+            var a = motor.contacts();
+            if (opposite == null) return a;
+            if (frog == null) return new PointMachine.Contacts(TurnoutLogic.Position.UNKNOWN,
+                    false, false, false, true, a.singleLock(), a.request());
+            var b = frog.contacts();
+            return new PointMachine.Contacts(
+                    a.position() == b.position() ? a.position() : TurnoutLogic.Position.UNKNOWN,
+                    a.locked() && b.locked(), a.motor() || b.motor(), a.moving() || b.moving(),
+                    a.inhibited() || b.inhibited(), a.singleLock() || b.singleLock(), a.request());
+        }
+
+        private void disconnect() {
+            motor.disconnect();
+            if (frog != null) frog.disconnect();
+        }
 
         private Drive(int slot, BlockPos pos) {
             this.slot = slot;
@@ -46,22 +74,28 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         }
 
         public boolean active() {
-            return installed && LogicalTurnout.this.active() && members.get(slot) == this;
+            return installed && LogicalTurnout.this.active() && members.get(slot) == this
+                    && (opposite == null || frog != null);
         }
 
         public LogicalTurnout group() {
             return LogicalTurnout.this;
         }
 
+        private int state(PointMachine motor) {
+            return motor.stroke() | motor.persistenceBits()
+                    | motor.phase().ordinal() << 8
+                    | (motor.cranked() ? 4096 : 0)
+                    | (motor.locked() ? 8192 : 0)
+                    | (motor.reversing() ? 16384 : 0)
+                    | (active() ? 32768 : 0);
+        }
+
         private void changed(TrackGraph graph) {
-            int state =
-                    motor.stroke() | motor.persistenceBits()
-                            | motor.phase().ordinal() << 8
-                            | (motor.cranked() ? 4096 : 0)
-                            | (motor.locked() ? 8192 : 0)
-                            | (motor.reversing() ? 16384 : 0)
-                            | (active() ? 32768 : 0);
-            if (last == state) return;
+            int state = state(motor);
+            int other = frog == null ? -1 : state(frog);
+            if (last == state && lastFrog == other) return;
+            lastFrog = other;
             last = state;
             graph.markDirty();
             if (installed) updateBlock(pos, this);
@@ -77,6 +111,47 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
     private final Map<UUID, PassingRef> passingRefs = new HashMap<>();
     private static final Set<Train> derail = Collections.newSetFromMap(new IdentityHashMap<>());
     private SwitchGeometry fan;
+    private TrackNodeLocation opposite;
+    // Guard the unbuilt end as well. Never let Create choose a free exit through half a slip.
+    private final AxleJunction missingEnd = (g, from, owner, axle) -> null;
+
+    /** True after the first machine is installed on a two-by-two, four-curve track block. */
+    public boolean doubleSlip() {
+        return opposite != null;
+    }
+
+    private LogicalTurnout peer(TrackGraph graph) {
+        return opposite != null && AxleJunction.Index.get(graph, opposite) instanceof LogicalTurnout other
+                ? other : null;
+    }
+
+    private void refreshSlip(TrackGraph graph) {
+        TrackNodeLocation next = null;
+        if (online && fan != null && fan.count() == 1 && DoubleSlip.shortStem(fan)) {
+            var server = ServerLifecycleHooks.getCurrentServer();
+            var level = server == null ? null : server.getLevel(site.dimension);
+            if (level == null || !level.hasChunkAt(DoubleSlip.center(fan))) {
+                if (fan.stem().equals(opposite)) next = opposite;
+            } else if (DoubleSlip.matches(level, graph, fan)) next = fan.stem();
+        }
+        if (!Objects.equals(opposite, next)) {
+            if (opposite != null) AxleJunction.Index.remove(graph, opposite, missingEnd);
+            opposite = next;
+            for (var drive : members.values()) {
+                drive.updateFrog();
+                drive.last = -1;
+            }
+            graph.markDirty();
+        }
+        if (opposite != null && AxleJunction.Index.get(graph, opposite) == null)
+            AxleJunction.Index.put(graph, opposite, missingEnd);
+    }
+
+    private boolean occupied(TrackGraph graph) {
+        var other = peer(graph);
+        return !passing.isEmpty() || other != null && !other.passing.isEmpty();
+    }
+
     private int expectedCount, expectedNormal;
     private PointMachine[] motors;
 
@@ -120,16 +195,20 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         if (!active() || shape == null) return "道岔未联网或几何已变化";
         if (exit < 0 || exit > shape.count()) return "无此出口";
         if (exit == expectedNormal) return "";
-        if (!passing.isEmpty()) return "道岔上有车占用";
+        if (occupied(graph)) return "道岔上有车占用";
         var machines = drives(graph);
         for (var m : machines)
             if (m == null) return "须装齐全部转辙机后才能改定位";
             else if (!m.canRemap())
                 return "转辙机未处于解锁静止状态";
+        var frog = rootDrive().frog;
+        if (frog != null && (!frog.canRemap() || frog.proof() != rootDrive().motor.proof()))
+            return "心轨未到位或已锁闭";
         int open = SwitchGeometry.open(machines, expectedNormal);
         if (open < 0) return "尖轨未到位";
         for (int i = 0; i < machines.length; i++)
             machines[i].reseat((open <= i) != (exit <= i));
+        if (frog != null) frog.reseat(open != exit);
         expectedNormal = exit;
         fan = shape.withNormal(exit);
         for (var d : members.values()) d.changed(graph);
@@ -195,11 +274,14 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         t.slot = slot;
         t.blockEntityPos = pos.immutable();
         t.blockEntityDimension = t.site.dimension;
+        t.members.put(slot, t.new Drive(slot, pos));
+        t.refreshSlip(graph);
+        // The two edge points share one stem. Leave space between them even on a one-block edge.
         var nodes = Couple.create(t.site, shape.stem());
         t.setLocation(
                 nodes,
-                Math.min(.5, graph.getConnection(nodes.map(graph::locateNode)).getLength() / 2));
-        t.members.put(slot, t.new Drive(slot, pos));
+                Math.min(.5, graph.getConnection(nodes.map(graph::locateNode)).getLength()
+                        / (t.doubleSlip() ? 3 : 2)));
         graph.addPoint(type(), t);
         AxleJunction.Index.put(graph, t.site, t);
         return t;
@@ -210,6 +292,9 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         if (rootDrive() == null && (!blockEntityPos.equals(pos) || index != slot))
             return "请在 " + blockEntityPos.toShortString() + " 补装原方向首台主机";
         var previous = members.get(index);
+        if (doubleSlip() && previous != null && previous.installed
+                && !previous.followers.isEmpty() && !previous.followers.contains(pos))
+            return "本端已装齐尖轨机和心轨机，请切换至另一端";
         if (previous != null && !previous.installed && !previous.pos.equals(pos))
             return "请在 " + previous.pos.toShortString() + " 补装本方向主机";
         return "";
@@ -221,10 +306,14 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         var current = members.get(index);
         if (current == null || !current.installed) {
             var next = new Drive(index, pos);
-            if (current != null) next.followers.addAll(current.followers);
+            if (current != null) {
+                next.followers.addAll(current.followers);
+                next.frog = current.frog;
+            }
             members.put(index, next);
             current = next;
         } else if (!current.pos.equals(pos)) current.followers.add(pos.immutable());
+        current.updateFrog();
         g.markDirty();
         return current;
     }
@@ -234,9 +323,10 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         if (d == null) return;
         if (d.pos.equals(pos)) {
             d.installed = false;
-            d.motor.disconnect();
-            if (index == slot) for (var other : members.values()) other.motor.disconnect();
+            d.disconnect();
+            if (index == slot) for (var other : members.values()) other.disconnect();
         } else d.followers.remove(pos);
+        d.updateFrog();
         if (!d.installed && d.followers.isEmpty()) members.remove(index);
         d.changed(g);
         if (members.isEmpty()) g.removePoint(type(), id);
@@ -268,8 +358,20 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         }
         prunePassing(graph);
         online = geometry(graph) != null;
-        if (active()) SwitchGeometry.move(drives(graph), fan.normal());
-        else for (var d : members.values()) d.motor.disconnect();
+        refreshSlip(graph);
+        if (!active()) {
+            for (var d : members.values()) d.disconnect();
+        } else if (!doubleSlip()) {
+            SwitchGeometry.move(drives(graph), fan.normal());
+        } else {
+            var drive = rootDrive();
+            if (!drive.active() || occupied(graph)) drive.disconnect();
+            else {
+                drive.frog.command(drive.motor.contacts().request());
+                drive.motor.tick();
+                drive.frog.tick();
+            }
+        }
         for (var d : members.values()) d.changed(graph);
     }
 
@@ -349,6 +451,14 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         for (var m : machines) if (m == null) return null;
         int open = SwitchGeometry.open(machines, fan.normal());
         boolean facing = from.equals(fan.stem());
+        if (doubleSlip()) {
+            var other = peer(graph);
+            if (other == null || !other.linked(graph) || !site.equals(other.opposite)
+                    || !other.rootDrive().active()
+                    || rootDrive().contacts().position() == TurnoutLogic.Position.UNKNOWN
+                    || other.rootDrive().contacts().position() == TurnoutLogic.Position.UNKNOWN
+                    || !facing && fan.exits().indexOf(from) != open) return null;
+        }
         int exit = facing ? open : fan.exits().indexOf(from);
         var train = owner.getTrain();
         var history = passing.get(train.id);
@@ -393,7 +503,7 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
 
     private void offline() {
         removed = true;
-        for (var d : members.values()) d.motor.disconnect();
+        for (var d : members.values()) d.disconnect();
     }
 
     @Override
@@ -406,6 +516,12 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
     public void onRemoved(TrackGraph graph) {
         offline();
         if (site != null) AxleJunction.Index.remove(graph, site, this);
+        if (opposite != null) {
+            AxleJunction.Index.remove(graph, opposite, missingEnd);
+            var other = peer(graph);
+            if (other != null && site.equals(other.opposite) && AxleJunction.Index.get(graph, site) == null)
+                AxleJunction.Index.put(graph, site, other.missingEnd);
+        }
     }
 
     @Override
@@ -415,6 +531,7 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         t.putInt("Pairs", expectedCount);
         t.putInt("Normal", expectedNormal);
         t.put("Site", site.write(d));
+        if (opposite != null) t.put("SlipEnd", opposite.write(d));
         t.putInt("Slot", slot);
         var units = new ListTag();
         for (var unit : members.values()) {
@@ -423,6 +540,7 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
             entry.putLong("Pos", unit.pos.asLong());
             entry.putBoolean("Installed", unit.installed);
             entry.put("Motor", unit.motor.save());
+            if (unit.frog != null) entry.put("Frog", unit.frog.save());
             entry.putLongArray(
                     "Followers", unit.followers.stream().mapToLong(BlockPos::asLong).toArray());
             units.add(entry);
@@ -441,6 +559,8 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         expectedCount = t.getInt("Pairs");
         expectedNormal = t.getInt("Normal");
         site = TrackNodeLocation.read(t.getCompound("Site"), d);
+        opposite = t.contains("SlipEnd", Tag.TAG_COMPOUND)
+                ? TrackNodeLocation.read(t.getCompound("SlipEnd"), d) : null;
         slot = t.contains("Slot", Tag.TAG_INT) ? t.getInt("Slot") : -1;
         members.clear();
         var seen = new HashSet<Integer>();
@@ -461,6 +581,8 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
             unit.installed = e.getBoolean("Installed");
             unit.motor.load(e.getCompound("Motor"));
             for (long pos : e.getLongArray("Followers")) unit.followers.add(BlockPos.of(pos));
+            unit.updateFrog();
+            if (unit.frog != null) unit.frog.load(e.getCompound("Frog"));
             members.put(unit.slot, unit);
         }
         passing.clear();

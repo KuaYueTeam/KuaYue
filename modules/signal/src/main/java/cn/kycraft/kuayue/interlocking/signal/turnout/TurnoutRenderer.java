@@ -208,7 +208,12 @@ public final class TurnoutRenderer implements BlockEntityRenderer<LogicalTurnout
                     && be.getLevel().getBlockEntity(be.parent)
                             instanceof LogicalTurnoutBlockEntity host)
                 rails = TurnoutRails.get(host);
-            if (rails != null) {
+            if (rails != null && be.slip && be.follower) {
+                var middle = BlockPos.containing(s.site().getLocation().subtract(s.axis().scale(.4)));
+                movableFrog(m, rails.profile, middle.getBottomCenter().subtract(origin),
+                        s.axis(), side.scale(Math.signum(offset)), box,
+                        s.normal() == 0 ? stroke : 1 - stroke);
+            } else if (rails != null) {
                 Vec3 originOfRails = s.site().getLocation().subtract(origin);
                 Vec3 from = box.add(0, .21, 0).add(facing.scale(1.0 / 16));
                 double along = from.subtract(originOfRails).dot(s.axis());
@@ -238,6 +243,32 @@ public final class TurnoutRenderer implements BlockEntityRenderer<LogicalTurnout
             }
         }
         pose.popPose();
+    }
+
+    // The two frog drives sit across the short shared track block. Each has its own
+    // throw and detector rods. Keep both moving tips inside the stock rail profile.
+    private static void movableFrog(Mesh mesh, TurnoutTrackModel.Profile rail, Vec3 middle,
+            Vec3 axis, Vec3 inward, Vec3 box, double stroke) {
+        double height = rail.top() - .04;
+        double width = Math.min(.066, rail.width() * .42);
+        var base = middle.add(0, height, 0)
+                .subtract(inward.scale(rail.half() - rail.width() * .5 - width));
+        var joint = base.add(inward.scale(.13 * stroke));
+        for (int sign : new int[] {-1, 1}) {
+            var tip = joint.add(axis.scale(.035 * sign));
+            var heel = base.add(axis.scale(.86 * sign)).add(inward.scale(.16));
+            mesh.beam(heel, heel.lerp(tip, .58), width, .043, 0xff818281);
+            mesh.beam(heel.lerp(tip, .58), tip, width * .58, .04, 0xffbfc1ba);
+        }
+        var shoe = joint.add(0, -.075, 0);
+        mesh.casePart(shoe, axis, .22, .078, -.039, .041, 0xff555953);
+        for (int sign : new int[] {-1, 1}) {
+            var offset = axis.scale(.13 * sign);
+            var start = box.add(offset).add(0, .19, 0);
+            mesh.beam(start, start.add(inward.scale(.49)), .056, .048, 0xff393f40);
+            mesh.beam(start.add(inward.scale(.47)), shoe.add(offset),
+                    sign < 0 ? .034 : .022, .022, 0xffa6aaa5);
+        }
     }
 
     private static Vec3 right(Vec3 a) {

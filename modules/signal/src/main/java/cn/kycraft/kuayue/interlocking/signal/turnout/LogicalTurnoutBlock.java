@@ -70,43 +70,45 @@ public class LogicalTurnoutBlock extends Block implements IBE<LogicalTurnoutBloc
         if (!(level.getBlockEntity(pos) instanceof LogicalTurnoutBlockEntity be))
             return InteractionResult.PASS;
         var m = be.turnout();
+        var motor = m == null ? null : be.actuator(m);
         var stack = p.getMainHandItem();
         String info;
-        if (m == null || !m.active()) info = "未关联轨道，请检查主机";
-        else if (be.follower) info = "从机　请在本方向主机操作";
-        else if (m.motor.cranked()) {
+        if (m != null && be.slip && m.group().active() && !m.active()) info = "复式交分道岔　待安装心轨机";
+        else if (m == null || !m.active()) info = "未关联轨道，请检查主机";
+        else if (be.follower && !be.slip) info = "从机　请在本方向主机操作";
+        else if (motor.cranked()) {
             if (p.isShiftKeyDown()) {
-                m.motor.crank(false);
+                motor.crank(false);
                 if (!p.isCreative())
                     p.getInventory()
                             .placeItemBackInInventory(
                                     SignalModule.CRANK.getEntry().getDefaultInstance());
                 info = "已取下手摇把";
-            } else if (m.motor.damaged()) {
-                m.motor.repair();
+            } else if (motor.damaged()) {
+                motor.repair();
                 info = "已检修，继续手摇至密贴";
             } else {
                 be.turn();
-                info = "手摇　" + m.motor.stroke() + " / " + PointMachine.END;
+                info = "手摇　" + motor.stroke() + " / " + PointMachine.END;
             }
         } else if (stack.is(SignalModule.CRANK.getEntry())) {
-            m.motor.crank(true);
+            motor.crank(true);
             if (!p.isCreative()) stack.shrink(1);
             info = "已插入手摇把　按住右键手摇，潜行右键取下";
         } else
             info =
                     be.role()
                             + "　"
-                            + (m.motor.damaged()
+                            + (motor.damaged()
                                     ? "挤岔损坏"
-                                    : m.motor.moving()
+                                    : motor.moving()
                                             ? "转换中"
-                                            : switch (m.motor.proof()) {
+                                            : switch (motor.proof()) {
                                                 case NORMAL -> "定位";
                                                 case REVERSE -> "反位";
                                                 case UNKNOWN -> "失表示";
                                             })
-                            + (m.motor.locked() ? "　锁闭" : "　解锁");
+                            + (motor.locked() ? "　锁闭" : "　解锁");
         p.displayClientMessage(Component.literal(info), true);
         return InteractionResult.SUCCESS;
     }

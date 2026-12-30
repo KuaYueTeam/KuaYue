@@ -23,7 +23,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
     TurnoutItem.Selection selection;
     BlockPos parent;
     boolean connected;
-    boolean follower;
+    boolean follower, slip;
     int stroke, previous;
     boolean cranked, powered, reverse, root;
     PointMachine.Phase phase = PointMachine.Phase.SEATED;
@@ -71,7 +71,13 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
     }
 
     public String role() {
+        if (slip) return follower ? "心轨机" : "尖轨机";
         return follower ? "从机" : root ? "首台主机" : "主机";
+    }
+
+    /** The local movable frog or switch actuator. Ordinary followers mirror the master. */
+    public PointMachine actuator(LogicalTurnout.Drive drive) {
+        return drive.actuator(follower);
     }
 
     private TrackGraph graph() {
@@ -121,12 +127,13 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
     private LogicalTurnout.Drive registerChild(TrackGraph g, LogicalTurnoutBlockEntity child) {
         var m = turnout();
         if (m == null
-                || !m.active()
+                || !m.group().active()
                 || follower
                 || !child.parent.equals(worldPosition)
                 || !selection.site().equals(child.selection.site())) return null;
         int index = child.selection.slot();
         if (child.follower ? index != m.slot : !root || m.group().drive(index) != null) return null;
+        if (!m.group().check(index, child.worldPosition).isEmpty()) return null;
         return m.group().register(g, index, child.worldPosition);
     }
 
@@ -187,15 +194,21 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                 m = host.registerChild(g, this);
                 if (m == null) return;
             }
-            if (!restoredGroup && !follower && savedMotor != null) m.motor.load(savedMotor);
+            if (!restoredGroup && (!follower || m.group().doubleSlip()) && savedMotor != null)
+                actuator(m).load(savedMotor);
             if (restoredGroup) sync(m);
         }
-        if (follower && m.followers.add(worldPosition)) g.markDirty();
-        if (savedMotor == null
-                || m.motor.stroke() != stroke
+        if (follower && !m.followers.contains(worldPosition)) {
+            if (!m.group().check(m.slot, worldPosition).isEmpty()) return;
+            m.group().register(g, m.slot, worldPosition);
+            if (m.group().doubleSlip() && savedMotor != null) actuator(m).load(savedMotor);
+        }
+        var local = actuator(m);
+        if (savedMotor == null || slip != m.group().doubleSlip()
+                || local.stroke() != stroke
                 || connected != m.active()
-                || phase != m.motor.phase()
-                || cranked != m.motor.cranked()) sync(m);
+                || phase != local.phase()
+                || cranked != local.cranked()) sync(m);
     }
 
     void detach() {
@@ -203,7 +216,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
         var group = group(g);
         if (group == null || parent == null) return;
         var m = turnout();
-        if (!follower && m != null && m.motor.cranked())
+        if ((!follower || slip) && m != null && actuator(m).cranked())
             net.minecraft.world.level.block.Block.popResource(
                     level, worldPosition, SignalModule.CRANK.getEntry().getDefaultInstance());
         group.detach(g, selection.slot(), worldPosition);
@@ -237,12 +250,14 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
 
     void turn() {
         var t = turnout();
-        if (t == null || follower || !t.motor.cranked() || t.motor.damaged()) return;
+        if (t == null || follower && !slip) return;
+        var local = actuator(t);
+        if (!local.cranked() || local.damaged()) return;
         boolean continuing = turnAt != Long.MIN_VALUE && level.getGameTime() - turnAt <= 6;
         turnAt = level.getGameTime();
-        if (!t.motor.moving() && t.motor.proof() != TurnoutLogic.Position.UNKNOWN) {
+        if (!local.moving() && local.proof() != TurnoutLogic.Position.UNKNOWN) {
             if (continuing) return;
-            reverse = t.motor.stroke() == 0;
+            reverse = local.stroke() == 0;
         }
         manualTicks = 6;
     }
@@ -260,7 +275,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
         if (manualTicks > 0) {
             manualTicks--;
             var t = turnout();
-            if (t != null && t.motor.cranked()) t.motor.turnHandle(reverse);
+            if (t != null && actuator(t).cranked()) actuator(t).turnHandle(reverse);
             else manualTicks = 0;
         }
         if (powered
@@ -279,9 +294,10 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                 || !t.group().site.equals(selection.site())
                 || !(follower ? parent : worldPosition).equals(t.pos)) return;
         connected = t.active();
+        slip = t.group().doubleSlip();
         int logical = t.group().normalExit();
         if (logical >= 0 && logical != selection.normal()) selection = selection.withNormal(logical);
-        var m = t.motor;
+        var m = actuator(t);
         if (savedMotor != null
                 && phase != m.phase()
                 && (m.phase() == PointMachine.Phase.UNLOCKING
@@ -324,6 +340,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
         n.putBoolean("Connected", connected);
         selection.write(n);
         n.putBoolean("Follower", follower);
+        if (slip) n.putBoolean("DoubleSlip", true);
         n.putBoolean("RootMachine", root);
         if (groupId != null) n.putUUID("GroupId", groupId);
         if (savedMotor != null) n.put("Machine", savedMotor.copy());
@@ -340,6 +357,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
         connected = n.getBoolean("Connected");
         selection = TurnoutItem.Selection.read(n);
         follower = n.getBoolean("Follower");
+        slip = n.getBoolean("DoubleSlip");
         root = n.getBoolean("RootMachine");
         groupId = n.hasUUID("GroupId") ? n.getUUID("GroupId") : null;
         savedGroup = !client && n.contains("SavedGroup") ? n.getCompound("SavedGroup").copy() : null;

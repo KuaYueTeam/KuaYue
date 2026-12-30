@@ -200,7 +200,7 @@ public final class InterlockingField {
 
     /** Read contacts in the installed machine's normal and reverse positions. */
     public static PointMachine.Contacts readPointFeedback(LogicalTurnout.Drive drive) {
-        return drive.motor.contacts();
+        return drive.contacts();
     }
 
     /** Apply a command through the same installed motor for either kind of interlocking. */

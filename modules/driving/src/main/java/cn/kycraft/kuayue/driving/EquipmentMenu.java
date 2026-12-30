@@ -273,7 +273,8 @@ public final class EquipmentMenu implements PlayerUIMenuType.PlayerUIHolder {
             var device = turnout.turnout();
             if (device == null) rows.add("未关联轨道");
             else {
-                var l = device.motor;
+                var l = turnout.actuator(device);
+                if (device.group().doubleSlip()) rows.add("复式交分道岔　" + turnout.role());
                 rows.add("位置表示　" + positionName(l.proof()));
                 rows.add("行程　" + l.stroke() + " / " + PointMachine.END);
                 rows.add(l.locked() ? "进路锁闭" : "进路解锁");
