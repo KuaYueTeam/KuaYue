@@ -286,15 +286,21 @@ public final class EndWeight {
     public static boolean conflicts(net.minecraft.world.level.Level level,BlockPos pos,
                                     net.minecraft.world.level.block.state.BlockState state,
                                     OverheadModelPose.Adjustment edit) {
+        return conflicts(level, pos, state, edit, null);
+    }
+
+    public static boolean conflicts(net.minecraft.world.level.Level level,BlockPos pos,
+                                    net.minecraft.world.level.block.state.BlockState state,
+                                    OverheadModelPose.Adjustment edit, BlockPos ignoredBlock) {
         var pose=((ModelledOverheadSupportBlock)state.getBlock()).modelPose(state,edit);
         for (int i=0;i<2;i++) {
             double z=0;
             double top=outletHeight(i);
             if (WeightCell.conflicts(level,pos,pose.transformBounds(
-                    new AABB(.5,top-.19,z-.12,2.40,top+.19,z+.12)).move(pos))) return true;
+                    new AABB(.5,top-.19,z-.12,2.40,top+.19,z+.12)).move(pos),ignoredBlock)) return true;
             Vec3 p=pose.toWorld(pos,trayPoint(i));
             double r=equipment.diameter()/2;
-            if (WeightCell.conflicts(level,pos,new AABB(p.x-r,p.y,p.z-r,p.x+r,p.y+top,p.z+r))) return true;
+            if (WeightCell.conflicts(level,pos,new AABB(p.x-r,p.y,p.z-r,p.x+r,p.y+top,p.z+r),ignoredBlock)) return true;
         }
         return false;
     }

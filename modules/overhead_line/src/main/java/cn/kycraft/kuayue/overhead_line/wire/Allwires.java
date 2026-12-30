@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.wire;
 
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
+import cn.kycraft.kuayue.overhead_line.block.support.WeightCell;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
@@ -15,6 +16,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -42,11 +44,21 @@ public abstract class Allwires extends Item {
     public final boolean acceptsItem(ItemStack stack) { return canInstall(stack); }
     public final boolean isStraight(ItemStack stack) { return straight(stack); }
 
+    /** Redirect a WeightCell click to its owning support, never to another assembly. */
+    static BlockPos resolveSupportPos(BlockPos clicked, @Nullable BlockPos weightCellOwner) {
+        return weightCellOwner != null ? weightCellOwner : clicked;
+    }
+
     @Override
     public final InteractionResult useOn(UseOnContext context) {
         Level level = context.getLevel();
         BlockPos pos = context.getClickedPos();
         BlockState state = level.getBlockState(pos);
+        if (state.getBlock() instanceof WeightCell) {
+            var cellHit = WeightCell.hit(level, pos, context.getClickLocation());
+            pos = resolveSupportPos(pos, cellHit == null ? null : cellHit.be().getBlockPos());
+            state = level.getBlockState(pos);
+        }
         if (context.getPlayer() == null || !(state.getBlock() instanceof NormalOverheadSupportBlock)) {
             return InteractionResult.PASS;
         }

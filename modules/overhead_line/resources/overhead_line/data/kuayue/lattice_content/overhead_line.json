@@ -839,6 +839,7 @@
       },
       "params": {
         "model": "kuayue:models/block/overhead_line/end_weight.geo.obj",
+        "model_yaw": 180,
         "model_boxes": [
           [
             0.4375,
@@ -866,7 +867,7 @@
           ]
         ],
         "model_offset": [
-          -0.4375,
+          0.25,
           -0.5,
           0
         ],

@@ -4,6 +4,8 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.block.support.EndWeight;
 import cn.kycraft.kuayue.overhead_line.block.support.OverheadModelBlockEntity;
 import cn.kycraft.kuayue.overhead_line.block.support.WeightCell;
+import cn.kycraft.kuayue.overhead_line.wire.Allwires;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.simibubi.create.AllItems;
 import com.simibubi.create.foundation.gui.RemovedGuiUtils;
@@ -78,7 +80,8 @@ public final class EndWeightOverlayHandler {
 
     public static boolean isWireItem(@Nullable ResourceLocation id) {
         if (id == null || !KuaYue.MODID.equals(id.getNamespace())) return false;
-        return "overhead_line_wire".equals(id.getPath()) || "electronic_wire".equals(id.getPath());
+        return "overhead_line_wire".equals(id.getPath()) || "electronic_wire".equals(id.getPath())
+                || "steel_string".equals(id.getPath());
     }
 
     public static List<Row> rows(EndWeight weight) {
@@ -108,6 +111,12 @@ public final class EndWeightOverlayHandler {
     public static ResourceLocation wireIconId(int group) {
         return ResourceLocation.fromNamespaceAndPath(KuaYue.MODID,
                 group == 0 ? "electronic_wire" : "overhead_line_wire");
+    }
+
+    public static ResourceLocation wireIconId(int group, @Nullable OverheadLineWireKind heldKind) {
+        if (heldKind == OverheadLineWireKind.STEEL_STRING)
+            return ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "steel_string");
+        return wireIconId(group);
     }
 
     public static ResourceLocation weightIconId(boolean steel, int count) {
@@ -193,6 +202,8 @@ public final class EndWeightOverlayHandler {
         }
 
         List<Component> lines = List.of(line(rows.get(0)), line(rows.get(1)));
+        OverheadLineWireKind heldWireKind = mc.player.getMainHandItem().getItem() instanceof Allwires wire
+                ? wire.kind() : null;
         int width = graphics.guiWidth();
         int height = graphics.guiHeight();
         CClient cfg = AllConfigs.client();
@@ -242,7 +253,7 @@ public final class EndWeightOverlayHandler {
             float baseY = posY - 18 + i * 16;
             float iconScale = scale[i];
             float drawY = i == 0 ? baseY - (iconScale - 1f) * ICON_SIZE : baseY;
-            GuiGameElement.of(new ItemStack(BuiltInRegistries.ITEM.get(wireIconId(row.group()))))
+            GuiGameElement.of(new ItemStack(BuiltInRegistries.ITEM.get(wireIconId(row.group(), heldWireKind))))
                     .scale(iconScale)
                     .at(centered(baseX, iconScale, ICON_SIZE), drawY, 450)
                     .render(graphics);

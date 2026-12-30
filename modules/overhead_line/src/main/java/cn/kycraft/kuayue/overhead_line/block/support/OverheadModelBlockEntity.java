@@ -132,6 +132,7 @@ public final class OverheadModelBlockEntity extends BlockEntity {
     public void setLevel(Level next) {
         if (level != next) releaseModel();
         super.setLevel(next);
+        if (weight != null && next != null && next.isClientSide) WeightCell.publish(this, false);
     }
 
     @Override

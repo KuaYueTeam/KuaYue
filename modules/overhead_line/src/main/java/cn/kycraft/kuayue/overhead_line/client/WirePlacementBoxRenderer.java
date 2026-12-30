@@ -1,6 +1,9 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.overhead_line.block.support.EndWeight;
+import cn.kycraft.kuayue.overhead_line.block.support.WeightCell;
+import cn.kycraft.kuayue.overhead_line.block.support.variants.ModelledOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.wire.Allwires;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
@@ -56,6 +59,11 @@ public final class WirePlacementBoxRenderer {
         return null;
     }
 
+    private static boolean isEndWeight(net.minecraft.world.level.block.state.BlockState state) {
+        return state.getBlock() instanceof ModelledOverheadSupportBlock support
+                && EndWeight.MODEL.equals(support.model().getPath());
+    }
+
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) return;
@@ -75,9 +83,17 @@ public final class WirePlacementBoxRenderer {
         if (minecraft.hitResult instanceof BlockHitResult hit && hit.getType() == HitResult.Type.BLOCK
                 && eye.distanceTo(hit.getLocation()) <= player.blockInteractionRange() + 1.0e-6
                 && level.hasChunkAt(hit.getBlockPos())) {
-            var state = level.getBlockState(hit.getBlockPos());
-            if (state.getBlock() instanceof NormalOverheadSupportBlock) {
-                aimedPos = hit.getBlockPos();
+            var hitPos = hit.getBlockPos();
+            var state = level.getBlockState(hitPos);
+            if (state.getBlock() instanceof WeightCell) {
+                var cellHit = WeightCell.hit(level, hitPos, hit.getLocation());
+                if (cellHit != null) {
+                    hitPos = cellHit.be().getBlockPos();
+                    state = level.getBlockState(hitPos);
+                }
+            }
+            if (state.getBlock() instanceof NormalOverheadSupportBlock && !isEndWeight(state)) {
+                aimedPos = hitPos;
                 aimedCompatible = WireCompatibility.accepts(state, held.kind());
                 aimedCandidates = OverheadLineAnchors.previewCandidates(level, aimedPos, held.kind(),
                         held.kind() == OverheadLineWireKind.STEEL_STRING ? hit.getLocation() : eye);
@@ -121,6 +137,8 @@ public final class WirePlacementBoxRenderer {
         var outline = new GlueBoxOutline(GREEN_COLOR);
         try {
             for (var marker : markers) {
+                if (level.hasChunkAt(marker.endpoint().blockPos())
+                        && isEndWeight(level.getBlockState(marker.endpoint().blockPos()))) continue;
                 outline.setColor(packedColor(marker.color()));
                 outline.setOpacity(1f);
                 outline.setCentered(Vec3.ZERO, GlueBoxOutline.GOAL_SIZE / 2);

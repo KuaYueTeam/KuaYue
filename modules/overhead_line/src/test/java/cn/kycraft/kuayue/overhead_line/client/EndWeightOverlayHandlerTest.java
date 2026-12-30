@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
 import cn.kycraft.kuayue.overhead_line.block.support.EndWeight;
+import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
 import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
@@ -21,6 +22,7 @@ class EndWeightOverlayHandlerTest {
 
         assertTrue(EndWeightOverlayHandler.isWireItem(ResourceLocation.parse("kuayue:overhead_line_wire")));
         assertTrue(EndWeightOverlayHandler.isWireItem(ResourceLocation.parse("kuayue:electronic_wire")));
+        assertTrue(EndWeightOverlayHandler.isWireItem(ResourceLocation.parse("kuayue:steel_string")));
         assertFalse(EndWeightOverlayHandler.isWireItem(ResourceLocation.parse("kuayue:overhead_line_end_weight")));
         assertFalse(EndWeightOverlayHandler.isWireItem(ResourceLocation.parse("create:electronic_wire")));
         assertFalse(EndWeightOverlayHandler.isWireItem(null));
@@ -29,6 +31,7 @@ class EndWeightOverlayHandlerTest {
         assertTrue(EndWeightOverlayHandler.isHudItemId(ResourceLocation.parse("kuayue:weight_unit_steel")));
         assertTrue(EndWeightOverlayHandler.isHudItemId(ResourceLocation.parse("kuayue:overhead_line_wire")));
         assertTrue(EndWeightOverlayHandler.isHudItemId(ResourceLocation.parse("kuayue:electronic_wire")));
+        assertTrue(EndWeightOverlayHandler.isHudItemId(ResourceLocation.parse("kuayue:steel_string")));
         assertFalse(EndWeightOverlayHandler.isHudItemId(ResourceLocation.parse("kuayue:overhead_line_end_weight")));
         assertFalse(EndWeightOverlayHandler.isHudItemId(ResourceLocation.parse("minecraft:stick")));
         assertFalse(EndWeightOverlayHandler.isHudItemId(null));
@@ -38,7 +41,7 @@ class EndWeightOverlayHandlerTest {
     void triggersAcceptWrenchBothCounterweightsAndBothWireItems() {
         assertTrue(EndWeightOverlayHandler.triggers(com.simibubi.create.AllItems.WRENCH.asStack()));
         for (String id : List.of("kuayue:weight_unit", "kuayue:weight_unit_steel",
-                "kuayue:overhead_line_wire", "kuayue:electronic_wire")) {
+                "kuayue:overhead_line_wire", "kuayue:electronic_wire", "kuayue:steel_string")) {
             var item = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(ResourceLocation.parse(id));
             assertTrue(EndWeightOverlayHandler.triggers(new net.minecraft.world.item.ItemStack(item)), id);
         }
@@ -56,6 +59,14 @@ class EndWeightOverlayHandlerTest {
                 EndWeightOverlayHandler.wireIconId(0));
         assertEquals(ResourceLocation.parse("kuayue:overhead_line_wire"),
                 EndWeightOverlayHandler.wireIconId(1));
+        assertEquals(ResourceLocation.parse("kuayue:electronic_wire"),
+                EndWeightOverlayHandler.wireIconId(0, OverheadLineWireKind.ELECTRONIC_WIRE));
+        assertEquals(ResourceLocation.parse("kuayue:overhead_line_wire"),
+                EndWeightOverlayHandler.wireIconId(1, OverheadLineWireKind.OVERHEAD_LINE_WIRE));
+        assertEquals(ResourceLocation.parse("kuayue:steel_string"),
+                EndWeightOverlayHandler.wireIconId(0, OverheadLineWireKind.STEEL_STRING));
+        assertEquals(ResourceLocation.parse("kuayue:steel_string"),
+                EndWeightOverlayHandler.wireIconId(1, OverheadLineWireKind.STEEL_STRING));
     }
 
     @Test

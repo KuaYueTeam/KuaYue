@@ -53,6 +53,25 @@ class OverheadModelBoneOriginsTest {
                 OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.MESSENGER_BONE).orElseThrow());
     }
 
+    @Test
+    void packagedEndWeightObjAliasesAndOutletsResolve() {
+        var model = ResourceLocation.fromNamespaceAndPath("kuayue", "models/block/overhead_line/end_weight.geo.obj");
+        var contact = OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.CONTACT_BONE).orElseThrow();
+        var electronic = OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.ELECTRONIC_BONE).orElseThrow();
+        var messenger = OverheadModelBoneOrigins.origin(model, OverheadLineAnchors.MESSENGER_BONE).orElseThrow();
+        var contactBone = OverheadModelBoneOrigins.origin(model, "wire_goal_contact").orElseThrow();
+        var messengerBone = OverheadModelBoneOrigins.origin(model, "wire_goal_messenger").orElseThrow();
+        assertVector(new Vec3(38.5 / 16d, 12 / 16d, -6 / 16d), contact);
+        assertEquals(contact, electronic);
+        assertEquals(contact, contactBone);
+        assertVector(new Vec3(38.5 / 16d, 24 / 16d, 6 / 16d), messenger);
+        assertEquals(messenger, messengerBone);
+
+        var weight = new EndWeight();
+        assertVector(new Vec3(33 / 16d, 12 / 16d, 0), weight.outletPoint(contact));
+        assertVector(new Vec3(33 / 16d, 28 / 16d, 0), weight.outletPoint(messenger));
+    }
+
     private static void assertVector(Vec3 expected, Vec3 actual) {
         assertNotNull(actual);
         assertEquals(0, expected.distanceTo(actual), 1.0e-6);
