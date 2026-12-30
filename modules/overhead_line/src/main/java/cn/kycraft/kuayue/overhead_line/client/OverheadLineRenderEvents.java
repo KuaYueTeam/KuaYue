@@ -6,18 +6,24 @@ import cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation;
 import cn.kycraft.kuayue.overhead_line.render.CachedCurveRenderer;
 import cn.kycraft.kuayue.overhead_line.render.RenderCurve;
 import cn.kycraft.kuayue.overhead_line.render.WireMeshGenerator;
+import cn.kycraft.kuayue.overhead_line.wire.ContactLines;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineAnchors;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineEndpoint;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineMaterial;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineSync;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWirePlan;
 import cn.kycraft.kuayue.overhead_line.wire.WireDroppers;
-import cn.kycraft.kuayue.overhead_line.wire.WireWeather;
+import cn.kycraft.kuayue.overhead_line.wire.WirePairs;
 import cn.kycraft.kuayue.overhead_line.wire.WirePreviewNetwork;
+import cn.kycraft.kuayue.overhead_line.wire.WireWeather;
+import cn.kycraft.lattice.content.line.LineView;
+import cn.kycraft.lattice.content.line.client.LineRenderers;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -32,7 +38,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import cn.kycraft.kuayue.overhead_line.wire.WirePairs;
+import java.util.UUID;
 
 @EventBusSubscriber(modid = KuaYue.MODID, value = Dist.CLIENT)
 public final class OverheadLineRenderEvents {
@@ -205,6 +211,16 @@ public final class OverheadLineRenderEvents {
         } finally {
             if (drew) buffers.endBatch(type);
         }
+        boolean fittings = false;
+        for (var entry : WIRES.entrySet()) {
+            for (var mark : entry.getValue().runners) {
+                if (!frustum.isVisible(new AABB(mark.point(), mark.point()).inflate(1.1))) continue;
+                PhaseInsulatorRenderer.render(level, event.getPoseStack(), buffers.getBuffer(RenderType.cutout()),
+                        camera, mark, entry.getKey().wireDia() / 2);
+                fittings = true;
+            }
+        }
+        if (fittings) buffers.endBatch(RenderType.cutout());
         boolean ice = false;
         for (var entry : WIRES.entrySet()) {
             var wire = entry.getValue();
@@ -296,12 +312,15 @@ public final class OverheadLineRenderEvents {
         private WireSpanSimulation.Geometry meshedGeometry;
         private List<RenderCurve> curves;
 
+        private final UUID carrier;
+        private List<LineView.Mark> syncedMarks = List.of(), runners = List.of();
         private final long seed;
         private WireIcicles primaryIce, contactIce;
 
         private InstalledWire(WireSpanSimulation span, OverheadLineWirePlan plan, OverheadLineConnection link) {
             this.plan = plan;
             this.span = span;
+            carrier = ContactLines.carries(link) ? ContactLines.id(link) : null;
             seed = link.from().blockPos().asLong() ^ Long.rotateLeft(link.to().blockPos().asLong(), 29)
                     ^ link.from().bone().hashCode() * 31L ^ link.kind().id().hashCode();
         }
@@ -326,7 +345,12 @@ public final class OverheadLineRenderEvents {
 
         private List<RenderCurve> meshes(OverheadLineConnection link, double partialTick) {
             var geometry = span.interpolate(partialTick);
-            if (geometry != meshedGeometry) {
+            var marks = carrier == null ? List.<LineView.Mark>of() : LineRenderers.marks(carrier);
+            if (geometry != meshedGeometry || marks != syncedMarks) {
+                if (marks != syncedMarks) {
+                    syncedMarks = marks;
+                    runners = marks.stream().filter(PhaseInsulatorRenderer::isRunner).toList();
+                }
                 var meshes = new ArrayList<RenderCurve>(2 + geometry.droppers().size());
                 double wireDia = link.wireDia();
                 for (var cable : plan.cables()) {
@@ -342,6 +366,11 @@ public final class OverheadLineRenderEvents {
                     } else {
                         meshes.add(WireMeshGenerator.generate(geometry.primary(), cable.material().color(), wireDia));
                     }
+                }
+                int contact = plan.pins().railway() ? 1 : 0;
+                for (var runner : runners) {
+                    meshes.set(contact, WireMeshGenerator.cut(meshes.get(contact), runner.point(), runner.direction(),
+                            PhaseInsulatorRenderer.SOCKET_OFFSET));
                 }
                 curves = meshes;
                 meshedGeometry = geometry;

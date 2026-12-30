@@ -4,69 +4,63 @@ import cn.kycraft.kuayue.KuaYue;
 import cn.kycraft.kuayue.overhead_line.wire.ContactLines;
 import cn.kycraft.kuayue.overhead_line.wire.PhaseInsulator;
 import cn.kycraft.lattice.content.line.LineView;
-import cn.kycraft.lattice.content.line.client.DefaultLabelRenderer;
-import cn.kycraft.lattice.content.line.client.DefaultLineRenderer;
 import cn.kycraft.lattice.content.line.client.LineRenderers;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.resources.model.ModelResourceLocation;
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.neoforge.client.event.ModelEvent;
 
-import java.util.List;
-
-/** Builds the insulating runner and its tension hardware in the existing line instance cache. */
+/** Draws the textured runner on the carrier's local axis with its sliding face at wire height. */
 @EventBusSubscriber(modid = KuaYue.MODID, value = Dist.CLIENT)
-public final class PhaseInsulatorRenderer extends DefaultLineRenderer {
-    private static final int CERAMIC = 0xe6e3ce;
-    private static final int STEEL = 0x798992;
-    private static final int BRONZE = 0xc48348;
+public final class PhaseInsulatorRenderer {
+    private static final ModelResourceLocation MODEL = ModelResourceLocation.standalone(
+            ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "block/overhead_line/phase_insulator"));
+    // The model spans 30 pixels along X. Keep the wire ends inside the two terminal sleeves.
+    static final double SOCKET_OFFSET = PhaseInsulator.LENGTH * .42;
 
-    private PhaseInsulatorRenderer() {
-        super(CERAMIC);
-    }
+    private PhaseInsulatorRenderer() {}
 
-    /** Leaves cable rendering to the overhead suspension, drawing just the fitted hardware. */
+    /** Shares the carrier marks with the wire mesh so the red conductor stops inside each clamp. */
     @SubscribeEvent
     public static void register(FMLClientSetupEvent event) {
-        event.enqueueWork(() -> LineRenderers.register(ContactLines.CARRIER,
-                new PhaseInsulatorRenderer(), new DefaultLabelRenderer()));
+        event.enqueueWork(() -> LineRenderers.trackMarks(ContactLines.CARRIER));
     }
 
-    @Override
-    protected void build(LineView line, Mesh mesh) {
-        for (var mark : line.marks()) {
-            if (mark.kind() != LineView.Kind.INLINE || mark.fitting().filter(PhaseInsulator.TYPE::equals).isEmpty())
-                continue;
-            Vec3 axis = mark.direction();
-            Vec3 side = axis.cross(new Vec3(0, 1, 0)).normalize();
-            Vec3 up = side.cross(axis);
-            double end = PhaseInsulator.LENGTH / 2;
-            // The carbon strip passes under the runner and both clamps without a step.
-            Vec3 contact = mark.point().subtract(up.scale(line.radius()));
-            double runnerRadius = Math.max(.035, line.radius() + .005);
-            double clampRadius = Math.max(.056, runnerRadius + .01);
-            Vec3 runner = contact.add(up.scale(runnerRadius));
-            Vec3 collar = contact.add(up.scale(clampRadius));
-            Vec3 top = runner.add(up.scale(.18));
-            mesh.tube(List.of(runner.subtract(axis.scale(end)), runner.add(axis.scale(end))), runnerRadius, CERAMIC);
-            mesh.tube(List.of(top.subtract(axis.scale(.62)), top.add(axis.scale(.62))), .032, 0x557470);
-            for (int i = -5; i <= 5; i++) {
-                Vec3 centre = top.add(axis.scale(.09 * i));
-                mesh.tube(List.of(centre.subtract(axis.scale(.013)), centre.add(axis.scale(.013))), .075, 0x83a39d);
-            }
-            for (int sign : new int[]{-1, 1}) {
-                Vec3 out = axis.scale(sign);
-                var clamp = collar.add(out.scale(end - .12));
-                mesh.tube(List.of(collar.add(out.scale(end - .2)), collar.add(out.scale(end))), clampRadius, BRONZE);
-                mesh.tube(List.of(clamp, top.add(out.scale(.62)), top.add(out.scale(.51))), .038, STEEL);
-                for (int edge : new int[]{-1, 1}) {
-                    Vec3 offset = side.scale(.078 * edge);
-                    var tip = runner.add(out.scale(.28)).add(offset);
-                    mesh.tube(List.of(clamp, clamp.add(offset), tip, tip.add(up.scale(.09)).subtract(out.scale(.08))),
-                            .016, BRONZE);
-                }
-            }
-        }
+    /** Bakes the same resource used by the construction item, including resource-pack overrides. */
+    @SubscribeEvent
+    public static void models(ModelEvent.RegisterAdditional event) {
+        event.register(MODEL);
+    }
+
+    static boolean isRunner(LineView.Mark mark) {
+        return mark.kind() == LineView.Kind.INLINE && mark.fitting().filter(PhaseInsulator.TYPE::equals).isPresent();
+    }
+
+    static void render(ClientLevel level, PoseStack stack, VertexConsumer out, Vec3 camera, LineView.Mark mark, double radius) {
+        var mc = Minecraft.getInstance();
+        var axis = mark.direction();
+        var at = mark.point().subtract(camera);
+        int light = LevelRenderer.getLightColor(level, BlockPos.containing(mark.point()));
+        stack.pushPose();
+        stack.translate(at.x, at.y, at.z);
+        stack.mulPose(Axis.YP.rotation((float) Math.atan2(-axis.z, axis.x)));
+        stack.mulPose(Axis.ZP.rotation((float) Math.atan2(axis.y, axis.horizontalDistance())));
+        stack.scale((float) (PhaseInsulator.LENGTH * 16 / 30), 1, 1);
+        stack.translate(-.5, -radius - .25 / 16, -.5);
+        mc.getBlockRenderer().getModelRenderer().renderModel(stack.last(), out, null,
+                mc.getModelManager().getModel(MODEL), 1, 1, 1, light, OverlayTexture.NO_OVERLAY);
+        stack.popPose();
     }
 }

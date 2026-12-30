@@ -17,6 +17,23 @@ class WireMeshGeneratorTest {
     private static final int COLOR = 0x7F2345AB;
 
     @Test
+    void fittingCutsOnlyTheIntervalBetweenItsSocketsInEitherOrientation() {
+        Vec3 axis = new Vec3(3, .5, -4).normalize();
+        var curve = WireMeshGenerator.generate(List.of(Vec3.ZERO, axis.scale(10)), COLOR);
+        for (Vec3 direction : List.of(axis, axis.reverse())) {
+            var cut = WireMeshGenerator.cut(curve, axis.scale(3), direction, .75);
+            var runs = WireMeshGenerator.cut(cut, axis.scale(7), direction, .5).wireRuns();
+            assertEquals(3, runs.size());
+            assertPoint(Vec3.ZERO, runs.getFirst().from());
+            assertPoint(axis.scale(2.25), runs.getFirst().to());
+            assertPoint(axis.scale(3.75), runs.get(1).from());
+            assertPoint(axis.scale(6.5), runs.get(1).to());
+            assertPoint(axis.scale(7.5), runs.getLast().from());
+            assertPoint(axis.scale(10), runs.getLast().to());
+        }
+    }
+
+    @Test
     void arcLengthGridCarriesThroughAnUnevenBendAndKeepsTheShortTail() {
         var input = List.of(Vec3.ZERO, new Vec3(0.008, 0, 0), new Vec3(0.008, 0.020, 0));
         var curve = WireMeshGenerator.generate(input, COLOR);

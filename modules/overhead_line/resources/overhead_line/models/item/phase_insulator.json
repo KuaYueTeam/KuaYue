@@ -1,25 +1,10 @@
 {
-  "parent": "minecraft:block/block",
-  "textures": {"particle": "#ceramic", "ceramic": "minecraft:block/quartz_block_top", "steel": "minecraft:block/iron_block", "copper": "minecraft:block/copper_block", "glass": "minecraft:block/oxidized_copper"},
-  "elements": [
-    {"from": [1, 5, 7], "to": [15, 6, 9], "faces": {"north": {"texture": "#ceramic"}, "south": {"texture": "#ceramic"}, "east": {"texture": "#ceramic"}, "west": {"texture": "#ceramic"}, "up": {"texture": "#ceramic"}, "down": {"texture": "#ceramic"}}},
-    {"from": [3, 9, 7.4], "to": [13, 10, 8.6], "faces": {"north": {"texture": "#steel"}, "south": {"texture": "#steel"}, "east": {"texture": "#steel"}, "west": {"texture": "#steel"}, "up": {"texture": "#steel"}, "down": {"texture": "#steel"}}},
-    {"from": [1, 4.7, 6.75], "to": [3, 6.3, 9.25], "faces": {"north": {"texture": "#copper"}, "south": {"texture": "#copper"}, "east": {"texture": "#copper"}, "west": {"texture": "#copper"}, "up": {"texture": "#copper"}, "down": {"texture": "#copper"}}},
-    {"from": [13, 4.7, 6.75], "to": [15, 6.3, 9.25], "faces": {"north": {"texture": "#copper"}, "south": {"texture": "#copper"}, "east": {"texture": "#copper"}, "west": {"texture": "#copper"}, "up": {"texture": "#copper"}, "down": {"texture": "#copper"}}},
-    {"from": [2.5, 6, 7.25], "to": [3.5, 10, 8.75], "faces": {"north": {"texture": "#steel"}, "south": {"texture": "#steel"}, "east": {"texture": "#steel"}, "west": {"texture": "#steel"}, "up": {"texture": "#steel"}, "down": {"texture": "#steel"}}},
-    {"from": [12.5, 6, 7.25], "to": [13.5, 10, 8.75], "faces": {"north": {"texture": "#steel"}, "south": {"texture": "#steel"}, "east": {"texture": "#steel"}, "west": {"texture": "#steel"}, "up": {"texture": "#steel"}, "down": {"texture": "#steel"}}},
-    {"from": [4, 8, 6.5], "to": [4.8, 11, 9.5], "faces": {"north": {"texture": "#glass"}, "south": {"texture": "#glass"}, "east": {"texture": "#glass"}, "west": {"texture": "#glass"}, "up": {"texture": "#glass"}, "down": {"texture": "#glass"}}},
-    {"from": [5.8, 8, 6.5], "to": [6.6, 11, 9.5], "faces": {"north": {"texture": "#glass"}, "south": {"texture": "#glass"}, "east": {"texture": "#glass"}, "west": {"texture": "#glass"}, "up": {"texture": "#glass"}, "down": {"texture": "#glass"}}},
-    {"from": [7.6, 8, 6.5], "to": [8.4, 11, 9.5], "faces": {"north": {"texture": "#glass"}, "south": {"texture": "#glass"}, "east": {"texture": "#glass"}, "west": {"texture": "#glass"}, "up": {"texture": "#glass"}, "down": {"texture": "#glass"}}},
-    {"from": [9.4, 8, 6.5], "to": [10.200000000000001, 11, 9.5], "faces": {"north": {"texture": "#glass"}, "south": {"texture": "#glass"}, "east": {"texture": "#glass"}, "west": {"texture": "#glass"}, "up": {"texture": "#glass"}, "down": {"texture": "#glass"}}},
-    {"from": [11.2, 8, 6.5], "to": [12.0, 11, 9.5], "faces": {"north": {"texture": "#glass"}, "south": {"texture": "#glass"}, "east": {"texture": "#glass"}, "west": {"texture": "#glass"}, "up": {"texture": "#glass"}, "down": {"texture": "#glass"}}},
-    {"from": [2, 5, 6.1], "to": [6, 5.65, 6.75], "faces": {"north": {"texture": "#copper"}, "south": {"texture": "#copper"}, "east": {"texture": "#copper"}, "west": {"texture": "#copper"}, "up": {"texture": "#copper"}, "down": {"texture": "#copper"}}},
-    {"from": [2, 5, 9.25], "to": [6, 5.65, 9.9], "faces": {"north": {"texture": "#copper"}, "south": {"texture": "#copper"}, "east": {"texture": "#copper"}, "west": {"texture": "#copper"}, "up": {"texture": "#copper"}, "down": {"texture": "#copper"}}},
-    {"from": [10, 5, 6.1], "to": [14, 5.65, 6.75], "faces": {"north": {"texture": "#copper"}, "south": {"texture": "#copper"}, "east": {"texture": "#copper"}, "west": {"texture": "#copper"}, "up": {"texture": "#copper"}, "down": {"texture": "#copper"}}},
-    {"from": [10, 5, 9.25], "to": [14, 5.65, 9.9], "faces": {"north": {"texture": "#copper"}, "south": {"texture": "#copper"}, "east": {"texture": "#copper"}, "west": {"texture": "#copper"}, "up": {"texture": "#copper"}, "down": {"texture": "#copper"}}}
-  ],
+  "parent": "kuayue:block/overhead_line/phase_insulator",
   "display": {
-    "gui": { "rotation": [25, 28, 20], "scale": [1.12, 1.12, 1.12] },
-    "ground": { "scale": [0.45, 0.45, 0.45] }
+    "gui": { "rotation": [20, 18, 25], "translation": [-1.6, 3.2, 0], "scale": [0.55, 0.55, 0.55] },
+    "ground": { "translation": [0, 2, 0], "scale": [0.35, 0.35, 0.35] },
+    "firstperson_righthand": { "rotation": [0, -55, 10], "translation": [0, 4, 0], "scale": [0.55, 0.55, 0.55] },
+    "thirdperson_righthand": { "rotation": [0, -90, 0], "translation": [0, 3, 0], "scale": [0.45, 0.45, 0.45] },
+    "fixed": { "translation": [0, 3, 0], "scale": [0.5, 0.5, 0.5] }
   }
 }

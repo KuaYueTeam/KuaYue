@@ -73,6 +73,31 @@ public final class WireMeshGenerator {
         return new RenderCurve(runs, origin, color, half);
     }
 
+    /**
+     * Removes the conductor between two fitting sockets. The centre and unit axis use world
+     * coordinates, and halfLength measures the distance from the centre to each socket in blocks.
+     */
+    public static RenderCurve cut(RenderCurve curve, Vec3 centre, Vec3 axis, double halfLength) {
+        var kept = new ArrayList<RenderCurve.WireRun>();
+        for (var run : curve.wireRuns()) {
+            double a = run.from().subtract(centre).dot(axis);
+            double b = run.to().subtract(centre).dot(axis);
+            if (Math.max(a, b) <= -halfLength || Math.min(a, b) >= halfLength) {
+                kept.add(run);
+                continue;
+            }
+            if (Math.abs(a) > halfLength) {
+                var end = run.from().lerp(run.to(), (Math.copySign(halfLength, a) - a) / (b - a));
+                kept.add(new RenderCurve.WireRun(run.from(), end, run.tangent(), run.right(), run.up()));
+            }
+            if (Math.abs(b) > halfLength) {
+                var start = run.from().lerp(run.to(), (Math.copySign(halfLength, b) - a) / (b - a));
+                kept.add(new RenderCurve.WireRun(start, run.to(), run.tangent(), run.right(), run.up()));
+            }
+        }
+        return new RenderCurve(kept, centre, curve.wireColor(), curve.wireHalfWidth());
+    }
+
     private static Vec3 pointOnLine(Vec3 start, Vec3 tangent, double distance) {
         return new Vec3(Math.fma(tangent.x, distance, start.x), Math.fma(tangent.y, distance, start.y),
                 Math.fma(tangent.z, distance, start.z));

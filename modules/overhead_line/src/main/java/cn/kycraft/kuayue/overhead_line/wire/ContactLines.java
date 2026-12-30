@@ -32,7 +32,8 @@ public final class ContactLines {
 
     private ContactLines() {}
 
-    static boolean carries(OverheadLineConnection span) {
+    /** Whether this installation has a contact surface with an independently addressable carrier. */
+    public static boolean carries(OverheadLineConnection span) {
         return span.kind() != OverheadLineWireKind.STEEL_STRING && span.installation() != null
                 && (WirePairs.contact(span) || span.from().contactBone() != null);
     }
