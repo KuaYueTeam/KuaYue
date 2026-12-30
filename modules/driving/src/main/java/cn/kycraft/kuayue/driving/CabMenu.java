@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.driving;
 
+import static cn.kycraft.kuayue.driving.CircuitPanelState.shortHostId;
+
 import cn.kycraft.kuayue.driving.data.LkjData;
 import cn.kycraft.lattice.create.content.train.circuit.TrainCircuitSystem;
 import cn.kycraft.lattice.create.content.train.device.CarriageDeviceManager;
@@ -30,6 +32,7 @@ import java.util.UUID;
 
 public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     public static final ResourceLocation ID = ResourceLocation.parse("kuayue:driving_cab");
+    private final boolean controller;
     private BlockPos pos;
     private MenuInstallation installation;
     private int entity = -1;
@@ -45,6 +48,11 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     private final java.util.Map<UUID, InstrumentRuntime> observed = new java.util.HashMap<>();
 
     private CabMenu(Player owner) {
+        this(owner, false);
+    }
+
+    private CabMenu(Player owner, boolean controller) {
+        this.controller = controller;
         this.owner = owner;
     }
 
@@ -60,6 +68,22 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     static void register() {
         PlayerUIMenuType.register(ID, CabMenu::new);
+    }
+
+    // Controller settings share the equipment container's lifetime and installation.
+    // The cab and its controller already have a common action and snapshot protocol.
+    static CabMenu controller(Player owner, BlockPos pos, int entity, MenuInstallation installation) {
+        var holder = new CabMenu(owner, true);
+        holder.pos = pos;
+        holder.entity = entity;
+        holder.installation = installation;
+        return holder;
+    }
+
+    static CabMenu current(Player player) {
+        if (player.containerMenu instanceof EquipmentContainer mount) return mount.controller;
+        return player.containerMenu instanceof ModularUIContainerMenu menu
+                && menu.uiHolder instanceof CabMenu cab ? cab : null;
     }
 
     public static void open(ServerPlayer player, BlockPos pos, int entity) {
@@ -165,8 +189,8 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     private cn.kycraft.lattice.structure.Pair<TrainDeviceManager, TrainDeviceLocation> external() {
         return entity < 0
                         && pos != null
-                        && owner.level().getBlockEntity(pos) instanceof CabBlockEntity be
-                ? cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(be)
+                        && owner.level().getBlockEntity(pos) instanceof DeviceContainerEntity
+                ? cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(owner.level().getBlockEntity(pos))
                 : null;
     }
 
@@ -195,27 +219,43 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         return entity < 0 ? external().getSecond() : car.location(pos);
     }
 
+    private LocomotiveController controller(CarriageDeviceManager manager) {
+        if (!controller || manager == null) return null;
+        var system = manager.getSystem(MonitorModule.DEVICE);
+        return system == null ? null : system.controller(location(manager).carriageId());
+    }
+
     private CircuitPanelState circuitView() {
         var manager = manager();
-        if (manager == null) return CircuitPanelState.disconnected();
+        if (controller(manager) == null) return CircuitPanelState.disconnected();
         var circuit = manager.circuit();
         var address = location(manager);
         var devices = new ArrayList<CircuitPanelState.Device>();
-        UUID here = deviceId();
+        var cabs = circuit.cabPlacements(address);
+        var hosts = bandHosts(manager);
+        var selection = signalHostSelection(manager, hosts);
+        var host = selection.host();
+        var receiverIds = new java.util.HashSet<UUID>();
+        for (var receiver : hosts) receiverIds.add(receiver.id());
+        var names = new java.util.HashMap<UUID, String>();
+        for (var endpoint : manager.information().endpoints())
+            if (!endpoint.name().isBlank()) names.put(endpoint.id(), endpoint.name());
         boolean master = false;
         for (var device : circuit.devices(address)) {
-            boolean local = device.id().equals(here);
-            master |= local && device.selected();
+            String position = cabs.stream().filter(c -> c.id().equals(device.id()))
+                    .map(c -> " (" + c.location().position().toShortString() + ")").findFirst().orElse("");
+            master |= device.selected();
             devices.add(
                     new CircuitPanelState.Device(
                             device.id(),
-                            device.label()
-                                    + (local ? " (本端)" : "")
-                                    + (device.connected() ? "" : " [离线]"),
+                            (receiverIds.contains(device.id()) ? names.getOrDefault(device.id(), device.label())
+                                    : device.label()) + position,
                             device.bypassed(),
                             device.selected(),
                             false,
-                            false));
+                            host != null && host.id().equals(device.id()),
+                            receiverIds.contains(device.id()),
+                            device.connected()));
         }
         var sources = manager.security().providers(address);
         int sourceIndex = 0;
@@ -223,25 +263,23 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
             devices.add(
                     new CircuitPanelState.Device(
                             source.id(),
-                            sources.size() > 1 ? (++sourceIndex) + " " + source.label() : source.label(),
+                            (sources.size() > 1 ? (++sourceIndex) + " " : "")
+                                    + names.getOrDefault(source.id(), source.label()),
                             source.bypassed(),
                             false,
                             true,
-                            source.selected()));
+                            false,
+                            false,
+                            true));
         var result = circuit.resolution(address);
         String status;
         if (result.emergency()) status = "紧急制动保持";
-        else if (circuit.controlConflict(address)) status = "双主控冲突，请将一端转为补机";
+        else if (circuit.controlConflict(address)) status = "双主控冲突，请拔出一端钥匙";
         else if (circuit.protectionFault(address)) status = "保护计算故障 · 牵引封锁";
         else if (result.command().brake() > 0) status = "制动作用";
         else if (circuit.following(address)) status = "补机 · 跟随本务";
         else if (result.tractionBlocked() || circuit.tractionResetRequired()) status = "牵引封锁";
-        else status = master ? "本端主控" : "本端非主控";
-        var selection = signalHostSelection(manager);
-        var host = selection.host();
-        for (var option : bandHosts(manager))
-            devices.add(new CircuitPanelState.Device(option.id(), "LKJ " + shortHostId(option.id()),
-                    false, false, false, option == host, true));
+        else status = master ? "主控钥匙已插入" : "无主控钥匙";
         return new CircuitPanelState(
                 true,
                 circuit.tractionMode(address) == TrainCircuitSystem.TractionMode.LATTICE,
@@ -285,44 +323,30 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         return selectSignalHost(hosts, boundHostIds).host();
     }
 
-    private static String shortHostId(UUID id) {
-        return id.toString().substring(0, 8);
-    }
-
-    private List<UUID> boundHostIds() {
-        var ids = new ArrayList<UUID>();
-        for (var item : installed()) {
-            if (instrument(item) instanceof LkjInstrument lkj
-                    && lkj.state().displayHostId != null) {
-                ids.add(lkj.state().displayHostId);
-            }
-        }
-        return ids;
-    }
-
     private List<LkjMonitorHost> bandHosts(CarriageDeviceManager manager) {
         var system = manager.getSystem(MonitorModule.DEVICE);
         if (system == null) return List.of();
         return system.hosts(location(manager).carriageId()).stream().filter(LkjMonitorHost::online).toList();
     }
 
-    private SignalHostSelection signalHostSelection(CarriageDeviceManager manager) {
-        var selectedBandHost = state() == null ? null : state().desk.bandHost;
-        return selectSignalHost(bandHosts(manager),
-                selectedBandHost == null ? boundHostIds() : List.of(selectedBandHost));
+    private SignalHostSelection signalHostSelection(CarriageDeviceManager manager, List<LkjMonitorHost> hosts) {
+        var selectedBandHost = controller(manager).desk.bandHost;
+        return selectSignalHost(hosts,
+                selectedBandHost == null ? List.of() : List.of(selectedBandHost));
     }
 
     private void circuitAction(String action, int value) {
         var manager = manager();
-        if (manager == null) return;
+        var unit = controller(manager);
+        if (unit == null) return;
         if (action.startsWith("tcs_band_host:")) {
             for (var option : bandHosts(manager))
-                if (action.equals("tcs_band_host:" + option.id()) && state() != null) state().desk.bandHost = option.id();
+                if (action.equals("tcs_band_host:" + option.id())) unit.desk.bandHost = option.id();
             return;
         }
         if (action.startsWith("tcs_signal_band:")) {
             if (value != 0 && value != 1) return;
-            var host = signalHostSelection(manager).host();
+            var host = signalHostSelection(manager, bandHosts(manager)).host();
             if (host == null || !action.equals("tcs_signal_band:" + host.id())) return;
             host.signalBand(value == 1 ? LkjData.LineDirection.UP : LkjData.LineDirection.DOWN);
             manager.getSystem(MonitorModule.DEVICE).flush(host.id());
@@ -332,7 +356,6 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 manager.circuit(),
                 manager.security(),
                 location(manager),
-                deviceId(),
                 action,
                 value);
     }
@@ -342,12 +365,12 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         if (!p.isAlive() || p != owner) return false;
         if (p.level().isClientSide) return true;
         if (installation == null || !installation.current(p, pos, entity)) return false;
-        if (pos == null || (!observer && !Objects.equals(seat, DriverSeatAccess.current(p))))
+        if (pos == null || (!controller && !observer && !Objects.equals(seat, DriverSeatAccess.current(p))))
             return false;
         Vec3 target;
         if (entity < 0) {
             if (!p.level().hasChunkAt(pos)
-                    || !(p.level().getBlockEntity(pos) instanceof CabBlockEntity)) return false;
+                    || !p.level().getBlockState(pos).is(controller ? MonitorModule.CONTROLLER.get() : CabModule.CAB.get())) return false;
             target = Vec3.atCenterOf(pos);
             var external = external();
             if (external != null)
@@ -362,7 +385,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
             var c = carriage();
             if (c == null || c.isRemoved() || c.getContraption() == null) return false;
             var block = c.getContraption().getBlocks().get(pos);
-            if (block == null || !block.state().is(CabModule.CAB.get())) return false;
+            if (block == null || !block.state().is(controller ? MonitorModule.CONTROLLER.get() : CabModule.CAB.get())) return false;
             target = c.toGlobalVector(Vec3.atCenterOf(pos), 1);
         }
         return p.distanceToSqr(target) <= CabScreenSync.START_SQUARED;
@@ -390,6 +413,14 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     void action(UUID device, String action, int value, long epoch, long request) {
         if (!requests.add(request) || !(owner instanceof ServerPlayer player) || !isStillValid(player)) return;
         if (observer) return;
+        if (controller) {
+            if (device != null || player.isSpectator()) return;
+            if (action.equals("window_page")) {
+                var unit = controller(manager());
+                if (unit != null) unit.desk.apply(null, action, value);
+            } else if (action.startsWith("tcs_")) circuitAction(action, value);
+            return;
+        }
         if (action.startsWith("window_")) {
             var cab = state();
             if (cab != null && (device == null || installed().stream().anyMatch(e -> e.id().equals(device))))
@@ -398,15 +429,19 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         }
         if (device == null) {
             if (instrumentsOnly) return;
-            if (action.startsWith("tcs_")) circuitAction(action, value);
-            else if (action.matches("handle[0-3]")) {
-                var state = state();
-                if (state == null) return;
-                if (manager() == null) state.control(action.charAt(6) - '0', value);
-                else
-                    manager()
-                            .getOrCreateSystem(CabModule.DEVICE)
-                            .control(deviceId(), action.charAt(6) - '0', value);
+            if (action.equals("driver_key") && (value == 0 || value == 1)) {
+                var car = manager();
+                if (car != null) car.getOrCreateSystem(CabModule.DEVICE).key(player, deviceId(), value == 1);
+                else if (entity < 0 && player.level().getBlockEntity(pos) instanceof CabBlockEntity be)
+                    DriverKey.exchange(player, be.state, value == 1, false, be::setChanged);
+                return;
+            }
+            if (action.matches("handle[0-3]")) {
+                var car = manager();
+                if (player.isSpectator()) return;
+                int handle = action.charAt(6) - '0';
+                if (car != null) car.getOrCreateSystem(CabModule.DEVICE).control(deviceId(), handle, value);
+                else if (state() != null) state().control(handle, value);
                 if (entity < 0 && owner.level().getBlockEntity(pos) instanceof CabBlockEntity be)
                     be.setChanged();
             }
@@ -440,6 +475,12 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private CabPackets.View snapshot(ServerPlayer player) {
+        if (controller) {
+            var unit = controller(manager());
+            var circuit = circuitView();
+            return new CabPackets.View(CabPackets.Controls.empty(), circuit, List.of(),
+                    unit == null ? CabPresentation.EMPTY : unit.desk.view(java.util.Set.of(), circuit.devices().size()));
+        }
         var items = new ArrayList<CabPackets.Instrument>();
         var present = new java.util.HashSet<UUID>();
         for (var item : installed()) {
@@ -461,7 +502,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                 release(observed.remove(id));
             }
         var cab = state();
-        var circuit = circuitView();
+        var circuit = CircuitPanelState.disconnected();
         return new CabPackets.View(
                 cab == null ? CabPackets.Controls.empty() : CabPackets.Controls.of(cab), circuit,
                 items, cab == null ? CabPresentation.EMPTY : cab.desk.view(present, circuit.devices().size()));
@@ -480,7 +521,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         if (event.getEntity() instanceof ServerPlayer p
                 && event.getContainer() instanceof ModularUIContainerMenu m
                 && m.uiHolder instanceof CabMenu menu
-                && !menu.observer
+                && !menu.observer && !menu.controller
                 && Objects.equals(menu.seat, DriverSeatAccess.current(p))) p.stopRiding();
     }
 
@@ -499,8 +540,8 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
                                     : -1);
             }
         }
-        if (!(p.containerMenu instanceof ModularUIContainerMenu m)
-                || !(m.uiHolder instanceof CabMenu menu)) return;
+        var menu = current(p);
+        if (menu == null) return;
         if (!menu.isStillValid(p)) {
             p.closeContainer();
             return;
@@ -509,7 +550,7 @@ public final class CabMenu implements PlayerUIMenuType.PlayerUIHolder {
         if (!next.equals(menu.last)) {
             menu.last = next;
             menu.view = next;
-            PacketDistributor.sendToPlayer(p, new CabPackets.Snapshot(m.containerId, next));
+            PacketDistributor.sendToPlayer(p, new CabPackets.Snapshot(p.containerMenu.containerId, next));
         }
     }
 }

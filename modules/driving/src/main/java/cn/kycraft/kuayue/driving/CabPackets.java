@@ -2,8 +2,6 @@ package cn.kycraft.kuayue.driving;
 
 import cn.kycraft.kuayue.spi.ModuleService;
 
-import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
-
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -16,13 +14,17 @@ import java.util.*;
 
 /** The console transports identified child views without knowing their state schema. */
 public final class CabPackets {
-    public record Controls(int power, int direction, int brakeI, int brakeD) {
+    public record Controls(int power, int direction, int brakeI, int brakeD, boolean keyed) {
+        public Controls(int power, int direction, int brakeI, int brakeD) {
+            this(power, direction, brakeI, brakeD, false);
+        }
+
         public static Controls empty() {
             return new Controls(0, 1, 0, 0);
         }
 
         public static Controls of(CabState s) {
-            return new Controls(s.power, s.direction, s.brakeI, s.brakeD);
+            return new Controls(s.power, s.direction, s.brakeI, s.brakeD, s.keyed());
         }
     }
 
@@ -114,7 +116,7 @@ public final class CabPackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("16");
+        var registrar = event.registrar("17");
         registrar.playToClient(
                 Screen.TYPE,
                 StreamCodec.of(CabPackets::writeScreen, CabPackets::readScreen),
@@ -140,20 +142,18 @@ public final class CabPackets {
                                         b.readVarLong(),
                                         b.readVarLong())),
                 (p, c) -> {
-                    if (c.player() instanceof ServerPlayer player
-                            && player.containerMenu instanceof ModularUIContainerMenu menu
-                            && menu.containerId == p.menu
-                            && menu.uiHolder instanceof CabMenu cab
-                            && cab.isStillValid(player))
-                        cab.action(p.device, p.action, p.value, p.epoch, p.request);
+                    if (!(c.player() instanceof ServerPlayer player)
+                            || player.containerMenu.containerId != p.menu) return;
+                    var cab = CabMenu.current(player);
+                    if (cab != null) cab.action(p.device, p.action, p.value, p.epoch, p.request);
                 });
         registrar.playToClient(
                 Snapshot.TYPE,
                 StreamCodec.of(CabPackets::write, CabPackets::read),
                 (p, c) -> {
-                    if (c.player().containerMenu instanceof ModularUIContainerMenu menu
-                            && menu.containerId == p.menu
-                            && menu.uiHolder instanceof CabMenu cab) cab.receive(p.view);
+                    if (c.player().containerMenu.containerId != p.menu) return;
+                    var cab = CabMenu.current(c.player());
+                    if (cab != null) cab.receive(p.view);
                 });
     }
 
@@ -165,6 +165,7 @@ public final class CabPackets {
         b.writeVarInt(c.direction);
         b.writeVarInt(c.brakeI);
         b.writeVarInt(c.brakeD);
+        b.writeBoolean(c.keyed);
         v.circuit.write(b);
         v.desk.write(b);
         if (v.instruments.size() > 64) throw new IllegalArgumentException("Too many instruments");
@@ -212,7 +213,7 @@ public final class CabPackets {
 
     static Snapshot read(RegistryFriendlyByteBuf b) {
         int menu = b.readVarInt();
-        var controls = new Controls(b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt());
+        var controls = new Controls(b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readVarInt(), b.readBoolean());
         var circuit = CircuitPanelState.read(b);
         var desk = CabPresentation.read(b);
         int count = b.readVarInt();

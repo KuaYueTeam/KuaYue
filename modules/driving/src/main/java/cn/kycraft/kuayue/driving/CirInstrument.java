@@ -37,6 +37,16 @@ public final class CirInstrument implements InstrumentRuntime {
     private ServerLevel level;
     private BlockPos position;
     private boolean mobile;
+    private Context carriage;
+
+    @Override public void connect(Context context) { carriage = context; }
+    @Override public void refresh(Context context) { carriage = context; }
+
+    private String equipmentFault() {
+        if (unreadable != null) return "CIR 数据错误";
+        return carriage != null && carriage.hasController() ? "" : "机车控制器未连接";
+    }
+
     private long lastTick;
     private long epoch = EPOCHS.incrementAndGet();
     private boolean persistenceDirty;
@@ -151,6 +161,7 @@ public final class CirInstrument implements InstrumentRuntime {
 
     @Override
     public void close() {
+        carriage = null;
         disconnect();
         broadcast.clear();
         observers.clear();
@@ -213,6 +224,7 @@ public final class CirInstrument implements InstrumentRuntime {
     CompoundTag screen() {
         var t = new CompoundTag();
         t.put("View", RailwayNbt.fields(session.view()));
+        t.putString("EquipmentFault", equipmentFault());
         return t;
     }
 
@@ -241,6 +253,8 @@ public final class CirInstrument implements InstrumentRuntime {
     public Status status() {
         if (unreadable != null) return new Status(Lamp.FAULT, "CIR · 会话资料不可读", Long.MIN_VALUE);
         var info = session.view().radio();
+        var fault = equipmentFault();
+        if (info.power() && !fault.isEmpty()) return new Status(Lamp.FAULT, fault, Long.MIN_VALUE);
         return new Status(
                 !info.power()
                         ? Lamp.OFF

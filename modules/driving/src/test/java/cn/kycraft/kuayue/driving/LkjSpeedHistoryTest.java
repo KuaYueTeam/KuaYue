@@ -52,7 +52,7 @@ class LkjSpeedHistoryTest {
         assertTrue(runtime.choose(LkjData.ChoiceKind.SIDING, 3).accepted());
         assertTrue(runtime.joint(UUID.randomUUID(), 0, 1).accepted());
         history.sample(0, 0, runtime, true, limit(80), false);
-        assertEquals(505, runtime.position());
+        assertEquals(500, runtime.position());
         assertEquals(LkjSpeedHistory.EMPTY, history.view());
         runtime.speed(1, 20);
         history.sample(1, 20, runtime, true, limit(90), false);

@@ -23,7 +23,7 @@ import java.util.*;
  * tables, separate from editable project and live state.
  */
 final class RelayPlanCodec {
-    static final int VERSION = 9;
+    static final int VERSION = 10;
     private static final int MAX_DEF_BYTES = 32 << 20;
     private static final Gson JSON =
             RailwayNbt.builder()

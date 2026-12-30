@@ -155,6 +155,81 @@ class StationRouteTest {
         return lit(sim.lamps.get(x));
     }
 
+    private InterlockingProject workbench() throws Exception {
+        var source = new InterlockingProject(
+                RelayPlantTest.station("清河列车进路").sheets, new InterlockingProject.Edits());
+        for (var gate : source.station.ends.keySet())
+            source.station.configure(gate, new StationDesign.Profile(
+                    StationDesign.LineLayout.DOUBLE, StationDesign.Use.BOTH,
+                    StationDesign.BlockEquipment.AUTO_FOUR, StationDesign.Detection.TRACK_CIRCUIT,
+                    StationDesign.BlockMode.AUTOMATIC, false, false));
+        new StationDiff(source).apply();
+        var proposal = new DesignProposal(source);
+        proposal.circuits(Station6502Test.standardPacks());
+        var accepted = proposal.apply(source, proposal.steps);
+        return DesignFiles.decode(DesignFiles.encodeProject(accepted));
+    }
+
+    @Test
+    void workbenchProposalsReachTheCompiledPlantAndAcceptAnArrival() throws Exception {
+        var opened = workbench();
+        p = DesignFiles.decode(DesignFiles.encode(opened));
+        x = p.plan.signals.entrySet().stream().filter(e -> e.getValue().number().equals("X"))
+                .findFirst().orElseThrow().getKey();
+        var trial = new DesignTrial(opened);
+        AutomaticBlockTest.press(opened, trial, "X");
+        AutomaticBlockTest.press(opened, trial, "S3");
+        for (int tick = 0; tick < 155; tick++) {
+            var update = trial.advance(opened, "", null);
+            assertTrue(update.conflicts().isEmpty(), () -> update.conflicts().toString());
+        }
+        assertEquals(Value.ON, trial.get(x, "开放"));
+        assertEquals(Value.ON, trial.get(x, "U1"));
+        assertEquals(Value.ON, trial.get(x, "U2"));
+        assertEquals(Value.OFF, trial.get(x, "H"));
+        reset();
+        assertEquals(Set.of("U1", "U2"), receive("S3"));
+        assertEquals(Value.ON, sim.inputs.get(new InterlockingProject.Page(x, "显示 UU")));
+        assertEquals(Value.OFF, sim.inputs.get(new InterlockingProject.Page(x, "显示 U")));
+    }
+
+    @Test
+    void workbenchPointIndicationAndLockHaveIndependentConnections() throws Exception {
+        var original = workbench();
+        String head = original.edits.instances.keySet().stream()
+                .filter(id -> original.name(id).equals("LXZ X")).findFirst().orElseThrow();
+        String entry = original.plan.signals.entrySet().stream()
+                .filter(e -> e.getValue().number().equals("X")).findFirst().orElseThrow().getKey();
+        for (String cut : List.of("", "#mainLine", "#lockProof", "07")) {
+            var q = DesignFiles.decode(DesignFiles.encodeProject(original));
+            if ("07".equals(cut)) {
+                var cable = DiagramData.connections(q).stream()
+                        .filter(c -> c.touches(new DiagramData.Socket(head, "A"))).findFirst().orElseThrow();
+                DiagramData.disconnect(q, cable.only(cut));
+            } else if (!cut.isEmpty()) {
+                var input = new InterlockingProject.Page(head, cut);
+                var out = q.edits.graphs.get(input.id()).output();
+                assertEquals(LogicGraph.Op.RESULT, out.op);
+                assertNotEquals(0, out.sources.set(0, 0));
+            }
+            q.normalize();
+            var station = DesignFiles.decode(DesignFiles.encodeProject(q));
+            var trial = new DesignTrial(station);
+            AutomaticBlockTest.press(station, trial, "X");
+            AutomaticBlockTest.press(station, trial, "SI");
+            for (int tick = 0; tick < 155; tick++) {
+                trial.advance(station, "", null);
+                for (var id : station.plan.signals.keySet())
+                    if (!entry.equals(id)) assertNotEquals(Value.ON, trial.get(id, "开放"), station.name(id));
+            }
+            boolean open = cut.isEmpty() || cut.equals("#mainLine");
+            assertEquals(Value.of(open), trial.get(entry, "开放"), cut);
+            assertEquals(Value.of(!open), trial.get(entry, "H"), cut);
+            assertEquals(Value.of(open), trial.get(entry, "U1"), cut);
+            assertEquals(Value.of(cut.equals("#mainLine")), trial.get(entry, "U2"), cut);
+        }
+    }
+
     @Test
     void measuredDirectionAndSelectedRouteFeedOnlyTheirTrackCircuits() throws Exception {
         var doc = RelayPlantTest.station("清河列车进路").sheets.getFirst().copy();

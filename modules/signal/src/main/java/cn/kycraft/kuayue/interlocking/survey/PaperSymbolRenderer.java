@@ -35,6 +35,20 @@ public final class PaperSymbolRenderer {
             double y,
             int color,
             BiConsumer<Integer, Integer> lensHit) {
+        installed(graphics, gate, direction, x, y, color, lensHit, null);
+    }
+
+    /** Receives projected mast and bracket lines for screen-space label avoidance. */
+    @FunctionalInterface
+    public interface LineSink {
+        /** Reserve one segment of the installed symbol. */
+        void accept(int x0, int y0, int x1, int y1);
+    }
+
+    /** Render the installed signal and report its actual lens and support geometry. */
+    public static void installed(
+            GuiGraphics graphics, SurveyRails.Gate gate, Vec3 direction, double x, double y, int color,
+            BiConsumer<Integer, Integer> lensHit, LineSink lines) {
         var symbol =
                 new PaperSymbols.Marker(
                         Vec3.ZERO,
@@ -44,6 +58,9 @@ public final class PaperSymbolRenderer {
                         gate.configuration());
         var glyph = symbol.project(new PaperDiagram.View(0, 0, 1, 1, 0, 0), x, y, 1, .65);
         drawSymbol(graphics, glyph, color);
+        if (lines != null) for (var line : glyph.lines())
+            lines.accept((int) Math.round(line.a().x()), (int) Math.round(line.a().y()),
+                    (int) Math.round(line.b().x()), (int) Math.round(line.b().y()));
         // Use the actual projected lenses, including reversed signals and staggered heads.
         for (var lens : glyph.circles())
             if (lens.radius() > 2)

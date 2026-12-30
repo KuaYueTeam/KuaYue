@@ -28,7 +28,7 @@ public final class RelayRenderer implements BlockEntityRenderer<RelayTile> {
     @SubscribeEvent
     public static void onClientSetup(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent e) {
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
-                DesignMenu.class, (menu, player) -> DesignLayout.build(player));
+                DesignMenu.class, (menu, player) -> InterlockingWorkbench.open(player));
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
                 RelayMenu.class, (menu, player) -> RelayDrawing.build(player));
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(

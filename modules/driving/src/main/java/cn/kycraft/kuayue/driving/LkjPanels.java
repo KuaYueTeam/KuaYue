@@ -210,11 +210,11 @@ public final class LkjPanels {
         message = text;
     }
 
-    /** A later successful startup dismisses only its own stale missing-file notice. */
-    public boolean startup(boolean filesValid) {
-        if (!filesValid) {
+    /** A later successful startup dismisses only the previous file loading notice. */
+    public boolean startup(boolean filesValid, String gpsLoadError) {
+        if (!filesValid || !gpsLoadError.isEmpty()) {
             open(Page.MESSAGE);
-            notice("未装载有效线路信息！");
+            notice(filesValid ? gpsLoadError : "未装载有效线路信息！");
             startupFileError = true;
             return true;
         }

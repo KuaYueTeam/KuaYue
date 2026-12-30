@@ -39,7 +39,7 @@ def merge = tasks.register('mergeModuleResources') {
                 Files.copy(first, output.toPath())
             } else if (path.endsWith('.json')) {
                 def json = new groovy.json.JsonSlurper()
-                def merged = files.collect { json.parse(it) }.inject { a, b -> deepMerge(a, b) }
+                def merged = files.collect { json.parse(it.getText('UTF-8').toCharArray()) }.inject { a, b -> deepMerge(a, b) }
                 output.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(merged))
             } else throw new GradleException("Conflicting resource $path in $files")
         }

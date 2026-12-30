@@ -60,15 +60,14 @@ public final class StationFlanks {
             if (toes.size() != 1) continue;
             var toe = toes.getFirst();
             var exits = all.stream().filter(l -> l != toe).toList();
-            if (initialize && measured == null && !p.edits.normal.containsKey(id)) {
-                p.edits.normal.put(id, arm(toe, straight(toe, exits), sharedRail));
-            }
+            // Without survey data the straight exit is the normal one (derived, never stored).
+            if (measured == null) p.straightNormal.put(id, arm(toe, straight(toe, exits), sharedRail));
             var a = exits.getFirst();
             var b = exits.getLast();
             boolean n =
                     measured == null
                             ? p.normal(id).equals(arm(a, toe, sharedRail))
-                            : measured.reverse(0, toe.rail(), a.rail()) == p.inverted(id);
+                            : !measured.reverse(0, toe.rail(), a.rail());
             forks.put(id, new Fork(toe, n ? a : b, n ? b : a));
             bySite.put(site, id);
         }

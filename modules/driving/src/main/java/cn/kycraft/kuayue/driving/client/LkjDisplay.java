@@ -66,8 +66,8 @@ public final class LkjDisplay {
 
     private static void drawNative(GuiGraphics g, LkjDisplayData.View v, LkjCurve.View curve, LkjCabSignal signal, boolean card) {
         if (v.maintenance().active()) {
+            // Keep the file rows accessible while the speed input is under service.
             LkjMaintenanceLayout.draw(g, v.maintenance());
-            deviceFault(g, v);
             return;
         }
         main(g, v, curve, signal, card);
@@ -94,17 +94,11 @@ public final class LkjDisplay {
             }
         } else if (v.panels().page() == LkjPanels.Page.SETTINGS_QUERY) settings(g, v, false);
         LkjPanelLayout.drawNative(g, v);
-        deviceFault(g, v);
-        g.pose().popPose();
-    }
-
-    private static void deviceFault(GuiGraphics g, LkjDisplayData.View v) {
-        if (v.route().inputError().isEmpty()) return;
-        g.pose().pushPose();
-        g.pose().translate(0, 0, 20);
-        fill(g, 288, 253, 188, 35, 0xffa80000);
-        border(g, 288, 253, 188, 35, 0xffc8c8c8);
-        centered(g, v.route().inputError(), 293, 260, 178, 20, 0xffffff57);
+        if (v.page() == LkjSession.Page.MAIN && v.panels().page() == LkjPanels.Page.NONE
+                && v.panels().message().isEmpty() && !v.panels().confirmation().visible()) {
+            String fault = v.route().inputError();
+            alarm(g, fault.isEmpty() ? curveFault(curve.status()) : fault);
+        }
         g.pose().popPose();
     }
 
@@ -218,7 +212,11 @@ public final class LkjDisplay {
             fill(g, 45, y, 702, 1, 0xff202020);
         }
         for (int y = 120; y < 446; y += 37) fill(g, 38, y, 5, 1, BLACK);
-        if (v.route().inputError().isEmpty()) curve(g, curve, plot);
+        if (v.route().inputError().isEmpty()) {
+            LkjSpeedLayers.draw(g, plot);
+            if (curve.status() == LkjCurve.Status.VEHICLE_UNCONFIGURED)
+                text(g, "请确认列车运行参数", 202, 92, 18, WHITE);
+        }
         routeRows(g);
         LkjRouteLayers.draw(g, v.route(), signal, tick);
         LkjTrainPosition.draw(g, v.route());
@@ -234,23 +232,17 @@ public final class LkjDisplay {
                         panels.confirmation().visible()));
     }
 
-    private static void curve(GuiGraphics g, LkjCurve.View curve, LkjSpeedPlot plot) {
-        LkjSpeedLayers.draw(g, plot);
-        if (curve.status() != LkjCurve.Status.READY) {
-            String status =
-                    switch (curve.status()) {
-                        case DISCONNECTED -> "未连接列车";
-                        case VEHICLE_UNCONFIGURED -> "车型制动数据未配置";
-                        case ROUTE_UNAVAILABLE -> "径路数据未接入";
-                        case DATA_UNSUPPORTED -> "车型曲线参数不支持";
-                        case CALCULATOR_UNAVAILABLE -> "曲线计算器不可用";
-                        case CONFIGURATION_UNAVAILABLE -> "曲线配置未同步";
-                        case GRADE_UNAVAILABLE -> "编制坡段数据缺失";
-                        case GRADE_UNSUPPORTED -> "当前动力模式不支持坡道曲线";
-                        default -> "";
-                    };
-            text(g, status, 202, 92, 18, WHITE);
-        }
+    private static String curveFault(LkjCurve.Status status) {
+        return switch (status) {
+            case DISCONNECTED -> "未连接列车！";
+            case ROUTE_UNAVAILABLE -> "径路数据未接入！";
+            case DATA_UNSUPPORTED -> "车型曲线参数不支持！";
+            case CALCULATOR_UNAVAILABLE -> "曲线计算器不可用！";
+            case CONFIGURATION_UNAVAILABLE -> "曲线配置未同步！";
+            case GRADE_UNAVAILABLE -> "编制坡段数据缺失！";
+            case GRADE_UNSUPPORTED -> "当前动力模式不支持坡道曲线！";
+            default -> "";
+        };
     }
 
     private static void routeRows(GuiGraphics g) {
@@ -331,7 +323,7 @@ public final class LkjDisplay {
             var b = settingButton(5);
             button(g, "0 返回", b.x, b.y, b.w, b.h, true);
         }
-        if (edit && v.invalid()) text(g, "参数输入有误", 275, 474, 20, SELECT);
+        if (edit && v.invalid() && v.panels().message().isEmpty()) alarm(g, "参数输入有误！");
         if (edit && v.selecting() && LkjSession.fieldIndex(v.focus()) >= 0) {
             var f = LkjSettings.Field.values()[LkjSession.fieldIndex(v.focus())];
             var choices = params.choices(f);

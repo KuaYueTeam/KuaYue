@@ -60,7 +60,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
                             long previous = seenStartup.getOrDefault(target.id(), -1L);
                             if (status.startupSequence() > previous) {
                                 seenStartup.put(target.id(), status.startupSequence());
-                                if (physical.session.panels.startup(status.filesValid()))
+                                if (physical.session.panels.startup(status.filesValid(), target.gpsLoadError()))
                                     physical.session.epoch++;
                             }
                         }));
@@ -130,6 +130,13 @@ public final class LkjDisplayConnection implements AutoCloseable {
                             if (!physical.watching() && pending.isEmpty()) close();
                         }));
 
+        subscriptions.add(port.subscribe(LkjHostEvents.ROUTE_WARNING, target.id(), m -> {
+            var panels = physical.session.panels;
+            if (panels.active()) return;
+            panels.open(LkjPanels.Page.MESSAGE);
+            panels.notice(m.payload());
+            physical.session.epoch++;
+        }));
         subscriptions.add(
                 port.subscribe(
                         LkjHostEvents.CORRECTION,

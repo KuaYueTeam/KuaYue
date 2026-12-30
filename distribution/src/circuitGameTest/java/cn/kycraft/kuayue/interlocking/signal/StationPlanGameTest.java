@@ -217,11 +217,12 @@ public class StationPlanGameTest {
             site.layStraight(x, 0);
             if (x <= 35 || x >= 75) site.layStraight(x, 40);
         }
+        // Keep the first interval unique. Both branches in the second are physically viable.
         for (int z : List.of(8, 32, 48)) {
             int main = z == 8 ? 0 : 40;
             for (int x = 49; x <= 61; x++) site.layStraight(x, z);
             site.curve(site.rail(35, main), site.rail(49, z));
-            site.curve(site.rail(61, z), site.rail(75, main));
+            if (z != 8) site.curve(site.rail(61, z), site.rail(75, main));
         }
         helper.runAtTickTime(
                 65,

@@ -44,15 +44,21 @@ final class ExitLamps6502 {
                     int id = q.removeFirst();
                     if (id != 0 && needed.add(id)) q.addAll(g.get(id).sources);
                 }
-                g.nodes.removeIf(n -> n != out && !needed.contains(n.id));
+                g.nodes.removeIf(n -> n != out && !needed.contains(n.id)
+                        && Collections.disjoint(n.extra.keySet(), needed));
             }
             for (var n : List.copyOf(g.nodes)) {
                 if (n.op != Op.READ || !n.target.equals(t.master)) continue;
-                if (n.port.equals("L")) n.port = green;
-                if (!lamps.contains(n.port)) {
-                    for (var gate : g.nodes)
-                        if (gate.op == Op.OR) gate.sources.remove(Integer.valueOf(n.id));
-                    g.remove(n);
+                var pins = new ArrayList<>(n.extra.keySet());
+                pins.add(n.id);
+                for (int pin : pins) {
+                    String lamp = n.state(pin).equals("L") ? green : n.state(pin);
+                    if (lamps.contains(lamp)) n.changeState(pin, lamp);
+                    else {
+                        for (var gate : g.nodes)
+                            if (gate.op == Op.OR) gate.sources.remove(Integer.valueOf(pin));
+                        g.removeRead(pin);
+                    }
                 }
             }
         }

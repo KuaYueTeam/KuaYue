@@ -12,7 +12,8 @@ import java.util.List;
 /** Longitudinal ratings in m/s². Traction and service braking are independent quantities. */
 record LkjPerformance(String source, double acceleration, double braking) {
     static final LkjPerformance BASIC = new LkjPerformance("基础车型估算", 2, 3);
-    static final int MODE = 12, ACCEL = 13, BRAKE = 14, MIN_SOURCES = 15, SIZE = 16;
+    static final int MODE = 12, ACCEL = 13, BRAKE = 14, MIN_SOURCES = 15,
+            JOINT_WINDOW = 16, MANUAL_WINDOW = 17, SIZE = 18;
 
     LkjPerformance {
         if (!Double.isFinite(acceleration) || acceleration < 0 || !Double.isFinite(braking)
@@ -21,8 +22,15 @@ record LkjPerformance(String source, double acceleration, double braking) {
 
     static List<String> defaults() {
         var fields = new ArrayList<>(Collections.nCopies(MODE, ""));
-        fields.addAll(List.of("0", "200", "300", "1"));
+        fields.addAll(List.of("0", "200", "300", "1", "", ""));
         return List.copyOf(fields);
+    }
+
+    static void applyWindows(LkjRuntime runtime, List<String> fields) {
+        var joint = fields.get(JOINT_WINDOW);
+        var manual = fields.get(MANUAL_WINDOW);
+        runtime.windows(joint.isBlank() ? LkjConfig.automaticWindowMeters() : Integer.parseInt(joint),
+                manual.isBlank() ? LkjConfig.manualWindowMeters() : Integer.parseInt(manual));
     }
 
     static LkjPerformance manual(List<String> fields) {

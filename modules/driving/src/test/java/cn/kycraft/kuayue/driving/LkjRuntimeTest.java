@@ -40,7 +40,8 @@ class LkjRuntimeTest {
                                         "B",
                                         LkjData.SignalKind.EXIT,
                                         LkjData.Direction.FORWARD,
-                                        500,
+                                        corrections.stream().filter(c -> c.signalId().equals(B))
+                                                .mapToDouble(LkjData.Correction::at).findFirst().orElse(500),
                                         null))
                         : List.of(
                                 new LkjData.Signal(

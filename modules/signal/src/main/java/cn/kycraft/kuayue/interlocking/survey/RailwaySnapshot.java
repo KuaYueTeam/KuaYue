@@ -40,7 +40,7 @@ public record RailwaySnapshot(List<Area> areas) {
         }
     }
 
-    public record Mark(Location location, long millimetres) {}
+    public record Mark(Location location, long millimetres, Long after) {}
 
     public record Reference(Location location, UUID sourceRoute, Location source) {}
 
@@ -56,6 +56,9 @@ public record RailwaySnapshot(List<Area> areas) {
             PaperMileage mileage,
             List<Mark> marks,
             List<Reference> references) {
+        public int sign() { return mileage.sign; }
+        public String title() { return RouteMileage.title(sign()); }
+
         public Route {
             path = List.copyOf(path);
             waypoints = List.copyOf(waypoints);
@@ -74,17 +77,23 @@ public record RailwaySnapshot(List<Area> areas) {
             SurveyRails map,
             List<Line> lines,
             List<Stock> stocks,
+            List<Location> centres,
             List<Route> routes) {
         public Area {
             lines = List.copyOf(lines);
             stocks = List.copyOf(stocks);
+            centres = List.copyOf(centres);
             routes = List.copyOf(routes);
         }
     }
 
-    /** Resolved routes retain verified successors, including explicit changes of passage number. */
-    public record Part(Area document, Route source, Optional<Set<UUID>> successors) {
-        public Part(Area document, Route source) { this(document, source, Optional.empty()); }
+    /**
+     * A resolved path and its verified successors. The original sheet ID survives materialising
+     * an inferred interval as a separate area and reversing it for the return journey.
+     */
+    public record Part(Area document, Route source, UUID sheetId, Optional<Set<UUID>> successors) {
+        /** A locally selected path on the original drawing. */
+        public Part(Area document, Route source) { this(document, source, document.id(), Optional.empty()); }
         public Part { successors = successors.map(Set::copyOf); }
     }
 }

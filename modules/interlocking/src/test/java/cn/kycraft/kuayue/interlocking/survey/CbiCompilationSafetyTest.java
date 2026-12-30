@@ -69,7 +69,7 @@ class CbiCompilationSafetyTest {
     }
 
     @Test
-    void routeDirectionUsesMeasuredMainlineAndStaysUnknownWithoutMileageEvidence() {
+    void routeDirectionUsesMeasuredMainlineAndRejectsMissingMileageEvidence() {
         var measured = CorridorFixtures.corridorSheets(false, 0).getFirst();
         var project = corridorStation(measured);
         var plan = CbiPlan.compile(project, "甲站");
@@ -89,10 +89,9 @@ class CbiCompilationSafetyTest {
 
         var unmeasured = CorridorFixtures.corridorSheets(false, 0).getFirst();
         unmeasured.routes.forEach(r -> r.mileage.clear());
-        var unknownPlan = CbiPlan.compile(corridorStation(unmeasured), "甲站");
-        assertFalse(unknownPlan.table().routes().isEmpty());
-        assertTrue(unknownPlan.table().routes().values().stream()
-                .allMatch(r -> r.direction().isEmpty()));
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> CbiPlan.compile(corridorStation(unmeasured), "甲站"));
+        assertTrue(error.getMessage().contains(RouteMileage.MISSING_BOTH_BAND_MARKS), error::getMessage);
     }
 
     @Test

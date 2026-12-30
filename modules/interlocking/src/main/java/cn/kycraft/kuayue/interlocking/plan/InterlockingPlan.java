@@ -94,6 +94,11 @@ public final class InterlockingPlan {
 
     final Map<String, SpanRange> ranges = new HashMap<>();
 
+    /** True for surveyed geometry between the two stock exits, independent of circuit grouping. */
+    public boolean stockSpan(String spanId) {
+        return stockSpans.contains(spanId);
+    }
+
     public SpanRange spanRange(String spanId) {
         return ranges.get(spanId);
     }

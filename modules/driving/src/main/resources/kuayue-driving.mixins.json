@@ -8,6 +8,7 @@
   },
   "mixins": [
     "CarriageEquipmentMixin",
+    "LocomotiveAssemblyMixin",
     "DriverSeatContraptionMixin",
     "DriverSeatPassengerMixin"
   ],

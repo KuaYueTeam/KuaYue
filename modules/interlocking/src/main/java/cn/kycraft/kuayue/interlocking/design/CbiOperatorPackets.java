@@ -175,7 +175,6 @@ public final class CbiOperatorPackets {
             pt.putString("SingleLocked", p.singleLocked().name());
             pt.putString("SectionLocked", p.sectionLocked().name());
             pt.putBoolean("Online", p.online());
-            pt.putBoolean("Inverted", p.inverted());
             pts.add(pt);
         }
         tag.put("Points", pts);
@@ -267,7 +266,7 @@ public final class CbiOperatorPackets {
                             readValue(pt.getString("Valid")),
                             readValue(pt.getString("SingleLocked")),
                             readValue(pt.getString("SectionLocked")),
-                            pt.getBoolean("Online"), pt.getBoolean("Inverted")));
+                            pt.getBoolean("Online")));
         }
 
         var blks = new ArrayList<BlockSnapshot>();

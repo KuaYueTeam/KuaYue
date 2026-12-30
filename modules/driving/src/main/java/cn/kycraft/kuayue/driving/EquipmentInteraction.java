@@ -19,7 +19,7 @@ final class EquipmentInteraction extends MovingInteractionBehaviour {
             AbstractContraptionEntity entity) {
         if (!(entity instanceof CarriageContraptionEntity) || hand != InteractionHand.MAIN_HAND)
             return false;
-        if (player instanceof ServerPlayer server)
+        if (player instanceof ServerPlayer server && entity.getContraption() != null)
             EquipmentMenu.open(server, localPos, entity.getId());
         return true;
     }

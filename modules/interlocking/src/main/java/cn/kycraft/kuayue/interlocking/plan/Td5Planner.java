@@ -552,13 +552,13 @@ final class Td5Planner {
         return a.getValue().mix(b.getValue(), (at - a.getKey()) / (b.getKey() - a.getKey()));
     }
 
-    Td5Layout generate() {
+    Td5Layout generate(Map<String, List<Integer>> lettering) {
         devices();
         checkScissors();
         split();
         var tiles = new Td5Tiles(this);
         tiles.arrange();
-        var draw = new Td5Elements(this);
+        var draw = new Td5Elements(this, lettering);
         int blockSlots = blockModes.size();
         int minWidth = Math.max(draw.racks(), blockSlots * 8);
         size(tiles, minWidth);

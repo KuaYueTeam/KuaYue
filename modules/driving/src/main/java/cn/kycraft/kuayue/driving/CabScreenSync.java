@@ -20,9 +20,19 @@ final class CabScreenSync {
     private ServerLevel level;
 
     void clear() {
+        // Removing a module can stop this stream before the next carrier tick.
+        closeForDepartures(Set.of());
         last = null;
         level = null;
         audience = Set.of();
+    }
+
+    private void closeForDepartures(Set<Integer> remaining) {
+        if (level == null || last == null) return;
+        for (int viewer : audience) {
+            if (!remaining.contains(viewer) && level.getEntity(viewer) instanceof ServerPlayer player)
+                PacketDistributor.sendToPlayer(player, last.closed());
+        }
     }
 
     void detach(InstrumentRuntime instrument) {
@@ -49,7 +59,7 @@ final class CabScreenSync {
 
     void update(ServerLevel world, int entity, BlockPos pos, Vec3 center,
             UUID device, ResourceLocation type, int slot, InstrumentRuntime instrument) {
-        if (level != world) {
+        if (level != world || last != null && (last.entity() != entity || !last.position().equals(pos))) {
             detach(instrument);
             level = world;
         }
@@ -60,8 +70,6 @@ final class CabScreenSync {
             if (player.isAlive() && withinRange(player.getId(), player.distanceToSqr(center))) {
                 viewers.add(player);
                 next.add(player.getId());
-            } else if (last != null && audience.contains(player.getId())) {
-                PacketDistributor.sendToPlayer(player, last.closed());
             }
         }
         var frame = frame(world.getGameTime(), next, entity, pos, device, type, slot, instrument);
@@ -75,6 +83,7 @@ final class CabScreenSync {
             detach(instrument);
             return null;
         }
+        closeForDepartures(next);
         boolean restart = !audience.containsAll(next) || last == null || last.entity() != entity
                 || !last.position().equals(pos) || tick - sent >= 20;
         audience = Set.copyOf(next);

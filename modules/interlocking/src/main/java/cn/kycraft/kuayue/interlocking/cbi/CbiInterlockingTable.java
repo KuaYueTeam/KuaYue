@@ -67,11 +67,9 @@ public final class CbiInterlockingTable {
             String forkId,
             String name,
             Set<String> groupForks,
-            boolean inverted,
             Set<String> protectedSections) {
-        public PointEntry(String area, String forkId, String name, Set<String> groupForks,
-                          boolean inverted) {
-            this(area, forkId, name, groupForks, inverted, Set.of());
+        public PointEntry(String area, String forkId, String name, Set<String> groupForks) {
+            this(area, forkId, name, groupForks, Set.of());
         }
 
         public PointEntry {
@@ -279,6 +277,10 @@ public final class CbiInterlockingTable {
             direction = direction == null ? "" : direction;
         }
 
+        boolean hasCodeDirection() {
+            return trainRoute && !guiding() && ("上行".equals(direction) || "下行".equals(direction));
+        }
+
         /** YA inherits the surveyed path and all of its mandatory point requirements. */
         public String designRouteId() {
             return guiding() && id.startsWith("YA/") ? id.substring(3) : id;
@@ -460,7 +462,6 @@ public final class CbiInterlockingTable {
                             forkId,
                             project.name(forkId),
                             group,
-                            project.inverted(forkId),
                             adjacentTracks(project, plan.sites.get(forkId))));
         }
 
@@ -784,18 +785,20 @@ public final class CbiInterlockingTable {
     private static String boundaryDirection(InterlockingProject project, String gateId,
                                             boolean arrival) {
         var end = project.station.ends.get(gateId);
-        if (!end.issue().isEmpty()) return "";
+        if (!end.issue().isEmpty())
+            throw new IllegalArgumentException(project.name(gateId) + " · " + end.issue());
         String stationBand = arrival ? end.receivingBand() : end.departingBand();
         if (stationBand.isEmpty()) return "";
-        var blockBands = new LinkedHashSet<String>();
+        // Reverse running on a double-track mainline changes the running direction,
+        // not the physical band used by both CBI and the receiving circuit.
         for (var block : project.plan.ways.values()) {
             if (!block.block() || !project.plan.managedAreas.contains(block.area())) continue;
             if (arrival ? !gateId.equals(block.to()) : !gateId.equals(block.from())) continue;
-            String direction = project.station.blockDirection(block);
-            if (!direction.isEmpty()) blockBands.add(direction);
+            var issue = project.station.blockIssue(block);
+            if (!issue.isEmpty()) throw new IllegalArgumentException(project.name(gateId) + " · " + issue);
+            if (!stationBand.equals(project.station.blockBand(block)))
+                throw new IllegalArgumentException(project.name(gateId) + " · 站口与区间发码方向冲突");
         }
-        if (!blockBands.isEmpty() && (blockBands.size() != 1
-                || !blockBands.contains(stationBand))) return "";
         return stationBand;
     }
 

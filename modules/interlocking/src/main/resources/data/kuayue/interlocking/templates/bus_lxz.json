@@ -1,6 +1,6 @@
 {
   "format": "kuayue:template",
-  "version": 1,
+  "version": 2,
   "data": {
     "uuid": "9345b9e2-a735-43fe-a510-3e13af0609e4",
     "id": "LXZ",
@@ -16,94 +16,6 @@
         "template": "",
         "x": 120,
         "y": 150
-      }
-    },
-    "graphs": {
-      "host/output": {
-        "nodes": [
-          {
-            "id": 1,
-            "op": "READ",
-            "x": 10,
-            "y": 16,
-            "target": "self",
-            "port": "%十五线:A:11",
-            "reader": "CIRCUIT",
-            "range": "",
-            "combine": "",
-            "outputType": "",
-            "merged": false,
-            "extra": {},
-            "also": [],
-            "sources": [],
-            "rows": [],
-            "bindings": [],
-            "hiddenWires": {},
-            "initial": false,
-            "setDelayTicks": 0,
-            "resetDelayTicks": 0,
-            "conflict": "RESET"
-          },
-          {
-            "id": 2,
-            "op": "TRUE",
-            "x": 10,
-            "y": 120,
-            "target": "",
-            "port": "",
-            "range": "",
-            "combine": "",
-            "outputType": "",
-            "merged": false,
-            "extra": {},
-            "also": [],
-            "sources": [],
-            "rows": [],
-            "bindings": [],
-            "hiddenWires": {},
-            "initial": false,
-            "setDelayTicks": 0,
-            "resetDelayTicks": 0,
-            "conflict": "RESET"
-          },
-          {
-            "id": 3,
-            "op": "LAMP",
-            "x": 232,
-            "y": 38,
-            "target": "host",
-            "port": "output",
-            "sources": [
-              1,
-              2
-            ],
-            "rows": [
-              {
-                "key": "L",
-                "band": "",
-                "code": "L"
-              },
-              {
-                "key": "H",
-                "band": "",
-                "code": "H"
-              }
-            ],
-            "range": "",
-            "combine": "",
-            "outputType": "",
-            "merged": false,
-            "extra": {},
-            "also": [],
-            "bindings": [],
-            "hiddenWires": {},
-            "initial": false,
-            "setDelayTicks": 0,
-            "resetDelayTicks": 0,
-            "conflict": "RESET"
-          }
-        ],
-        "sequence": 3
       }
     },
     "board": {
@@ -237,7 +149,93 @@
     "searches": [],
     "opposite": [],
     "samples": {},
-    "definitions": {},
-    "inputs": {}
+    "program": {
+      "ports": {},
+      "nets": {
+        "host/output": {
+          "published": false,
+          "drawing": {
+            "nodes": [
+              {
+                "id": 1,
+                "op": "READ",
+                "x": 10,
+                "y": 16,
+                "target": "self",
+                "port": "%十五线:A:11",
+                "reader": "CIRCUIT",
+                "range": "",
+                "combine": "",
+                "outputType": "",
+                "merged": false,
+                "extra": {},
+                "also": [],
+                "sources": [],
+                "rows": [],
+                "initial": false,
+                "setDelayTicks": 0,
+                "resetDelayTicks": 0,
+                "conflict": "RESET"
+              },
+              {
+                "id": 2,
+                "op": "TRUE",
+                "x": 10,
+                "y": 120,
+                "target": "",
+                "port": "",
+                "range": "",
+                "combine": "",
+                "outputType": "",
+                "merged": false,
+                "extra": {},
+                "also": [],
+                "sources": [],
+                "rows": [],
+                "initial": false,
+                "setDelayTicks": 0,
+                "resetDelayTicks": 0,
+                "conflict": "RESET"
+              },
+              {
+                "id": 3,
+                "op": "LAMP",
+                "x": 232,
+                "y": 38,
+                "target": "host",
+                "port": "output",
+                "sources": [
+                  1,
+                  2
+                ],
+                "rows": [
+                  {
+                    "key": "L",
+                    "band": "",
+                    "code": "L"
+                  },
+                  {
+                    "key": "H",
+                    "band": "",
+                    "code": "H"
+                  }
+                ],
+                "range": "",
+                "combine": "",
+                "outputType": "",
+                "merged": false,
+                "extra": {},
+                "also": [],
+                "initial": false,
+                "setDelayTicks": 0,
+                "resetDelayTicks": 0,
+                "conflict": "RESET"
+              }
+            ],
+            "sequence": 3
+          }
+        }
+      }
+    }
   }
 }

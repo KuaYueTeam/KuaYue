@@ -187,35 +187,25 @@ final class LkjMaintenanceLayout {
         fill(g, x, y, (int) Math.round(201 * Math.clamp(fraction, 0, 1)), 17, BLUE);
     }
 
-    private static boolean extended(LkjMaintenance.View v) {
-        return !v.confirmation()
-                && !v.message().equals("转储成功！")
-                && !v.message().equals("读卡错误！")
-                && v.message().length() > 12;
+    private static boolean alarmVisible(LkjMaintenance.View v) {
+        return !v.confirmation() && !v.message().isEmpty()
+                && !v.message().equals("转储成功！") && !v.message().equals("等待主机重启结果");
     }
 
     private static void notice(GuiGraphics g, LkjMaintenance.View v) {
-        if (extended(v)) {
-            // Unrecorded game I/O failures use the same chrome, with room for the actual cause.
-            box(g, "注意", 150, 175, 340, 150, GRAY);
-            String text = v.message();
-            int line = 0;
-            while (!text.isEmpty() && line < 4) {
-                int count = Math.min(23, text.length());
-                fit(g, text.substring(0, count), 165, 203 + line * 18, 310, 14, RED);
-                text = text.substring(count);
-                line++;
-            }
-            dialogControl(g, "确定", 292, 290, 55, 26, false);
+        if (alarmVisible(v)) {
+            g.pose().pushPose();
+            g.pose().scale(1 / REFERENCE_SCALE, 1 / REFERENCE_SCALE, 1);
+            alarm(g, v.message());
+            g.pose().popPose();
             return;
         }
         boolean confirmation = v.confirmation();
         boolean success = v.message().equals("转储成功！");
-        boolean readError = v.message().equals("读卡错误！");
         boolean restart = confirmation && v.message().equals("重新启动？");
         int left = confirmation ? 220 : 200;
         box(g, "注意", left, 190, 201, 101, GRAY);
-        if (confirmation || success || readError)
+        if (confirmation || success)
             attentionIcon(g, confirmation ? 265 : 245, 226, confirmation ? RED : 0xffff0040);
         int x = confirmation ? 290 : 270;
         fit(
@@ -240,9 +230,7 @@ final class LkjMaintenanceLayout {
             if (v.confirmation()) {
                 if (inside(x, y, 265, 255, 51, 31)) send.accept("confirm_choice", 0);
                 if (inside(x, y, 325, 255, 51, 31)) send.accept("confirm_choice", 1);
-            } else if (extended(v)
-                    ? inside(x, y, 292, 290, 55, 26)
-                    : inside(x, y, 275, 250, 56, 26)) send.accept("confirm", 0);
+            } else if (alarmVisible(v) || inside(x, y, 275, 250, 56, 26)) send.accept("confirm", 0);
             return;
         }
         for (int i = 0; i < BUTTON_Y.length; i++)

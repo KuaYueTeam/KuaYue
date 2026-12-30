@@ -132,18 +132,11 @@ public final class StationSheet {
     void activate(UUID line) {
         var s = document.selection;
         if (!Objects.equals(line, s.line)) {
-            s.direction = RouteService.Direction.DOWN;
+            s.singleTrack = false;
             s.pass = 0;
             s.route = null;
         }
         s.line = line;
-    }
-
-    void direction(RouteService.Direction direction) {
-        var s = document.selection;
-        s.direction = direction == null ? RouteService.Direction.DOWN : direction;
-        s.pass = 0;
-        s.route = null;
     }
 
     void passage(int delta) {
@@ -165,13 +158,13 @@ public final class StationSheet {
 
     RouteService selectedService() {
         var s = document.selection;
-        return s.line == null ? null : new RouteService(s.line, s.direction, s.pass);
+        return s.line == null ? null : new RouteService(s.line, s.singleTrack, s.pass);
     }
 
     void restoreChoice(RouteService service) {
         if (service == null) return;
         activate(service.line());
-        document.selection.direction = service.direction();
+        document.selection.singleTrack = service.singleTrack();
         document.selection.pass = service.pass();
     }
 
@@ -222,7 +215,7 @@ public final class StationSheet {
         var candidate = remote.visit(false);
         if (candidate == null
                 || !r.service.line().equals(candidate.service.line())
-                || r.service.direction() != candidate.service.direction()) return "对站图缺少该线路已选径路";
+                || r.sign() != candidate.sign()) return "对站图缺少该线路已选径路";
         var opposite = PaperNetwork.matches(r.end(), point) ? candidate.start() : candidate.end();
         if (opposite == null || opposite.point == null) return "对站图缺少进入断面";
         r.declarations.removeIf(d -> PaperNetwork.matches(d.local, point));
@@ -243,7 +236,7 @@ public final class StationSheet {
         if (s.route != null) for (var r : candidates) if (r.id.equals(s.route)) return r;
         if (candidates.size() == 1) return candidates.getFirst();
         if (candidates.size() > 1 || !create) return null;
-        var r = new Route(new RouteService(s.line, s.direction, s.pass));
+        var r = new Route(new RouteService(s.line, s.singleTrack, s.pass));
         document.routes.add(r);
         return r;
     }
@@ -251,7 +244,7 @@ public final class StationSheet {
     private boolean selectedService(Route r) {
         var s = document.selection;
         return Objects.equals(s.line, r.service.line())
-                && s.direction == r.service.direction()
+                && s.singleTrack == r.service.singleTrack()
                 && s.pass == r.service.pass();
     }
 
@@ -266,22 +259,7 @@ public final class StationSheet {
                                     if (r.adopted != null)
                                         return !offsets(r.adopted.path, point).isEmpty();
                                     return RouteSection.of(r)
-                                            .map(
-                                                    section -> {
-                                                        var inferred =
-                                                                snap.shortest(
-                                                                        List.of(
-                                                                                section.start(),
-                                                                                section.end()),
-                                                                        Collections.nCopies(
-                                                                                2, null),
-                                                                        l -> true,
-                                                                        l -> true,
-                                                                        true);
-                                                        return inferred.unique()
-                                                                && !offsets(inferred.legs(), point)
-                                                                        .isEmpty();
-                                                    })
+                                            .map(section -> !offsets(section.inferredPath(snap), point).isEmpty())
                                             .orElse(false);
                                 })
                         .toList();
@@ -323,9 +301,17 @@ public final class StationSheet {
         var point = snap.rebind(CreateSurveyRails.point(loc), edge.getDirectionAt(loc.position));
         if (point == null) return "所点钢轨在已保存的底图范围外";
         selectVisitAt(point);
+        return annotate(action, point, text, look, validBoundary(snap, point, device));
+    }
+
+    // Point and membership have already been resolved on the server for this sheet.
+    String annotate(Mark action, Point point, String text, Vec3 look, boolean boundary) {
+        var snap = map();
+        if (!isStation() && (action == Mark.START || action == Mark.END))
+            return "区间由进站信号机自动推导";
         if (action == Mark.START || action == Mark.END)
-            if (!validBoundary(snap, point, device))
-                return "请点进站信号机或管界点设置正线" + (action == Mark.START ? "起点" : "终点");
+            if (!endpoint(point))
+                return "请点进站信号机或站中心设置正线" + (action == Mark.START ? "起点" : "终点");
         if (action == Mark.REBIND) {
             var matches =
                     allMarks().stream()
@@ -335,16 +321,15 @@ public final class StationSheet {
                                                     && (text.isBlank()
                                                             || text.equals(m.name)
                                                             || m.id != null
-                                                                    && text.equalsIgnoreCase(
-                                                                            PaperNetwork.shortId(
-                                                                                    m.id))))
+                                                                    && (text.equalsIgnoreCase(m.id.toString())
+                                                                            || text.equalsIgnoreCase(PaperNetwork.shortId(m.id)))))
                             .toList();
             if (matches.size() != 1) return "请填写待重绑选点的名称或编号";
             var mark = matches.getFirst();
             boolean endpoint =
                     document.routes.stream().anyMatch(r -> mark == r.start() || mark == r.end());
-            if (endpoint && (!validBoundary(snap, point, device)))
-                return "请点替代的进站信号机或管界点";
+            if (endpoint && !endpoint(point))
+                return "请点替代的进站信号机或站中心";
             locate(mark, point, snap);
             if (mark instanceof Stock stock) {
                 var path = snap.track(point);
@@ -363,6 +348,14 @@ public final class StationSheet {
                         || mark == r.end()
                         || r.via().stream().anyMatch(p -> p == mark)) RouteEdits.invalidate(r);
             return "选点已重新绑定，请重新预览正线";
+        }
+        if (action == Mark.CENTRE) {
+            if (!isStation()) return "请在车站图上标记站中心";
+            var centre = document.centres.stream().filter(c -> samePoint(c, point))
+                    .findFirst().orElseGet(() -> add(document.centres, new Located()));
+            centre.name = text.isBlank() ? "站中心" : text.strip();
+            locate(centre, point, snap);
+            return centre.name;
         }
         if (action == Mark.TRACK || action == Mark.EXTEND)
             return track(snap, point, text, look, action == Mark.EXTEND);
@@ -394,35 +387,26 @@ public final class StationSheet {
             document.base = null;
             return "已记对应断面";
         }
-        if (action == Mark.CENTRE || action == Mark.MILEAGE) {
-            boolean automatic = action == Mark.MILEAGE && !isStation() && route.adopted == null;
+        if (action == Mark.MILEAGE) {
+            boolean automatic = !isStation() && route.adopted == null;
             if (!automatic && offsets(pathOf(route), point).isEmpty()) return "请选择已采用的本线正线";
-            if (action == Mark.MILEAGE && PaperMileage.parseMileage(text) == null)
-                return "请输入公里标，例如 K3+123";
-            Located mark;
-            if (action == Mark.CENTRE)
-                mark = named(route.centres, text.isBlank() ? "站中心" : text, Located::new);
-            else {
-                var calibration =
-                        route.mileage.stream()
-                                .filter(m -> samePoint(m, point))
-                                .findFirst()
-                                .orElseGet(() -> add(route.mileage, new MileageMark()));
-                calibration.millimetres = PaperMileage.parseMileage(text);
-                calibration.name = text;
-                mark = calibration;
-            }
+            var sides = text.split("[|｜]", -1);
+            var value = PaperMileage.parseMileage(sides[0].strip());
+            var after = sides.length == 2 ? PaperMileage.parseMileage(sides[1].strip()) : null;
+            if (value == null || sides.length > 1 && after == null)
+                return "请输入公里标 K3+123 或断链 K1+123 | K2+345";
+            var mark = route.mileage.stream().filter(m -> samePoint(m, point)).findFirst()
+                    .orElseGet(() -> add(route.mileage, new MileageMark()));
+            mark.millimetres = value;
+            mark.after = after;
+            mark.name = text;
             locate(mark, point, snap);
-            if (action == Mark.MILEAGE) {
-                var oriented = RouteMileage.orient(route, snap);
-                if (oriented.conflict()) return mark.name + " · " + oriented.problem();
-                String note = oriented.reversed() ? "（已按公里标自动调正方向）" : "";
-                return mark.name
-                        + " · "
-                        + (automatic ? "已记录，待按本线正线核对" : mileageText(route, point))
-                        + note;
-            }
-            return mark.name + " · " + mileageText(route, point);
+            var measured = RouteMileage.resolve(route, snap);
+            if (measured.conflict()) return mark.name + " · " + measured.problem();
+            var conflict = SurveyMainlines.conflicts(document, Route::sign).get(route.id);
+            if (conflict != null) return mark.name + " · " + conflict;
+            String result = automatic ? "已记录，待按本线正线核对" : mileageText(route, point);
+            return mark.name + (mark.name.equals(result) ? "" : " · " + result);
         }
         var work = working(route);
         if (action == Mark.VIA || action == Mark.TURNBACK) {
@@ -498,10 +482,13 @@ public final class StationSheet {
     String adopt() {
         var r = visit(false);
         if (r == null || r.draft == null || r.draft.preview.isEmpty()) return "请先预览正线";
+        if (!isStation()) return "区间由进站信号机自动推导";
+        String failure = SurveyMainlines.drawingFailure(document, r.draft.preview, r.service.singleTrack(), r.id);
+        if (!failure.isEmpty()) return failure;
         RouteEdits.adopt(r);
-        var oriented = RouteMileage.orient(r, map());
+        var oriented = RouteMileage.resolve(r, map());
         if (oriented.conflict()) return "已采用正线 · " + oriented.problem();
-        return oriented.reversed() ? "已采用正线（已按公里标自动调正方向）" : "已采用正线";
+        return "已采用正线";
     }
 
     static RouteDraft working(Route route) {
@@ -512,7 +499,8 @@ public final class StationSheet {
         if (r.start == null || r.end == null) return List.of();
         var start = r.start;
         var end = r.end;
-        if (!entryEndpoint(snap, start) || !entryEndpoint(snap, end)) return List.of();
+        if (!entryEndpoint(snap, start) || !entryEndpoint(snap, end)
+                || !snap.entryAt(start.point) && !snap.entryAt(end.point)) return List.of();
         var waypoints = new ArrayList<Point>();
         waypoints.add(start.point);
         var headings = new ArrayList<Leg>();
@@ -584,8 +572,35 @@ public final class StationSheet {
         return result;
     }
 
-    private static boolean entryEndpoint(SurveyRails snap, Waypoint pin) {
-        return pin != null && pin.point != null && snap.boundaryAt(pin.point);
+    int markCentres(Point first, double span, String name) {
+        if (!isStation()) throw new IllegalArgumentException("请在车站图上标记站中心");
+        int added = 0;
+        for (var p : SurveyCentreLine.across(map(), first, span).points()) {
+            if (centreAt(p).isPresent()) continue;
+            annotate(Mark.CENTRE, p, name, Vec3.ZERO, false);
+            added++;
+        }
+        return added;
+    }
+
+    Optional<Located> centreAt(Point point) {
+        return document.centres.stream().filter(c -> !c.pending && samePoint(c, point)).findFirst();
+    }
+
+    boolean endpoint(Point p) {
+        return p != null && (map().entryAt(p) || centreAt(p).isPresent());
+    }
+
+    String endpointName(Point p) {
+        if (p == null) return "待选";
+        for (var gate : map().gates)
+            if (gate.boundary() && PaperNetwork.matches(gate.point(), p)) return gate.number();
+        return centreAt(p).map(c -> c.name.isBlank() ? "站中心" : c.name)
+                .orElse(map().boundaryAt(p) ? "管界" : "待核对");
+    }
+
+    private boolean entryEndpoint(SurveyRails snap, Waypoint pin) {
+        return pin != null && endpoint(pin.point);
     }
 
     private static boolean followsEndpointEdge(Waypoint pin, Leg leg) {
@@ -697,11 +712,11 @@ public final class StationSheet {
 
     List<Located> allMarks() {
         var marks = new ArrayList<Located>(document.stocks);
+        marks.addAll(document.centres);
         for (var r : document.routes) {
             if (r.start() != null) marks.add(r.start());
             if (r.end() != null) marks.add(r.end());
             marks.addAll(r.via());
-            marks.addAll(r.centres);
             marks.addAll(r.mileage);
             marks.addAll(r.references);
         }
@@ -813,7 +828,6 @@ public final class StationSheet {
                 r.adopted.pending = !same;
                 if (same) {
                     r.adopted.path = List.copyOf(next);
-                    RouteMileage.orient(r, snap);
                 } else RouteEdits.cancelPreview(r);
             }
     }

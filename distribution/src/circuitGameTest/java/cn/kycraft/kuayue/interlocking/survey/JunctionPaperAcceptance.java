@@ -114,7 +114,6 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
         register(s, line);
         var west = gate(station ? "W" : "E", left, z);
         var east = gate(station ? "E" : "W", right, z);
-        at(s, Mode.ROUTE, up ? east : west, "routeChoice", up ? "up" : "down");
         route(s, up ? east : west, up ? west : east);
     }
 
@@ -128,7 +127,7 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
         var id = LineApproval.data(line).id();
         return pathOf(
                 StationSheet.of(s).document.routes.stream()
-                        .filter(v -> id.equals(v.service.line()) && v.service.direction() == (up ? RouteService.Direction.UP : RouteService.Direction.DOWN))
+                        .filter(v -> id.equals(v.service.line()) && v.sign() == (up ? -1 : 1))
                         .findFirst()
                         .orElseThrow());
     }
@@ -203,7 +202,6 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
             observed(StationSheet.of(sheet).name() + "正式上下行正线经过场间联络线次数", 0L, crossings, INITIAL);
         }
         image(INITIAL, "甲—乙—丙及甲—丙两条复线 · 正式路网", all);
-        at(b, Mode.ROUTE, gate("W", 224, 0), "routeChoice", "down");
         field(b, Mark.VIA, "3", rail.apply(224, -8));
         click(b, Mode.ROUTE, gate("E", 224, 0), false);
         var corrected = visit(b, card, false);
@@ -227,7 +225,6 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
         var yards = PaperArchive.copy(a);
         register(yards, card);
         register(yards, issue("联络线通行试验"));
-        at(yards, Mode.ROUTE, gate("W", 64, 30), "routeChoice", "down");
         var yardMap = StationSheet.of(yards).map();
         var yardPath = yardMap.path(List.of(point(5, 30), point(123, 72)));
         check(!yardPath.isEmpty(), "联络曲线在实轨图上可通行；轨段数 " + yardMap.rails.size());
@@ -331,13 +328,11 @@ public final class JunctionPaperAcceptance extends PaperAcceptance {
         image(STOCK, "乙站 · 中岔两种合法去路", List.of(branch));
         var single = PaperArchive.copy(b);
         register(single, issue("4股通行试验"));
-        at(single, Mode.ROUTE, gate("E", 224, 0), "routeChoice", "up");
         field(single, Mark.START, "", gate("E", 224, 0));
         field(single, Mark.VIA, "4", rail.apply(224, -16));
         field(single, Mark.END, "", gate("W", 224, 0));
         click(single, Mode.ROUTE, gate("W", 224, 0), false);
         check(passes(pathOf(StationSheet.of(single).visit(false)), 224, -16), "行别由线路径路指定，向西可采用");
-        at(single, Mode.ROUTE, gate("W", 224, 0), "routeChoice", "down");
         field(single, Mark.START, "", gate("W", 224, 0));
         field(single, Mark.VIA, "4", rail.apply(224, -16));
         field(single, Mark.END, "", gate("E", 224, 0));

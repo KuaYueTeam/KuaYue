@@ -149,6 +149,13 @@ public final class SurveyRails {
             return Math.abs(to - from);
         }
 
+        /** Whether the two legs share positive rail length in either direction. */
+        public boolean overlaps(Leg other) {
+            return edge.equals(other.edge)
+                    && Math.min(Math.max(from, to), Math.max(other.from, other.to))
+                            - Math.max(Math.min(from, to), Math.min(other.from, other.to)) > EPS;
+        }
+
         public boolean contains(Point p) {
             return edge.equals(p.edge)
                     && p.at >= Math.min(from, to) - EPS
@@ -363,7 +370,8 @@ public final class SurveyRails {
         return true;
     }
 
-    private Point along(List<Leg> path, double distance) {
+    /** Walk signed legs in order and return the measured point, or null beyond the path. */
+    public Point along(List<Leg> path, double distance) {
         for (var leg : path) {
             if (distance <= leg.length() + EPS)
                 return pointAt(
@@ -378,6 +386,12 @@ public final class SurveyRails {
 
     boolean boundaryAt(Point p) {
         return p != null && boundaries.stream().anyMatch(q -> q.key().equals(p.key()));
+    }
+
+    /** The entry signal faces a train moving into the station. */
+    boolean entryFaces(Point point, boolean positive) {
+        return gates.stream().anyMatch(g -> g.entry() && g.forward == positive
+                && PaperNetwork.matches(g.point, point));
     }
 
     boolean entryAt(Point p) {
@@ -704,7 +718,69 @@ public final class SurveyRails {
                 .orElse(List.of());
     }
 
-    /** Complete the chosen side of a mainline only while each saved continuation is unique. */
+    /** Positive common rail length, independent of direction. Touching endpoints do not count. */
+    public static boolean overlaps(List<Leg> left, List<Leg> right) {
+        return right.stream().anyMatch(leg -> overlaps(left, leg));
+    }
+
+    static boolean overlaps(List<Leg> old, Leg next) {
+        return old.stream().anyMatch(next::overlaps);
+    }
+
+    /** Outgoing arms at the pencil tip. The first step follows the entry signal into the station. */
+    List<List<Leg>> arms(Point start, List<Leg> path) {
+        var prev = path.isEmpty() ? null : path.getLast();
+        var from = prev == null ? start : pointAt(prev.edge, prev.to);
+        if (prev != null && boundaryAt(from)) return List.of();
+        var rail = rail(from);
+        if (rail == null) return List.of();
+        var pins = new ArrayList<>(divisions);
+        pins.add(start);
+        var adj = split(pins);
+        var result = new ArrayList<List<Leg>>();
+        for (var step : adj.getOrDefault(rail.vertex(from.at), List.of())) {
+            var leg = step.leg;
+            if (prev == null) {
+                if (!leg.edge.equals(start.edge)) continue;
+                if (entryAt(start) && !entryFaces(start, leg.to > leg.from)) continue;
+            } else if (!continues(prev, leg)) continue;
+            if (overlaps(path, leg)) continue;
+            var arm = new ArrayList<Leg>();
+            var current = step;
+            while (true) {
+                arm.add(current.leg);
+                if (boundaryAt(pointAt(current.leg.edge, current.leg.to))) break;
+                var incoming = current;
+                var next = adj.getOrDefault(current.to, List.of()).stream()
+                        .filter(s -> permits(incoming, s) && !overlaps(arm, s.leg) && !overlaps(path, s.leg))
+                        .toList();
+                if (next.size() != 1) break;
+                current = next.getFirst();
+            }
+            result.add(List.copyOf(arm));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Walk out of both stock exits, stopping at the next choice or entry signal. */
+    List<Branch> approaches(List<Leg> path) {
+        if (path.isEmpty()) return List.of();
+        var result = new ArrayList<Branch>();
+        for (boolean backwards : List.of(false, true)) {
+            var oriented = backwards ? reverse(path) : path;
+            var last = oriented.getLast();
+            var tip = pointAt(last.edge, last.to);
+            if (tip == null || boundaryAt(tip)) continue;
+            var adj = split(List.of(tip));
+            for (var step : adj.getOrDefault(rail(tip).vertex(tip.at), List.of())) {
+                if (!continues(last, step.leg) || overlaps(path, step.leg)) continue;
+                var tail = extendUnique(List.of(step.leg));
+                result.add(new Branch(backwards, tip, tail));
+            }
+        }
+        return result;
+    }
+
     List<Leg> extendUnique(List<Leg> path) {
         if (path.isEmpty()) return path;
         var result = new ArrayList<>(path);
@@ -717,32 +793,7 @@ public final class SurveyRails {
             var choices =
                     adjacency.getOrDefault(rail(tip).vertex(tip.at), List.of()).stream()
                             .filter(s -> continues(prior, s.leg))
-                            .filter(
-                                    s ->
-                                            result.stream()
-                                                    .noneMatch(
-                                                            l ->
-                                                                    l.edge.equals(s.leg.edge)
-                                                                            && Math.min(
-                                                                                                    Math
-                                                                                                            .max(
-                                                                                                                    l.from,
-                                                                                                                    l.to),
-                                                                                                    Math
-                                                                                                            .max(
-                                                                                                                    s.leg.from,
-                                                                                                                    s.leg.to))
-                                                                                            - Math
-                                                                                                    .max(
-                                                                                                            Math
-                                                                                                                    .min(
-                                                                                                                            l.from,
-                                                                                                                            l.to),
-                                                                                                            Math
-                                                                                                                    .min(
-                                                                                                                            s.leg.from,
-                                                                                                                            s.leg.to))
-                                                                                    > EPS))
+                            .filter(s -> !overlaps(result, s.leg))
                             .toList();
             if (choices.size() != 1) break;
             last = choices.getFirst().leg;

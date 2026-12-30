@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import java.util.*;
 
 /** Domain editing rules shared by graphical and headless callers. */
@@ -26,6 +27,79 @@ public final class DesignOperations {
             throw new IllegalArgumentException("请先更换组合中的引用");
         if (p.references(id, null).stream().anyMatch(ref -> !ref.page().owner().equals(id)))
             throw new IllegalArgumentException("请先移除逻辑或接线中的引用");
+        var diagram = p.edits.diagram;
+        if (DiagramData.connections(p).stream().anyMatch(c -> c.involves(id))
+                || diagram.groups().containsValue(id))
+            throw new IllegalArgumentException("请先移出子组合、断开接线");
+        eraseGroup(p,id);
+    }
+
+    // Standard units such as LXZ and LXF refer back to each other. They may leave
+    // together only after every connection to the rest of the drawing is clear.
+    record Blocker(String label, Page page) {}
+
+    static Blocker removalBlocker(InterlockingProject p, Set<String> ids) {
+        var e = p.edits;
+        for (String id : ids) {
+            if (!e.instances.containsKey(id) || !e.diagram.origins().containsKey(id))
+                return new Blocker("非生成组合 " + p.name(id), null);
+            if (e.diagram.groups().containsValue(id)) return new Blocker("子组合 " + p.name(id), null);
+            // Inherited role feeds (e.g. DY collecting requests) are recomputed
+            // when their contributing unit leaves. Check the actual authored
+            // connections below, plus circuit-board reads outside those pages.
+            for (var ref : p.references(id,null))
+                if (!ids.contains(ref.page().owner()) && ref.page().member().startsWith("%")) return new Blocker(ref.title(), ref.page());
+        }
+        for (var wire : DiagramData.connections(p))
+            if (ids.contains(wire.a().owner()) || ids.contains(wire.b().owner()))
+                return new Blocker(p.name(wire.a().owner()) + " ↔ " + p.name(wire.b().owner())
+                        + " · " + wire.circuit(), null);
+        for (var entry : e.instances.entrySet()) {
+            var owner = entry.getKey();
+            if (ids.contains(owner)) continue;
+            for (var child : entry.getValue().children().entrySet()) {
+                String target = child.getValue().target();
+                if (!ids.contains(target)) continue;
+                var role = e.templates.get(entry.getValue().template()).roles.get(child.getKey());
+                return new Blocker(p.name(owner) + " · " + role.name() + " 仍引用 " + p.name(target),
+                        new Page(owner, ""));
+            }
+        }
+        for (var entry : e.graphs.entrySet()) {
+            var page = Page.parse(entry.getKey());
+            if (ids.contains(page.owner()) || entry.getValue().nodes.stream()
+                    .anyMatch(n -> n.op == LogicGraph.Op.READ && ids.contains(n.target)))
+                return new Blocker(p.name(page.owner()) + " · " + p.portName(page.owner(), page.member()), page);
+        }
+        for (var pages : List.of(e.externalBindings.keySet(), e.definitions.keySet(), e.inputs.keySet())) {
+            for (var key : pages) {
+                var page = Page.parse(key);
+                if (ids.contains(page.owner()))
+                    return new Blocker(p.name(page.owner()) + " · " + p.portName(page.owner(), page.member()), page);
+            }
+        }
+        return null;
+    }
+
+    static void removeGenerated(InterlockingProject p, Set<String> ids) {
+        var blocker = removalBlocker(p,ids);
+        if (blocker != null) throw new IllegalArgumentException("请先处理 " + blocker.label());
+        for (String id : ids) eraseGroup(p,id);
+    }
+
+    private static void eraseGroup(InterlockingProject p, String id) {
+        var diagram = p.edits.diagram;
+        diagram.groups().remove(id);
+        diagram.positions().remove(id);
+        diagram.anchors().remove(id);
+        diagram.vertical().remove(id);
+        diagram.basic().remove(id);
+        diagram.explicit().remove(id);
+        diagram.origins().remove(id);
+        diagram.generatedCables().removeIf(c -> c.involves(id));
+        diagram.graphOrigins().keySet().removeIf(k -> k.startsWith(id + "/"));
+        diagram.externalOrigins().keySet().removeIf(k -> k.startsWith(id + "/"));
+        p.edits.generatedAreas.remove(id);
         p.edits.instances.remove(id);
         p.edits.boards.remove(id);
         p.edits.detachedOutputs.remove(id);
@@ -36,7 +110,6 @@ public final class DesignOperations {
         p.edits.names.remove(id);
         p.edits.outputs.remove(id);
         p.edits.paired.entrySet().removeIf(e -> e.getKey().equals(id) || e.getValue().equals(id));
-        p.edits.normal.remove(id);
         p.edits.frog.remove(id);
         p.edits.removed.removeIf(page -> page.startsWith(id + "/"));
         p.edits.enemies.removeIf(pair -> pair.startsWith(id + "/") || pair.endsWith("/" + id));
@@ -143,16 +216,7 @@ public final class DesignOperations {
         draft.opposite.remove(role);
         draft.interfaces.remove(role);
         if (draft.parentRole.equals(role)) draft.parentRole = "";
-        p.edits
-                .graphs
-                .keySet()
-                .removeIf(
-                        path ->
-                                path.startsWith(role + "/")
-                                        || path.equals(
-                                                CombinationTemplate.SELF
-                                                        + "/"
-                                                        + CombinationTemplate.binding(role)));
+        p.edits.graphs.keySet().removeIf(path -> path.startsWith(role + "/"));
         p.edits.inputs.keySet().removeIf(path -> path.startsWith(role + "/"));
         p.edits.externalBindings.keySet().removeIf(path -> path.startsWith(role + "/"));
         p.edits.definitions.keySet().removeIf(path -> path.startsWith(role + "/"));
@@ -183,13 +247,6 @@ public final class DesignOperations {
         data.followers().remove(points);
         if (reverse != null)
             (role == RoutePoints.GUARDS ? data.guards() : data.followers()).put(points, reverse);
-    }
-
-    public static void setNormal(InterlockingProject p, String points, String arm) {
-        requireObject(p, points);
-        var options = p.plan.arms.getOrDefault(points, List.of());
-        if (!options.contains(arm)) throw new IllegalArgumentException("请选择有效的道岔方向");
-        p.edits.normal.put(points, arm);
     }
 
     private static void requireEditablePage(

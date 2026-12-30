@@ -159,6 +159,7 @@ public final class MultiHostCarriageGameTest {
         final BlockPos start;
         final Set<ChunkPos> chunks = new HashSet<>();
         final List<String> checks = new ArrayList<>();
+        GpsReceiver.Reading gps;
         final List<LkjHostEvents.Result> wrongHostResults = new ArrayList<>();
         final List<LkjHostEvents.Result> faultyDisplayResults = new ArrayList<>();
         final Map<Integer, List<LkjHostEvents.Result>> operationResults = new HashMap<>();
@@ -207,7 +208,37 @@ public final class MultiHostCarriageGameTest {
                     .thenIdle(45)
                     .thenExecute(this::discoverAndBind)
                     .thenIdle(4)
+                    .thenExecute(() -> {
+                        checkGps();
+                        for (int i = -5; i <= 5; i++)
+                            level.setBlockAndUpdate(start.east(i).above(6), Blocks.STONE.defaultBlockState());
+                        gps = null;
+                    })
+                    .thenIdle(4)
+                    .thenExecute(() -> {
+                        check(gps != null && gps.forward() == null && gps.reverse() == null,
+                                "no stale positions under cover");
+                        for (int i = -5; i <= 5; i++) level.removeBlock(start.east(i).above(6), false);
+                    })
+                    .thenIdle(4)
+                    .thenExecute(this::checkGps)
+                    .thenExecute(() -> manager.security().minimumSources(displays.getFirst().location(), 2))
+                    .thenIdle(4)
+                    .thenExecute(() -> {
+                        check(hosts[0].input().speedKph().isPresent() && hosts[1].input().speedKph().isPresent(),
+                                "Create and Lattice boards agree on the same motion frame");
+                        bypassCollector(true);
+                    })
+                    .thenIdle(4)
                     .thenExecute(this::downloadAndRestart)
+                    .thenIdle(4)
+                    .thenExecute(() -> manager.security().minimumSources(displays.getFirst().location(), 1))
+                    .thenIdle(4)
+                    .thenExecute(() -> {
+                        check(hosts[0].input().speedKph().isPresent() && hosts[1].input().speedKph().isPresent(),
+                                "remaining board recovers automatically when one vote suffices");
+                        bypassCollector(false);
+                    })
                     .thenIdle(4)
                     .thenExecute(this::initialize)
                     .thenIdle(4)
@@ -264,6 +295,18 @@ public final class MultiHostCarriageGameTest {
             station.edgePoint.read(tag, level.registryAccess(), false);
         }
 
+        void checkGps() {
+            check(gps != null && gps.forward() != null && gps.reverse() != null,
+                    "a mounted GPS receiver reports both reference axles under open sky");
+            var bogey = train.carriages.getFirst().bogeys.getFirst();
+            var contact = bogey.leading();
+            var point = contact.edge.getPosition(null, contact.position / contact.edge.getLength());
+            check(gps.forward().dimension().equals(level.dimension().location().toString())
+                            && gps.forward().point().distanceTo(point) < 1e-5
+                            && !gps.reverse().point().equals(gps.forward().point()),
+                    "GPS reports rail coordinates for the selected end on a separate carriage message");
+        }
+
         void assemble() {
             check(station.enterAssemblyMode(null), "station enters assembly mode");
             var direction = station.getAssemblyDirection();
@@ -293,6 +336,18 @@ public final class MultiHostCarriageGameTest {
             level.setBlockAndUpdate(
                     bogey.above().relative(direction.getOpposite()),
                     MonitorModule.CREATE_BOX.get().defaultBlockState());
+            var unit = MonitorModule.CONTROLLER.get();
+            var control = bogey.above().relative(direction.getOpposite()).south();
+            level.setBlockAndUpdate(control, unit.defaultBlockState());
+            unit.setPlacedBy(level, control, level.getBlockState(control), null, unit.asItem().getDefaultInstance());
+            var second = bogey.above().relative(direction.getOpposite()).north();
+            var receiver = bogey.above(2);
+            level.setBlockAndUpdate(receiver, MonitorModule.GPS.get().defaultBlockState());
+            ((DeviceContainerEntity) level.getBlockEntity(receiver)).devices()
+                    .insert(0, MonitorModule.GPS_BOARD.toStack());
+            level.setBlockAndUpdate(second, MonitorModule.LATTICE_BOX.get().defaultBlockState());
+            ((DeviceContainerEntity) level.getBlockEntity(second)).devices()
+                    .insert(0, MonitorModule.LATTICE_BOARD.toStack());
             for (int z = -1; z <= 1; z++)
                 ((DeviceContainerEntity) level.getBlockEntity(cab.south(z)))
                         .devices()
@@ -325,6 +380,7 @@ public final class MultiHostCarriageGameTest {
             manager = TrainDeviceManager.getManager(train);
             monitors = manager.carriages().getFirst().getSystem(MonitorModule.DEVICE);
             var mounted = MountedCabDevices.observe(manager.carriages().getFirst(), level).mounted();
+            var receiver = mounted.stream().filter(m -> m.type() == BuiltinDevices.GPS).findFirst().orElseThrow();
             displays =
                     mounted.stream()
                             .filter(m -> m.type() == BuiltinDevices.LKJ_DISPLAY)
@@ -338,8 +394,8 @@ public final class MultiHostCarriageGameTest {
             check(
                     displays.size() == 3
                             && equipment.size() == 2
-                            && monitors.collectors().size() == 1,
-                    "three physical displays, two hosts and one collector discovered without"
+                            && monitors.collectors().size() == 2,
+                    "three physical displays, two hosts and two collectors discovered without"
                             + " menus");
             var collectorRuntime = monitors.device(monitors.collectors().getFirst().id());
             check(
@@ -352,9 +408,9 @@ public final class MultiHostCarriageGameTest {
             check(
                     hosts[0] != null && hosts[1] != null && !hosts[0].id().equals(hosts[1].id()),
                     "two distinct host identities in the same carriage");
-            manager.security()
-                    .selectProvider(
-                            displays.getFirst().location(), monitors.collectors().getFirst().id());
+            check(manager.security().providers(displays.getFirst().location()).size() == 2
+                            && hosts[0].input().speedKph().isPresent() && hosts[1].input().speedKph().isPresent(),
+                    "both hosts receive carriage input without panel selection");
             for (int i = 0; i < 3; i++) {
                 observers[i] = observer("LKJExample" + i, displays.get(i));
                 menus[i] = (CabMenu) ((ModularUIContainerMenu) observers[i].containerMenu).uiHolder;
@@ -393,6 +449,7 @@ public final class MultiHostCarriageGameTest {
                                         displays.get(i).id(),
                                         TrainSecuritySystem.Capability.endpoint(
                                                 "startup result observer"));
+                if (i == 0) endpoint.subscribe(GpsReceiver.POSITION, receiver.id(), m -> gps = m.payload());
                 endpoint.subscribe(
                         LkjHostEvents.RESULT,
                         hosts[i].id(),
@@ -420,13 +477,97 @@ public final class MultiHostCarriageGameTest {
             }
             // START captures the actual selected cab's placement. Select it while still stopped,
             // before requesting alignment; traction handles remain untouched until the drive stage.
-            manager.circuit().selectCab(displays.get(0).location(), controlId(0));
-            check(
-                    manager.circuit().selectedCab(displays.get(0).location()).isPresent(),
-                    "actual main cab explicitly selected before host startup");
+            observers[0].getInventory().add(CabModule.KEY.toStack());
+            var keys = manager.carriages().getFirst().getSystem(CabModule.DEVICE);
+            check(keys.control(controlId(1), 0, 7) && keys.state(controlId(1)).power == 7,
+                    "unkeyed desk accepts a local handle movement");
+            var location = displays.getFirst().location();
+            var controller = monitors.controller(location.carriageId());
+            check(controller != null, "physical controller mounted on this car");
+            controller.updateInputs(level.getGameTime());
+            check(manager.circuit().selectedCab(displays.getFirst().location()).isEmpty(),
+                    "moving an unkeyed handle cannot take control");
+            keys.key(observers[0], controlId(0), true);
+            observers[1].getInventory().add(CabModule.KEY.toStack());
+            keys.key(observers[1], controlId(1), true);
+            check(keys.state(controlId(0)).keyed() && !keys.state(controlId(1)).keyed()
+                    && observers[1].getInventory().contains(CabModule.KEY.toStack()), "second key stays with driver");
+            check(manager.circuit().selectedCab(location).isEmpty(),
+                    "inserting a key does not bypass controller arbitration");
+            controller.updateInputs(level.getGameTime());
+            check(manager.circuit().selectedCab(location).orElseThrow().id().equals(controlId(0)),
+                    "controller selects the keyed desk even with opposite handle in P7");
+            keys.key(observers[0], controlId(0), false);
+            controller.updateInputs(level.getGameTime());
+            check(manager.circuit().selectedCab(location).isEmpty(),
+                    "controller releases the desk on key withdrawal");
+            keys.key(observers[1], controlId(1), true);
+            controller.updateInputs(level.getGameTime());
+            check(manager.circuit().selectedCab(location).orElseThrow().id().equals(controlId(1)),
+                    "controller follows the key to the opposite physical desk");
+            var unit = mounted.stream().filter(m -> m.type() == BuiltinDevices.CONTROLLER)
+                    .findFirst().orElseThrow();
+            var fitter = cn.kycraft.kuayue.GameTestPlayers.player(h, "ControllerTest", start);
+            // Driver controls were available in adventure mode before moving into the settings layer.
+            fitter.setGameMode(net.minecraft.world.level.GameType.ADVENTURE);
+            fitter.setPos(entity.toGlobalVector(Vec3.atCenterOf(unit.localPos()), 1).add(0, 0, 2));
+            EquipmentMenu.open(fitter, unit.localPos(), entity.getId());
+            try {
+                var panel = (EquipmentContainer) fitter.containerMenu;
+                CabMenu.tick(new PlayerTickEvent.Post(fitter));
+                var circuit = panel.controllerView().circuit();
+                check(circuit.connected() && circuit.offersHostChoice() && !circuit.hasSignalBand(),
+                        "two receivers require an explicit carrier target");
+                for (var host : hosts) {
+                    var rows = circuit.devices().stream().filter(d -> d.id().equals(host.id())).toList();
+                    check(rows.size() == 1 && rows.getFirst().host() && rows.getFirst().connected(),
+                            "a physical LKJ must have just one row for bypass and carrier selection");
+                }
+                var selected = hosts[1].id();
+                CabMenu.current(fitter).action(null, "tcs_band_host:" + selected, 1, 0, 1);
+                CabMenu.tick(new PlayerTickEvent.Post(fitter));
+                var updated = panel.controllerView().circuit();
+                check(updated.devices().stream().filter(CircuitPanelState.Device::bandTarget)
+                                .map(CircuitPanelState.Device::id).toList().equals(List.of(selected))
+                                && updated.signalBandHost().equals(CircuitPanelState.shortHostId(selected)),
+                        "the carrier selector and the actual rack slot identify the same device");
+            } finally {
+                fitter.closeContainer();
+            }
+            monitors.detachDevice(unit.location(), unit.id());
+            check(manager.circuit().selectedCab(location).isEmpty()
+                            && manager.circuit().cabPlacements(location).isEmpty(),
+                    "disconnecting the controller removes its selection and all its TCS ports");
+            check(keys.control(controlId(1), 0, 3) && keys.state(controlId(1)).power == 3
+                            && manager.circuit().selectedCab(location).isEmpty(),
+                    "keyed desk without a controller stores local position only");
+            monitors.reconcile(new MountedCabDevices.Observation(mounted, true));
+            controller = monitors.controller(location.carriageId());
+            check(controller != null, "controller reconnected");
+            controller.updateInputs(level.getGameTime());
+            check(manager.circuit().selectedCab(location).orElseThrow().id().equals(controlId(1)),
+                    "reconnected controller samples current key");
+            keys.key(observers[1], controlId(1), false);
+            keys.key(observers[0], controlId(0), true);
+            controller.updateInputs(level.getGameTime());
+            check(manager.circuit().selectedCab(location).orElseThrow().id().equals(controlId(0)),
+                    "actual main cab selected before host startup");
+        }
+
+        void bypassCollector(boolean bypass) {
+            manager.security().setBypassed(displays.getFirst().location(),
+                    monitors.collectors().getFirst().id(), bypass);
         }
 
         void downloadAndRestart() {
+            check(hosts[0].input().speedKph().isEmpty() && !hosts[0].stoppedForMaintenance(),
+                    "bypass must not provide a standstill pulse");
+            var display = (LkjInstrument) monitors.device(displays.getFirst().id());
+            display.openMaintenance(observers[0]);
+            check(displayState(0).session.maintenance.active(),
+                    "stationary Create train can service files without a speed pulse");
+            display.action(observers[0], "cancel", 0);
+            check(!displayState(0).session.maintenance.active(), "file service closes normally");
             try {
                 loadedFiles = new WorkFiles[] {routeFiles(1, 4, 100), routeFiles(2, 8, 200)};
             } catch (IOException e) {
@@ -657,7 +798,8 @@ public final class MultiHostCarriageGameTest {
             // dynamics model, leaving the speed probe and both LKJ inputs unmodified.
             manager.carriages().getFirst().reportDynamics(new TrainDynamicsSystem.CarEquipment(
                     40_000, List.of(new TrainDynamicsSystem.Axle(80_000, 120_000)), 0, 400, -30));
-            manager.circuit().selectCab(displays.get(0).location(), controlId(0));
+            check(manager.circuit().selectedCab(displays.get(0).location()).orElseThrow().id().equals(controlId(0)),
+                    "cab retains its key and ignores the unkeyed desk");
             var cabs = manager.carriages().getFirst().getSystem(CabModule.DEVICE);
             cabs.control(controlId(0), 1, 0);
             cabs.control(controlId(0), 0, 8);
@@ -672,6 +814,7 @@ public final class MultiHostCarriageGameTest {
             check(
                     train.speed != 0 && hosts[0].input().speedKph().orElse(0) > 4,
                     "stricter host reacts to actual train speed, not synthetic handle input");
+            check(!hosts[0].fileMaintenanceError().isEmpty(), "in-motion file service denied");
             check(
                     result.tractionBlocked()
                             && result.command().brakeD() == 1

@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 import java.util.*;
 import java.util.function.Predicate;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
@@ -18,7 +19,7 @@ final class DesignScope {
         });
     }
 
-    private static void move(Set<String> from, Set<String> to, Predicate<String> take) {
+    private static <T> void move(Set<T> from, Set<T> to, Predicate<T> take) {
         from.removeIf(id -> {
             if (!take.test(id)) return false;
             to.add(id);
@@ -40,6 +41,23 @@ final class DesignScope {
             if (a.names.containsKey(line)) b.names.putIfAbsent(line, a.names.get(line));
         if (!restore) a.names.keySet().removeIf(id -> b.lines.containsValue(id) && !a.lines.containsValue(id));
         move(from.generatedAreas, to.generatedAreas, member);
+        var aDiagram = from.diagram;
+        var bDiagram = to.diagram;
+        move(aDiagram.vertical(), bDiagram.vertical(), member);
+        move(aDiagram.anchors(), bDiagram.anchors(), member);
+        move(aDiagram.positions(), bDiagram.positions(), member);
+        move(aDiagram.groups(), bDiagram.groups(), member);
+        move(aDiagram.origins(), bDiagram.origins(), member);
+        move(aDiagram.graphOrigins(), bDiagram.graphOrigins(), page);
+        move(aDiagram.externalOrigins(), bDiagram.externalOrigins(), page);
+        move(aDiagram.panelParts(), bDiagram.panelParts(), member);
+        move(aDiagram.basic(), bDiagram.basic(), member);
+        move(aDiagram.explicit(), bDiagram.explicit(), member);
+        Predicate<DiagramData.Cable> inScope = c -> member.test(c.a().owner()) || member.test(c.b().owner());
+        move(aDiagram.cables(), bDiagram.cables(), inScope);
+        move(aDiagram.generatedCables(), bDiagram.generatedCables(), inScope);
+        move(aDiagram.panelTitles(), bDiagram.panelTitles(), member);
+        move(aDiagram.desks(), bDiagram.desks(), member);
         move(from.panels, to.panels, member);
         move(from.cbiScreens, to.cbiScreens, k -> restore || from.cbiScreens.get(k).managedAreas().stream().anyMatch(member));
         move(from.buses, to.buses, member);
@@ -50,7 +68,6 @@ final class DesignScope {
         move(from.inputs, to.inputs, page);
         move(from.externalBindings, to.externalBindings, page);
         move(from.names, to.names, member);
-        move(from.normal, to.normal, member);
         move(from.frog, to.frog, member);
         move(from.groups, to.groups, member);
         move(from.definitions, to.definitions, page);
@@ -73,12 +90,49 @@ final class DesignScope {
         return ids;
     }
 
+    // These four defaults use counters shared by all sheets in the compiler. Keep the
+    // drawing's existing labels when the managed set changes, including suspended sheets.
+    // The compiler's device identity, ordering and the player's own names stay untouched.
+    private static final Set<Kind> NUMBERED = EnumSet.of(Kind.POINTS, Kind.TRACK, Kind.JOINT, Kind.AXLE_COUNTER);
+
+    static void keepNumbers(InterlockingProject project, InterlockingPlan next) {
+        var edits = project.edits;
+        var used = new HashSet<>(edits.names.values());
+        edits.parked.values().forEach(sheet -> used.addAll(sheet.names.values()));
+        for (var d : project.plan.devices.values()) {
+            if (!NUMBERED.contains(d.kind()) || edits.names.containsKey(d.id())) continue;
+            used.add(d.title());
+            var replacement = next.devices.get(d.id());
+            if (replacement == null || !replacement.title().equals(d.title()))
+                edits.names.put(d.id(), d.title());
+        }
+        var counters = new EnumMap<Kind, Integer>(Kind.class);
+        for (var d : next.devices.values()) {
+            if (!NUMBERED.contains(d.kind()) || project.plan.devices.containsKey(d.id())
+                    || edits.names.containsKey(d.id()) || (edits.parked.containsKey(d.area()) && edits.parked.get(d.area()).names.containsKey(d.id()))
+                    || used.add(d.title())) continue;
+            String label;
+            do {
+                int n = counters.merge(d.kind(), 1, Integer::sum);
+                label = switch (d.kind()) {
+                    case POINTS -> n + "号岔";
+                    case TRACK -> n + "G";
+                    case JOINT -> "J" + n;
+                    case AXLE_COUNTER -> "JZ" + n;
+                    default -> throw new IllegalStateException();
+                };
+            } while (!used.add(label));
+            edits.names.put(d.id(), label);
+        }
+    }
+
     static void park(InterlockingProject project, String area) {
         var source = project.edits;
         var draft = new Edits();
         draft.station.routes = new LinkedHashMap<>();
         var owned = new HashSet<String>();
         owned.add(area);
+        source.panels.forEach((id, panel) -> { if (area.equals(panel.area())) owned.add(id); });
         source.generatedAreas.forEach((id, sheet) -> { if (area.equals(sheet)) owned.add(id); });
         project.objects.forEach((key,d) -> { if (area.equals(d.area())) owned.add(key); });
         project.plan.devices.forEach((key,d) -> { if (area.equals(d.area())) owned.add(key); });

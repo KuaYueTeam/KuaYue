@@ -59,7 +59,6 @@ public final class DatuopuPaperAcceptance extends PaperAcceptance {
         }
         var from = signal.apply("N8");
         var to = signal.apply("S8");
-        at(sheet, Mode.ROUTE, from, "routeChoice", "down");
         // Exercise both on-track right-click and the explicit endpoint field.
         click(sheet, Mode.ROUTE, signal.apply("n-8"), false);
         field(sheet, Mark.START, "", rail.apply(1296, -8));

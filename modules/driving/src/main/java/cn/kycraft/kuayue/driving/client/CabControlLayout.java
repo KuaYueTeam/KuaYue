@@ -65,6 +65,32 @@ public final class CabControlLayout extends UIElement {
                             CabHandles.box(950 + i % 3 * 125, 300 + i / 3 * 130, 120, 140));
             toggle.style(s -> s.background(sprite(48, 80, 18, 21)));
         }
+        var lock = bodyPart(body, "driver_key", CabHandles.box(3330, 173, 398, 390));
+        lock.style(s -> s.backgroundTexture((g, mx, my, x, y, w, h, pt) -> {
+            g.pose().pushPose();
+            try {
+                g.pose().translate(x, y, 0);
+                g.pose().scale(w / 40f, h / 40f, 1);
+                LkjDisplay.circle(g, 20, 14, 13, 0xff22262b);
+                LkjDisplay.circle(g, 20, 14, 11, 0xffc1c6c8);
+                LkjDisplay.circle(g, 20, 14, 9, 0xff656c6f);
+                LkjDisplay.circle(g, 20, 12, 4, 0xff17191a);
+                DevicePaint.fill(g, 18, 13, 4, 8, 0xff17191a);
+                if (view.get().keyed()) {
+                    DevicePaint.fill(g, 19, 11, 14, 5, 0xffffdc83);
+                    DevicePaint.fill(g, 26, 6, 11, 16, 0xff131719);
+                    DevicePaint.border(g, 29, 9, 5, 10, 0xff7c8489);
+                }
+                DevicePaint.centered(g, view.get().keyed() ? "拔钥匙" : "插钥匙", 0, 29, 40, 10, 0xffffffff);
+            } finally {
+                g.pose().popPose();
+            }
+        }));
+        lock.addEventListener(UIEvents.MOUSE_DOWN, e -> {
+            if (e.button != 0) return;
+            send.accept("driver_key", view.get().keyed() ? 0 : 1);
+            e.stopPropagation();
+        });
         var brakes = bodyPart(body, "control_brakes", CabHandles.BRAKES);
         brakes.style(s -> s.background(sprite(160, 80, 102, 71)));
         var power = bodyPart(body, "control_power", CabHandles.POWER);

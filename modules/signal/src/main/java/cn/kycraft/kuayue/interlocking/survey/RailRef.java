@@ -108,11 +108,15 @@ public record RailRef(
     }
 
     public TrackGraphLocation resolve(TrackGraph graph) {
+        return resolve(graph, true);
+    }
+
+    TrackGraphLocation resolve(TrackGraph graph, boolean allowSplit) {
         var a = graph.locateNode(from);
         var b = graph.locateNode(to);
         if (a != null && b != null && graph.getConnectionsFrom(a).containsKey(b))
             return location(graph, from, to, metres);
-        if (!straight) return null;
+        if (!allowSplit || !straight) return null;
         for (var n : graph.getNodes()) {
             if (!n.dimension.equals(from.dimension)) continue;
             for (var edge : graph.getConnectionsFrom(graph.locateNode(n)).values()) {

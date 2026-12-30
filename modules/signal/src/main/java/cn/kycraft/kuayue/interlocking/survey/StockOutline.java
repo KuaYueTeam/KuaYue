@@ -96,7 +96,8 @@ final class StockOutline {
         }
         var base = view.base() != null ? view.base() : view.path();
         if (!base.isEmpty())
-            for (var branch : view.map().branches(base, view.oneWay())) {
+            for (var branch : view.activeRole() == StockPreview.Role.ACTIVE
+                    ? view.map().approaches(base) : view.map().branches(base, view.oneWay())) {
                 if (view.turnout() != null && !branch.turnout().equals(view.turnout())) continue;
                 var samples = new SurveyPreviewGeometry.Path(view.map(), branch.tail()).samples();
                 var lines = new ArrayList<SurveyPreviewGeometry.Stroke>();
@@ -150,7 +151,7 @@ final class StockOutline {
         var item = mc.player == null ? null : mc.player.getMainHandItem();
         var view =
                 item != null
-                                && (mc.screen == null || mc.screen instanceof SurveyToolbarScreen)
+                                && (mc.screen == null)
                                 && SurveyPaper.isSheet(item)
                         ? StockPreviewTransport.VIEW.get(PaperArchive.id(item))
                         : null;
@@ -219,7 +220,7 @@ final class StockOutline {
                         : pickBranch(List.copyOf(outline.branches.keySet()), point).orElse(null);
         outline.branches.forEach(
                 (branch, lines) -> {
-                    double remaining = branch.equals(selected) ? Double.POSITIVE_INFINITY : 4;
+                    double remaining = branch.equals(selected) ? Double.POSITIVE_INFINITY : 14;
                     for (int i = 0; i < lines.size() && remaining > 0; i++) {
                         var line = lines.get(i);
                         double length = line.a().distanceTo(line.b());

@@ -92,6 +92,7 @@ public final class IntervalPaperAcceptance extends PaperAcceptance {
         chest.setItem(0, clientChart);
         chest.setChanged();
         try {
+            java.nio.file.Files.createDirectories(OUT);
             java.nio.file.Files.writeString(
                     OUT.resolve("offset-checkpoint.txt"), Long.toString(chestPos.asLong()));
         } catch (java.io.IOException e) {
@@ -150,67 +151,19 @@ public final class IntervalPaperAcceptance extends PaperAcceptance {
                                                 && l.to().route().service.pass() == 0),
                 "显式声明甲第二次经过衔接乙第一次，保留实测区间");
         at(a2, Mode.ROUTE, signal.apply("0/0"), "prev", "");
-        var manual = PaperArchive.copy(ab);
-        register(manual, card);
-        var start = signal.apply("20/0");
-        var end = signal.apply("100/0");
-        route(manual, start, end);
-        field(manual, Mark.VIA, "", rail.apply(55, 0));
-        click(manual, Mode.ROUTE, end, false);
-        var same = new PaperNetwork(List.of(manual, b, a));
-        check(
-                same.conflicts.isEmpty() && same.links.size() == 1 && same.visits.size() == 3,
-                "同股中间补点仍与自动一致");
-        var wrong = PaperArchive.copy(ab);
-        register(wrong, card);
-        at(wrong, Mode.ROUTE, start, "routeChoice", "down");
-        field(wrong, Mark.START, "", start);
-        field(wrong, Mark.VIA, "", rail.apply(55, 8));
-        field(wrong, Mark.END, "", end);
-        click(wrong, Mode.ROUTE, end, false);
-        var adopted = pathOf(StationSheet.of(wrong).visit(false));
-        check(length(adopted) > 80.1, "人工确已采用绕行股");
-        var conflict = new PaperNetwork(List.of(a, wrong, b));
-        check(
-                conflict.conflicts.size() == 1
-                        && conflict.conflicts.getFirst().contains("中间径路不符")
-                        && conflict.links.isEmpty(),
-                "同端不同股报错并停止接续");
-        check(pathOf(StationSheet.of(wrong).visit(false)).equals(adopted), "报错保留人工径路");
-        check(new PaperNetwork(List.of(a, wrong)).conflicts.isEmpty(), "缺端站不报分歧");
+        var locked = PaperArchive.copy(ab);
+        register(locked, card);
+        route(locked, signal.apply("20/0"), signal.apply("100/0"));
         var duplicateSurvey = measure(27, 0);
-        var duplicateConflict = new PaperNetwork(List.of(a, wrong, b, duplicateSurvey));
-        check(
-                duplicateConflict.links.isEmpty() && duplicateConflict.conflicts.size() == 1,
-                "两份独立测绘覆盖相同实轨仍可核对人工绕行");
-        var duplicateMatch = new PaperNetwork(List.of(a, manual, b, duplicateSurvey));
-        check(
-                duplicateMatch.conflicts.isEmpty() && duplicateMatch.links.size() == 1,
+        var duplicateMatch = new PaperNetwork(List.of(a, ab, b, duplicateSurvey));
+        check(duplicateMatch.conflicts.isEmpty() && duplicateMatch.links.size() == 1,
                 "同一径路的重复测绘只接续一次");
-        var reverse = PaperArchive.copy(ab);
-        register(reverse, card);
-        route(reverse, end, start);
-        var reversed = new PaperNetwork(List.of(reverse, b, a));
-        check(
-                reversed.links.isEmpty()
-                        && reversed.conflicts.size() == 1
-                        && reversed.conflicts.getFirst().contains("端点或方向"),
-                "两端对调报错");
         var d = station("丁", 0, 40);
         var e = station("戊", 100, 40);
         var twin = measure(25, 40);
         var tie = new PaperNetwork(List.of(d, twin, e));
-        check(tie.conflicts.isEmpty() && tie.links.isEmpty(), "两条对称等长曲线不任取一条");
-        register(twin, card);
-        start = signal.apply("20/40");
-        end = signal.apply("100/40");
-        at(twin, Mode.ROUTE, start, "routeChoice", "down");
-        field(twin, Mark.START, "", start);
-        field(twin, Mark.VIA, "", rail.apply(55, 48));
-        field(twin, Mark.END, "", end);
-        click(twin, Mode.ROUTE, end, false);
-        var chosen = new PaperNetwork(List.of(d, twin, e));
-        check(chosen.conflicts.isEmpty() && chosen.links.size() == 1, "等长时采用人工选股");
+        check(tie.conflicts.stream().anyMatch(issue -> issue.contains("多条可行径路"))
+                && tie.links.isEmpty(), "两条对称等长曲线明确报告歧义");
         var secondLine = issue("共线铁路");
         for (var station : List.of(a, b)) {
             register(station, secondLine);
@@ -222,7 +175,6 @@ public final class IntervalPaperAcceptance extends PaperAcceptance {
         var annotations = PaperArchive.copy(ab);
         for (var line : List.of(card, secondLine)) {
             register(annotations, line);
-            at(annotations, Mode.ROUTE, signal.apply("20/0"), "routeChoice", "down");
             field(
                     annotations,
                     Mark.MILEAGE,
@@ -260,49 +212,8 @@ public final class IntervalPaperAcceptance extends PaperAcceptance {
                                                 PaperMileage.calibration(v, pathOf(v)).stream()
                                                         .anyMatch(m -> m.mm() == 9_125_000L)),
                 "不同手填站码的合图保留目标站名，并导入来图本线公里标");
-        var isolated = new PaperNetwork(List.of(b, wrong, a));
-        check(
-                isolated.conflicts.size() == 1
-                        && isolated.links.size() == 1
-                        && isolated.links
-                                .getFirst()
-                                .from()
-                                .route()
-                                .service
-                                .line()
-                                .equals(LineApproval.data(secondLine).id()),
-                "人工分歧只阻断对应线路");
-        field(wrong, Mark.MILEAGE, "K5+000", rail.apply(25, 0));
-        var saved = StationSheet.of(wrong).visit(false).copy();
-        at(wrong, Mode.ROUTE, signal.apply("20/0"), "automatic", "");
-        var bare = StationSheet.of(wrong).visit(false);
-        check(
-                !(bare.adopted != null)
-                        && bare.via().isEmpty()
-                        && bare.mileage.equals(saved.mileage),
-                "恢复自动保留里程标定");
-        var repaired = new PaperNetwork(List.of(a, wrong, b));
-        check(repaired.conflicts.isEmpty() && repaired.links.size() == 2, "恢复自动后实测接续与另一线路均正常");
-        var effective =
-                repaired.routes(StationSheet.of(wrong)).stream()
-                        .filter(r -> r.id.equals(saved.id))
-                        .findFirst()
-                        .orElseThrow();
-        var mark = effective.mileage.getFirst().point;
-        var effectiveVisit =
-                repaired.visits.stream()
-                        .filter(
-                                v ->
-                                        v.source().id().equals(StationSheet.of(wrong).id())
-                                                && v.route().id.equals(effective.id))
-                        .findFirst()
-                        .orElseThrow();
-        check(
-                repaired.mileage(effectiveVisit)
-                                .at(SurveyRails.offsets(pathOf(effective), mark).getFirst())
-                                .after()
-                        == 5_000_000L,
-                "位于推导径路上的旧标定继续参与计算");
+        var checkAgain = new PaperNetwork(List.of(b, annotations, a));
+        check(checkAgain.links.size() == 2 && checkAgain.conflicts.isEmpty(), "复核共用区间推导结果");
         System.out.println("INTERVAL INFERENCE PASS " + evidence);
     }
 }

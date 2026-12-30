@@ -182,21 +182,11 @@ final class RelayCompiler {
                                 binding.requireLinked()));
             }
             if (binding.publish()) {
-                for (var driver : p.combinations.drivers.getOrDefault(k, List.of())) {
-                    var g = p.graph(driver);
-                    var out = g.output();
-                    int idx = out.bindings.indexOf(k.member());
-                    if (idx >= 0 && out.sources.get(idx) != 0) {
-                        var expr =
-                                build(driver.owner(), g, out.sources.get(idx), false, new HashMap<>());
-                        pendingWrites.add(
-                                new PendingWrite(
-                                        k,
-                                        binding.channel(),
-                                        driver.owner(),
-                                        binding.terminalDevice(),
-                                        expr));
-                    }
+                var g = p.combinations.connected(k);
+                if (g != null) {
+                    var expr = build(k.owner(), g, g.output().sources.getFirst(), false, new HashMap<>());
+                    pendingWrites.add(new PendingWrite(
+                            k, binding.channel(), k.owner(), binding.terminalDevice(), expr));
                 }
             }
         }
@@ -371,20 +361,10 @@ final class RelayCompiler {
         if (pin != null && !expressions.containsKey(k)) {
             if (!visiting.add(k))
                 throw new IllegalArgumentException("输入循环 " + p.name(target) + " · " + pin.name());
-            var terms = new ArrayList<Expr>();
-            for (var driver : p.combinations.drivers.getOrDefault(k, List.of())) {
-                var g = p.graph(driver);
-                var out = g.output();
-                int idx = out.bindings.indexOf(port);
-                if (idx >= 0 && out.sources.get(idx) != 0)
-                    terms.add(
-                            build(driver.owner(), g, out.sources.get(idx), false, new HashMap<>()));
-            }
-            expressions.put(
-                    k,
-                    terms.isEmpty()
-                            ? pin.initial() ? Expr.LIVE : Expr.OPEN
-                            : Expr.join(pin.all() ? Op.AND : Op.OR, terms));
+            var g = p.combinations.connected(k);
+            expressions.put(k, g == null
+                    ? pin.initial() ? Expr.LIVE : Expr.OPEN
+                    : build(k.owner(), g, g.output().sources.getFirst(), false, new HashMap<>()));
             visiting.remove(k);
         } else if (pin == null && p.definition(k) != null) {
             if (p.definition(k).state()) deferred.add(k);

@@ -110,13 +110,13 @@ public final class ExtremePaperAcceptance extends PaperAcceptance {
         desk.action(player, "marks", "");
         var merged = desk.slots.getItem(2);
         check(new PaperNetwork(List.of(merged)).conflicts.isEmpty(), "合图直接采用来图中心");
-        var centre = StationSheet.of(left).visit(false).centres.getFirst().copy();
+        var centre = StationSheet.of(left).document.centres.getFirst().copy();
         observed(
                 "采用来图中心",
-                StationSheet.of(right).visit(false).centres.getFirst().point.at(),
-                StationSheet.of(merged).visit(false).centres.getFirst().point.at(),
+                StationSheet.of(right).document.centres.getFirst().point.at(),
+                StationSheet.of(merged).document.centres.getFirst().point.at(),
                 "15-merge");
-        check(centre.equals(StationSheet.of(left).visit(false).centres.getFirst()), "制图台合图保留原件");
+        check(centre.equals(StationSheet.of(left).document.centres.getFirst()), "制图台合图保留原件");
         image("15-merge", List.of(merged));
         ring = blankAt("环状联络线", 21, 96);
         for (int i = 0; i < 3; i++) {
@@ -131,7 +131,6 @@ public final class ExtremePaperAcceptance extends PaperAcceptance {
         var m = edit(ring);
         m.slots.setItem(0, issue("环线支线"));
         m.slots.setItem(0, ItemStack.EMPTY);
-        at(ring, Mode.ROUTE, signal.apply("ringGate"), "routeChoice", "down");
         field(ring, Mark.START, "", signal.apply("ringGate"));
         field(ring, Mark.VIA, "", rail.apply(40, 96));
         field(ring, Mark.VIA, "", rail.apply(40, 126));

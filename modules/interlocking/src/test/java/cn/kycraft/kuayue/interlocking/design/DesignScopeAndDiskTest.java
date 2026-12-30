@@ -15,6 +15,103 @@ import java.util.*;
 
 class DesignScopeAndDiskTest {
     @Test
+    void templateNamesDoNotCollideWithProjectNamesOrHideLegacyFilesFromTheIndex() {
+        var folder = new VolumeFile(false, UUID.randomUUID(), "文件/");
+        var template = folder.child(DiskPicker.stem("DD.nbt", ".combo.nbt"), ".combo.nbt");
+        var project = folder.child("DD", ".nbt");
+        assertEquals("文件/DD.combo.nbt", template.path());
+        assertEquals("DD", DiskPicker.stem("DD.combo.nbt", ".combo.nbt"));
+        assertTrue(DiskPicker.template(template));
+        assertFalse(DiskPicker.template(project));
+        assertTrue(DiskPicker.template(new VolumeFile(true, UUID.randomUUID(), "组合交换/旧.nbt")));
+        assertEquals(List.of(template, project), DiskPicker.files(List.of(project.token(), template.token()), folder));
+    }
+
+    @Test
+    void trialReinstallsOnlyReturningFieldFeedbackAcrossInPlaceEditsAndUndo() throws Exception {
+        var a = qinghe("甲站", 0, "A_");
+        var b = qinghe("乙站", 300, "B_");
+        var p = configured(List.of(a, b), List.of(a.id(), b.id()));
+        var trial = new DesignTrial(p);
+        var active = new LinkedHashSet<>(p.plan.of(Kind.TRACK));
+        var full = DesignFiles.encodeProject(p);
+        p.station.data.managedAreas.remove(b.id());
+        p.normalize();
+        active.removeAll(p.objects.keySet());
+        assertFalse(active.isEmpty());
+        String kept = p.plan.of(Kind.TRACK).stream().filter(id -> !p.partWays.containsKey(id))
+                .findFirst().orElseThrow();
+        trial.occupation(kept, LogicGraph.Value.UNKNOWN);
+        trial.retain(p);
+        assertEquals(LogicGraph.Value.OFF, trial.get(kept, "接收有效"));
+        for (String id : active) assertEquals(LogicGraph.Value.UNKNOWN, trial.get(id, "接收有效"));
+        var reopened = DesignFiles.decode(full);
+        trial.retain(reopened);
+        assertEquals(LogicGraph.Value.OFF, trial.get(kept, "接收有效"));
+        var clean = new DesignTrial(reopened);
+        int checks = 0;
+        for (String id : active) {
+            if (reopened.partWays.containsKey(id)) continue;
+            assertEquals(LogicGraph.Value.ON, clean.get(id, "接收有效"));
+            assertEquals(clean.get(id, "接收有效"), trial.get(id, "接收有效"));
+            checks++;
+        }
+        assertTrue(checks > 0);
+        trial.retain(p);
+        p.station.data.managedAreas.add(b.id());
+        p.normalize();
+        trial.retain(p);
+        assertEquals(LogicGraph.Value.OFF, trial.get(kept, "接收有效"));
+        for (String id : active) if (!p.partWays.containsKey(id))
+            assertEquals(LogicGraph.Value.ON, trial.get(id, "接收有效"));
+    }
+
+    @Test
+    void addingParkingAndReopeningSheetsKeepEquipmentNumbers() throws Exception {
+        var all = new ArrayList<>(List.of(qinghe("甲站", 0, "A_"), qinghe("乙站", 300, "B_"),
+                qinghe("丙站", 600, "C_")));
+        all.sort(Comparator.comparing(SurveyDocument::id));
+        var a = all.get(0);
+        var b = all.get(1);
+        var c = all.get(2);
+        // The compiler visits the previously unmanaged sheet first by UUID.
+        var p = configured(all, List.of(c.id()));
+        String manual = p.plan.of(Kind.POINTS).iterator().next();
+        DesignOperations.rename(p, manual, "手编岔");
+        var names = new HashMap<String, String>();
+        checkNumbers(p, names);
+        p.station.data.managedAreas.add(a.id());
+        p.normalize();
+        checkNumbers(p, names);
+        p.station.data.managedAreas.remove(c.id());
+        p.normalize();
+        checkNumbers(p, names);
+        p.station.data.managedAreas.add(b.id());
+        p.normalize();
+        checkNumbers(p, names);
+        var reopened = DesignFiles.decode(DesignFiles.encodeProject(p));
+        checkNumbers(reopened, names);
+        reopened.station.data.managedAreas.add(c.id());
+        reopened.normalize();
+        checkNumbers(reopened, names);
+        assertEquals("手编岔", reopened.name(manual));
+        var finalProject = DesignFiles.decode(DesignFiles.encodeProject(reopened));
+        checkNumbers(finalProject, names);
+        assertTrue(names.keySet().stream().allMatch(finalProject.objects::containsKey));
+    }
+
+    private static void checkNumbers(InterlockingProject p, Map<String, String> names) {
+        for (var k : List.of(Kind.POINTS, Kind.TRACK, Kind.JOINT, Kind.AXLE_COUNTER)) {
+            var used = new HashSet<String>();
+            for (var id : p.plan.of(k)) {
+                assertTrue(used.add(p.name(id)), () -> "Duplicate " + p.name(id));
+                names.putIfAbsent(id, p.name(id));
+                assertEquals(names.get(id), p.name(id), k + " " + id);
+            }
+        }
+    }
+
+    @Test
     void reorderKeepsDeletedRouteAndPreviouslyAcceptedSurveyFacts() throws Exception {
         var a = qinghe("甲站", 0, "A_");
         var b = qinghe("乙站", 300, "B_");

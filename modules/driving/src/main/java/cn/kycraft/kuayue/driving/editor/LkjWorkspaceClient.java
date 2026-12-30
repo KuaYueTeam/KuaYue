@@ -68,11 +68,62 @@ public final class LkjWorkspaceClient {
         return request.requestId();
     }
 
-    /** Refresh the pair selected when the user opened the survey dialog. */
-    public long refreshSurvey(UUID normal, long revision, String up, String down) {
+    /** Only the server review that produced this exact row order may consume the choices. */
+    public long applySurvey(LkjWorkspace.Snapshot reviewed, List<LkjSurveyUpdate.Decision> decisions) {
+        return decisions(reviewed, LkjWorkspace.Operation.SURVEY_APPLY,
+                decisions.stream().map(LkjSurveyUpdate.Decision::code).toList());
+    }
+
+    /** Confirm every device against the exact drawing and route review displayed. */
+    public long resolveSignals(LkjWorkspace.Snapshot reviewed, List<Boolean> answers) {
+        return decisions(reviewed, LkjWorkspace.Operation.RESOLVE_SIGNALS,
+                answers.stream().map(b -> b ? 'Y' : 'N').toList());
+    }
+
+    private long decisions(LkjWorkspace.Snapshot reviewed, LkjWorkspace.Operation op, List<Character> decisions) {
+        var values = new ArrayList<String>();
+        values.add(Long.toString(reviewed.sequence()));
+        var chunk = new StringBuilder();
+        for (var decision : decisions) {
+            chunk.append(decision);
+            if (chunk.length() == LkjWorkspace.MAX_TEXT_LENGTH) {
+                values.add(chunk.toString());
+                chunk.setLength(0);
+            }
+        }
+        if (!chunk.isEmpty()) values.add(chunk.toString());
+        var request = new LkjWorkspace.Request(key(), reviewed.revision(), op,
+                null, values, null, null);
+        sender.accept(request);
+        return request.requestId();
+    }
+
+    /** Bind the selected rows and edited branch numbers to this particular shared review. */
+    public long confirmJourneys(LkjWorkspace.Snapshot review, Map<Integer, Integer> rows) {
+        var values = new ArrayList<String>();
+        values.add(Long.toString(review.sequence()));
+        var chunk = new StringJoiner(",");
+        for (var row : rows.entrySet()) {
+            var item = row.getKey() + "=" + row.getValue();
+            if (chunk.length() + item.length() + 1 > LkjWorkspace.MAX_TEXT_LENGTH) {
+                values.add(chunk.toString());
+                chunk = new StringJoiner(",");
+            }
+            chunk.add(item);
+        }
+        if (chunk.length() > 0) values.add(chunk.toString());
+        var operation = review.plan().turns().isEmpty() ? LkjWorkspace.Operation.ADD_JOURNEYS
+                : LkjWorkspace.Operation.ADD_TURNS;
+        var request = new LkjWorkspace.Request(key(), review.revision(), operation, null, values, null, null);
+        sender.accept(request);
+        return request.requestId();
+    }
+
+    /** Create or replace exactly the journey selected in the network dialog. */
+    public long importJourney(long revision, UUID normal, String up, String down, String name) {
         if (view == null) return -1;
         var request = new LkjWorkspace.Request(key(), revision, LkjWorkspace.Operation.IMPORT,
-                normal, List.of(up, down, ""), null, null);
+                normal, List.of(up, down, name), null, null);
         sender.accept(request);
         return request.requestId();
     }
@@ -99,6 +150,15 @@ public final class LkjWorkspaceClient {
                         List.of(),
                         new LkjWorkspace.RecordChange(target.kind(), target.identity(), fields),
                         null);
+        sender.accept(request);
+        return request.requestId();
+    }
+
+    /** Bind both selected signals and the destination to the revision shown in the drawing. */
+    public long link(UUID origin, long revision, UUID source, UUID destination, UUID target, int number) {
+        if (view == null) return -1;
+        var request = new LkjWorkspace.Request(key(), revision, LkjWorkspace.Operation.LINK_PATH, origin,
+                List.of(source.toString(), destination.toString(), target.toString(), String.valueOf(number)), null, null);
         sender.accept(request);
         return request.requestId();
     }

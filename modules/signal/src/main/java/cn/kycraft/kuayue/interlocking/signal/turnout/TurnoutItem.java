@@ -57,7 +57,7 @@ public final class TurnoutItem extends BlockItem {
     }
 
     record Selection(
-            TrackNodeLocation site, Vec3 axis, int slot, int count, int normal, Vec3[] tips) {
+            TrackNodeLocation site, Vec3 axis, int slot, int count, int normal, Vec3[] tips, long[] sites) {
         static Selection of(SwitchGeometry f, TrackGraph graph, int slot) {
             var edges = graph.getConnectionsFrom(graph.locateNode(f.site()));
             var tips = new Vec3[f.count() + 1];
@@ -66,23 +66,11 @@ public final class TurnoutItem extends BlockItem {
                 double t = Math.min(.86, 5 / e.getLength());
                 tips[i] = e.getPosition(graph, t);
             }
-            return new Selection(f.site(), f.axis(), slot, f.count(), f.normal(), tips);
+            return new Selection(f.site(), f.axis(), slot, f.count(), f.normal(), tips, new long[0]);
         }
 
-        boolean accepts(BlockPos pos) {
-            var delta = pos.getCenter().subtract(site.getLocation());
-            double along = axis.dot(delta), side = Math.abs(delta.cross(axis).y);
-            if (pos.getY() != BlockPos.containing(site.getLocation()).getY()
-                    || along < -1.5
-                    || along > 2.5
-                    || side < 1.6
-                    || side > 2.8) return false;
-            for (var tip : tips) {
-                var end = tip.subtract(site.getLocation());
-                double t = Math.clamp(along / Math.max(1, end.dot(axis)), 0, 1);
-                if (Math.abs(delta.subtract(end.scale(t * t)).cross(axis).y) < 1.46) return false;
-            }
-            return true;
+        Selection withNormal(int exit) {
+            return new Selection(site, axis, slot, count, exit, tips, sites);
         }
 
         void write(CompoundTag t) {
@@ -116,7 +104,7 @@ public final class TurnoutItem extends BlockItem {
                     slot,
                     count,
                     t.getInt("Normal"),
-                    tips);
+                    tips, t.getLongArray("Sites"));
         }
     }
 
@@ -128,8 +116,19 @@ public final class TurnoutItem extends BlockItem {
 
     static void select(ItemStack stack, Player p, Selection base, int slot) {
         var n = new CompoundTag();
-        if (base != null)
-            new Selection(base.site, base.axis, slot, base.count, base.normal, base.tips).write(n);
+        if (base != null) {
+            var graph = Create.RAILWAYS.getGraph(p.level(), base.site);
+            var fan = graph == null ? null : SwitchGeometry.find(graph, base.site);
+            if (fan == null || fan.count() != base.count || fan.normal() != base.normal
+                    || !fan.axis().equals(base.axis)) {
+                fail(p, "道岔已变化，请重新选轨");
+                return;
+            }
+            var selected = Selection.of(fan, graph, slot);
+            selected.write(n);
+            n.putLongArray("Sites", new TurnoutPlacement(graph, fan).positions(slot).stream()
+                    .mapToLong(BlockPos::asLong).toArray());
+        }
         CustomData.update(
                 DataComponents.CUSTOM_DATA,
                 stack,
@@ -191,13 +190,15 @@ public final class TurnoutItem extends BlockItem {
         if (target == null) return fail(player, "请先选择基本轨或组内转辙机");
         var context = new BlockPlaceContext(ctx);
         var pos = context.getClickedPos();
-        if (!target.accepts(pos)) return fail(player, "请在与基本轨同高的高亮机位安装");
         var graph = Create.RAILWAYS.getGraph(level, target.site);
         var shape = graph == null ? null : SwitchGeometry.find(graph, target.site);
         if (shape == null
                 || shape.count() != target.count
                 || shape.normal() != target.normal
                 || !shape.axis().equals(target.axis)) return fail(player, "道岔已变化，请重新选轨");
+        // Never authorise a placement from the preview stored on the held item.
+        if (!new TurnoutPlacement(graph, shape).positions(target.slot).contains(pos))
+            return fail(player, "请在与基本轨同高的高亮机位安装");
         var reason = LogicalTurnoutBlockEntity.check(level, graph, shape, target.slot, pos);
         if (!reason.isEmpty()) return fail(player, reason);
         var result = super.place(context);

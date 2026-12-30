@@ -375,7 +375,7 @@ public class PureCbiEngineAndBlockTest {
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U", "L"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U", "L"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S3", "S3", SignalKind.EXIT, List.of("H", "U", "L"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "APP", "接近区段", List.of("APP")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addSection(new SectionEntry(area, "SEC2", "2DG", List.of("SEC2")))
@@ -790,7 +790,7 @@ public class PureCbiEngineAndBlockTest {
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addRoute(
                         new RouteEntry(
@@ -855,7 +855,7 @@ public class PureCbiEngineAndBlockTest {
     void guidingTotalLockYzsaBlocksManualTurnoutControl() {
         String area = "yz";
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
-        table.addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+        table.addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"));
         var engine =
@@ -904,7 +904,7 @@ public class PureCbiEngineAndBlockTest {
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "APP", "接近", List.of("APP")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"))
@@ -997,7 +997,7 @@ public class PureCbiEngineAndBlockTest {
         String area = "off";
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"));
         var plan = CbiPlan.compile("离线站", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY);
@@ -1157,7 +1157,7 @@ public class PureCbiEngineAndBlockTest {
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addRoute(
                         new RouteEntry(
@@ -1395,7 +1395,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         null,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var sigSiteB =
                 new CbiPlan.Site(
@@ -1404,7 +1403,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         null,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var sigSiteAmbig =
                 new CbiPlan.Site(
@@ -1413,7 +1411,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         null,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
 
         assertSame(sigA, FieldIndex.resolve("sigA", sigSiteA, key -> null, index, k -> null));
@@ -1428,7 +1425,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptA,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var axleSiteB =
                 new CbiPlan.Site(
@@ -1437,7 +1433,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptB,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var axleSiteAmbig =
                 new CbiPlan.Site(
@@ -1446,7 +1441,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptEmpty,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
 
         assertSame(axleA, FieldIndex.resolve("axA", axleSiteA, key -> null, index, k -> null));
@@ -1461,7 +1455,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptA,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var insSiteB =
                 new CbiPlan.Site(
@@ -1470,7 +1463,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptB,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var insSiteAmbig =
                 new CbiPlan.Site(
@@ -1479,7 +1471,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptEmpty,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
 
         assertSame(insA, FieldIndex.resolve("inA", insSiteA, key -> null, index, k -> null));

@@ -77,7 +77,9 @@ public final class LkjData {
 
     public enum ChoiceKind {
         BRANCH,
-        SIDING
+        SIDING,
+        /** Unconditional hand-over at a route end (line boundary); needs no signal and no driver input. */
+        TRANSFER
     }
 
     public record Station(UUID id, int number, String name) {}
@@ -90,13 +92,40 @@ public final class LkjData {
 
     public record Curve(UUID id, double from, double to, double radius, boolean right) {}
 
+    /** Applies to this occurrence on a journey, independently of joint correction. */
+    public enum HuAdvance { DEFAULT, ALLOW, DENY }
+
     public record Signal(
             UUID id,
             String number,
             SignalKind kind,
             Direction direction,
             double at,
-            UUID stationId) {}
+            UUID stationId,
+            UUID sourceSignalId,
+            HuAdvance huAdvance) {
+        public Signal(UUID id, String number, SignalKind kind, Direction direction, double at,
+                      UUID stationId, UUID sourceSignalId) {
+            this(id, number, kind, direction, at, stationId, sourceSignalId, HuAdvance.DEFAULT);
+        }
+
+        /** Resolve the local override or apply the default for this journey's travel direction. */
+        public boolean allowsHuAdvance(Direction travel) {
+            return switch (huAdvance) {
+                case ALLOW -> true;
+                case DENY -> false;
+                case DEFAULT -> kind == SignalKind.BLOCK || kind == SignalKind.ENTRY && direction == travel;
+            };
+        }
+
+        /** A manually entered signal has no field device until matched by a survey. */
+        public Signal(UUID id, String number, SignalKind kind, Direction direction, double at, UUID stationId) {
+            this(id, number, kind, direction, at, stationId, null);
+        }
+
+        /** Equipment identity used for comparing drawings of the same field signal. */
+        public UUID equipment() { return sourceSignalId == null ? id : sourceSignalId; }
+    }
 
     public record StationPoint(UUID stationId, double at, double alignmentAt, UUID alignmentSignalId) {
         public StationPoint(UUID stationId, double at, double alignmentAt) {
@@ -116,21 +145,53 @@ public final class LkjData {
 
     public record Facility(UUID id, FacilityKind kind, String name, double from, double to) {}
 
+    /** One correction per route signal. Position and facing on disk must equal the signal's. */
     public record Correction(
-            UUID id, UUID signalId, double at, Direction direction, boolean automatic) {}
+            UUID id, UUID signalId, double at, Direction direction, boolean automatic) {
+        /** Capture this route's signal position and facing for manual or automatic correction. */
+        public Correction(UUID id, Signal signal, boolean automatic) {
+            this(id, signal.id(), signal.at(), signal.direction(), automatic);
+        }
+    }
 
     public record Choice(
-            UUID id, int number, String name, UUID routeId, double entryAt, Direction direction) {}
+            UUID id, int number, String name, UUID routeId, double entryAt, Direction direction,
+            UUID targetSignalId) {
+        /** A coordinate-only connection, for example an end-of-line splice. */
+        public Choice(UUID id, int number, String name, UUID routeId, double entryAt, Direction direction) {
+            this(id, number, name, routeId, entryAt, direction, null);
+        }
+    }
 
+    /**
+     * A leaving direction denotes a line end. When a switch signal is also present, it is the
+     * outgoing station exit on the following drawing and the compiler includes the approach.
+     */
     public record Connection(
             UUID id,
             UUID previousSignalId,
             UUID switchSignalId,
             ChoiceKind kind,
             UUID defaultChoiceId,
-            List<Choice> choices) {
+            List<Choice> choices,
+            Direction leaving) {
+        public Connection(UUID id, UUID previousSignalId, UUID switchSignalId, ChoiceKind kind,
+                UUID defaultChoiceId, List<Choice> choices) {
+            this(id, previousSignalId, switchSignalId, kind, defaultChoiceId, choices, null);
+        }
+
         public Connection {
             choices = List.copyOf(choices);
+        }
+
+        /** A transfer can be attached to a signal or to a physical end with no signal. */
+        public boolean signalled() {
+            return switchSignalId != null;
+        }
+
+        /** Transfers never create driver input windows. */
+        public boolean selectable() {
+            return signalled() && kind != ChoiceKind.TRANSFER;
         }
     }
 
@@ -230,6 +291,14 @@ public final class LkjData {
                     tracks, combinations);
         }
 
+        /** Replace decision points after resolving the adopted target signals. */
+        public Route withConnections(List<Connection> values) {
+            return new Route(id, number, name, length, direction, startStationId, endStationId,
+                    mileage, grades, limits, signals, stations, boundaries, neutralSections, curves,
+                    facilities, corrections, values, journeyId, lineDirection, lineId, lineName,
+                    tracks, combinations);
+        }
+
         public Route withCombinations(List<CombinedChoice> values) {
             return new Route(id, number, name, length, direction, startStationId, endStationId,
                     mileage, grades, limits, signals, stations, boundaries, neutralSections, curves,
@@ -268,24 +337,42 @@ public final class LkjData {
     }
 
     /** Project-only ownership of a manually amended survey record, including a deletion. */
-    public record SurveyEdit(UUID route, SurveyField field, UUID recordId) {}
+    public record SurveyEdit(UUID route, SurveyField field, UUID recordId, Double from, Double to) {
+        public SurveyEdit(UUID route, SurveyField field, UUID recordId) {
+            this(route, field, recordId, null, null);
+        }
+    }
 
-    /** Interval series have no stable row IDs and are edited as a whole. */
+    /** Anonymous series use the changed interval on the adopted path, including cleared ranges. */
     public enum SurveyField {
-        LENGTH, DIRECTION, MILEAGE, GRADE, CURVE, SIGNAL, STATION, TRACK, CONNECTION
+        LENGTH, DIRECTION, MILEAGE, GRADE, CURVE, SIGNAL, SIGNAL_POSITION, STATION, TRACK, CONNECTION
     }
 
     /** Editable project. Survey overrides and unnumbered reverse paths are never published to the train. */
     public record Project(
             UUID id, String name, String outputDirectory, List<Station> stations,
-            List<Route> routes, List<Journey> journeys, List<SurveyEdit> surveyEdits) {
+            List<Route> routes, List<Journey> journeys, List<SurveyEdit> surveyEdits,
+            LkjSurveyData survey) {
         /** Construct a project without manual survey overrides. */
         public Project(UUID id, String name, String outputDirectory, List<Station> stations,
                 List<Route> routes, List<Journey> journeys) {
-            this(id, name, outputDirectory, stations, routes, journeys, List.of());
+            this(id, name, outputDirectory, stations, routes, journeys, List.of(), LkjSurveyData.EMPTY);
+        }
+
+        /** Replace the reviewed library without touching any journey or its adopted paths. */
+        public Project withLibrary(List<LkjSurveyData.Drawing> drawings) {
+            if (survey.library().equals(drawings)) return this;
+            return new Project(id, name, outputDirectory, stations, routes, journeys, surveyEdits,
+                    new LkjSurveyData(drawings, survey.snapshots()));
+        }
+
+        /** Keep the same editor data when the output directory changes. */
+        public Project withOutputDirectory(String directory) {
+            return new Project(id, name, directory, stations, routes, journeys, surveyEdits, survey);
         }
 
         public Project {
+            Objects.requireNonNull(survey);
             surveyEdits = List.copyOf(surveyEdits);
             stations = List.copyOf(stations);
             routes = List.copyOf(routes);

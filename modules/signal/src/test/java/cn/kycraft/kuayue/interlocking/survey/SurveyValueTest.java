@@ -24,7 +24,7 @@ class SurveyValueTest {
     void returnedVisitCannotChangeItsIdentityOrSource() {
         var document = new SurveyDocument();
         document.id = UUID.randomUUID();
-        var route = new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0));
+        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
         var visit = new PaperNetwork.Visit(new StationSheet(document), route);
         var index = new HashMap<PaperNetwork.Visit, String>();
         index.put(visit, "connected");
@@ -38,7 +38,7 @@ class SurveyValueTest {
 
     @Test
     void restoringAutomaticDiscardsBothAdoptedAndDraftRoute() {
-        var route = new Route(new RouteService(UUID.randomUUID(), RouteService.Direction.DOWN, 0));
+        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
         route.adopted = new RoutePlan();
         route.draft = new RouteDraft();
         route.draft.preview = List.of(new SurveyRails.Leg("r", 0, 1));
@@ -48,7 +48,7 @@ class SurveyValueTest {
         assertNull(route.adopted);
         assertNull(route.draft);
         assertEquals(List.of(mark), route.mileage);
-        assertEquals(RouteService.Direction.DOWN, route.service.direction());
+        assertFalse(route.service.singleTrack());
     }
 
     @Test

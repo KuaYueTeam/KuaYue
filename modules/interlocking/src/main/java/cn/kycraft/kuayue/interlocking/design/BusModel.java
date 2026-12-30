@@ -50,8 +50,11 @@ public final class BusModel {
     }
 
     public String create(String title) {
+        return create(key(), title);
+    }
+
+    String create(String id, String title) {
         if (p.edits.draft != null) throw new IllegalArgumentException("请在站场中新建总线");
-        String id = key();
         var bus = new StationBus(title);
         bus.bundle("十五线", fields(FIFTEEN));
         p.edits.buses.put(id, bus);
@@ -291,7 +294,7 @@ public final class BusModel {
         boards.forEach(
                 (owner, b) -> {
                     b.validate(null);
-                    if (p.edits.draft == null && b.needsBus() && !parents.containsKey(owner))
+                    if (p.edits.draft == null && b.needsBus() && !parents.containsKey(owner) && !p.edits.diagram.explicit().contains(owner))
                         issues.add(p.name(owner) + " · 尚未安装到总线");
                     var names = new LinkedHashMap<String, String>();
                     ports.put(owner, names);

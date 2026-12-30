@@ -985,7 +985,7 @@ public final class TrainConsistOperations {
             final int carriageIdx = i;
             Carriage c = train.carriages.get(i);
             c.train = train;
-            c.id = i;
+            // Carriage.id belongs to Create (including its chunk wait state), not the consist.
             c.forEachPresentEntity(entity -> {
                 entity.trainId = train.id;
                 entity.carriageIndex = carriageIdx;

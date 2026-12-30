@@ -54,6 +54,29 @@ public class Station6502Test {
                 .getFirst();
     }
 
+    @Test
+    void terminalRetrofitUpdatesOneExistingInterfaceOnlyAfterRescan() throws Exception {
+        var doc = sheet("清河列车进路");
+        var original = doc.freeze();
+        var p = new InterlockingProject(List.of(original), new InterlockingProject.Edits());
+        new StationDiff(p).apply();
+        var gate = signal(p, "X");
+        assertNull(p.station.terminal(gate));
+        CorridorFixtures.wire(doc, "X", null);
+        var revised = SurveyCapture.refresh(original.copyForRevision(), doc.map).freeze();
+        var bytes = SurveyDocumentCodec.encodeScan(List.of(revised), null);
+        var next = new InterlockingProject(SurveyScan.read(bytes), p.edits.copy());
+        var diff = new StationDiff(next);
+        assertEquals(original.id(), revised.id());
+        assertNull(p.station.terminal(gate));
+        assertTrue(diff.changes.stream().anyMatch(c -> c.subject().id().equals(gate)
+                && c.description().contains("未采到端子箱") && c.description().contains("站间外线端子箱")));
+        diff.apply();
+        assertNotNull(next.station.terminal(gate));
+        assertTrue(new StationDiff(next).changes.isEmpty());
+        assertNull(p.station.terminal(gate));
+    }
+
     private static InterlockingProject raw(SurveyDocument doc) {
         for (var g : doc.map.gates)
             if (g.entry() && g.terminal() == null)
@@ -146,7 +169,7 @@ public class Station6502Test {
                         .findFirst()
                         .orElseThrow()
                         .point();
-        var r = new SurveyDocument.Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        var r = new SurveyDocument.Route(new RouteService(line, true, 0));
         r.adopted = new SurveyDocument.RoutePlan();
         r.adopted.start = new SurveyDocument.Waypoint(a);
         r.adopted.end = new SurveyDocument.Waypoint(b);
@@ -157,6 +180,16 @@ public class Station6502Test {
                 SurveyFixtures.mark(
                         b, 10_000_000 + Math.round(SurveyRails.length(r.adopted.path) * 1000)));
         doc.routes.add(r);
+    }
+
+    static void markEnds(SurveyDocument.Route route) {
+        markEnds(route, false);
+    }
+
+    static void markEnds(SurveyDocument.Route route, boolean up) {
+        long length = Math.round(SurveyRails.length(route.path()) * 1000);
+        route.mileage.add(SurveyFixtures.mark(route.startPoint(), up ? length : 0));
+        route.mileage.add(SurveyFixtures.mark(route.endPoint(), up ? 0 : length));
     }
 
     private static void route(SurveyDocument doc, UUID line, boolean up, String from, String to) {
@@ -172,12 +205,13 @@ public class Station6502Test {
                         .findFirst()
                         .orElseThrow()
                         .point();
-        var r = new SurveyDocument.Route(new RouteService(line, up ? RouteService.Direction.UP : RouteService.Direction.DOWN, 0));
+        var r = new SurveyDocument.Route(new RouteService(line, false, 0));
         r.adopted = new SurveyDocument.RoutePlan();
         r.adopted.start = new SurveyDocument.Waypoint(a);
         r.adopted.end = new SurveyDocument.Waypoint(b);
         r.adopted.path = doc.map.path(List.of(a, b));
         assertFalse(r.path().isEmpty());
+        markEnds(r, up);
         doc.routes.add(r);
     }
 
@@ -192,12 +226,12 @@ public class Station6502Test {
             station.routes.clear();
             var both =
                     new SurveyDocument.Route(
-                            new RouteService(line, RouteService.Direction.BOTH, 0));
+                            new RouteService(line, true, 0));
             both.adopted = new SurveyDocument.RoutePlan();
             both.adopted.path = List.of(new SurveyRails.Leg("main", lo, hi));
             both.adopted.start = new SurveyDocument.Waypoint(rail.point(lo));
             both.adopted.end = new SurveyDocument.Waypoint(rail.point(hi));
-            both.centres.add(new SurveyDocument.Located(rail.point((lo + hi) / 2)));
+            station.centres.add(new SurveyDocument.Located(rail.point((lo + hi) / 2)));
             both.mileage.add(SurveyFixtures.mark(rail.point(lo), 10_000_000 + Math.round(lo * 1000)));
             both.mileage.add(SurveyFixtures.mark(rail.point(hi), 10_000_000 + Math.round(hi * 1000)));
             station.routes.add(both);
@@ -207,7 +241,7 @@ public class Station6502Test {
         var r = map.rails.get(1);
         doc.routes.clear();
         var annotation =
-                new SurveyDocument.Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+                new SurveyDocument.Route(new RouteService(line, true, 0));
         annotation.mileage.add(SurveyFixtures.mark(r.point(100), 10_100_000));
         annotation.mileage.add(SurveyFixtures.mark(r.point(200), 10_200_000));
         doc.routes.add(annotation);
@@ -230,6 +264,9 @@ public class Station6502Test {
         t.set(last.from(), "显示 L", LogicGraph.Value.ON);
         t.set(last.to(), "显示 H", LogicGraph.Value.OFF);
         t.set(last.to(), "显示 UUS", LogicGraph.Value.ON);
+        assertEquals("无码", t.advance(p, "", null).trackCodes().get(last.tracks().getFirst()).get("下行"));
+        t.set(prior.from(), "接收方向", LogicGraph.Value.OFF);
+        t.set(last.to(), "接收方向", LogicGraph.Value.ON);
         var sent = t.advance(p,"",null).trackCodes();
         assertEquals("UUS", sent.get(last.tracks().getFirst()).get("下行"));
         assertEquals("U2S", sent.get(prior.tracks().getFirst()).get("下行"));
@@ -243,6 +280,8 @@ public class Station6502Test {
         p.edits.graphs.put(new InterlockingProject.Page(track, "U2S码条件").id(), manual);
         p.rebuild();
         var revised = new DesignTrial(p);
+        revised.set(prior.from(), "接收方向", LogicGraph.Value.OFF);
+        revised.set(last.to(), "接收方向", LogicGraph.Value.ON);
         revised.set(last.from(), "开放", LogicGraph.Value.ON);
         revised.set(last.from(), "显示 L", LogicGraph.Value.ON);
         revised.set(last.to(), "显示 H", LogicGraph.Value.OFF);
@@ -909,17 +948,14 @@ public class Station6502Test {
     }
 
     @Test
-    void aNeighbourCanHaveItsOwnNormalPositionWhileAssemblingTheSelectedStation() throws Exception {
+    void aNeighbourStationDoesNotLeakIntoTheSelectedStation() throws Exception {
         var p = raw(sheet("清河列车进路"));
         var neighbour = SurveyFixtures.station();
         var other = new InterlockingProject(List.of(neighbour), new InterlockingProject.Edits());
         var points = other.plan.of(InterlockingPlan.Kind.POINTS).getFirst();
-        var arm = other.plan.arms.get(points).getFirst();
-        p.edits.normal.put(points, arm);
         var all = new InterlockingProject(List.of(neighbour, p.sheets.getFirst()), p.edits);
         var built = Station6502.generate(all, standard).project();
         assertFalse(built.plan.devices.containsKey(points));
-        assertFalse(built.edits.normal.containsKey(points));
         assertEquals(Set.of(p.station.managedStationAreas().getFirst()), built.edits.panels.keySet());
         assertEquals(List.of(), built.check());
     }

@@ -777,7 +777,7 @@ public final class CirSession {
                 depotType = focus;
                 if (focus == 6) open(Page.SETTINGS);
                 else if (focus == 0) open(Page.DEPOT_ADDRESS);
-                else open(Page.DEPOT_RESULT);
+                else message = "未接入地面库检设备";
             }
             default -> {}
         }

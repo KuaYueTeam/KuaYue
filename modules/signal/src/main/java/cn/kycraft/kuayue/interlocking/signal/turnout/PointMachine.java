@@ -51,6 +51,10 @@ public final class PointMachine {
         return routeLock;
     }
 
+    boolean canRemap() {
+        return phase == Phase.SEATED && !routeLock && !singleLock;
+    }
+
     public boolean moving() {
         return phase == Phase.UNLOCKING || phase == Phase.TRAVELLING || phase == Phase.CHECKING;
     }
@@ -102,6 +106,12 @@ public final class PointMachine {
         stroke = reverse ? END : 0;
         remaining = 0;
         hand = 0;
+    }
+
+    /** Re-label a seated machine after the logical normal exit changed; the blade does not move. */
+    void reseat(boolean reverse) {
+        stroke = reverse ? END : 0;
+        reversing = reverse;
     }
 
     public void repair() {
@@ -162,7 +172,7 @@ public final class PointMachine {
         commit(propose());
     }
 
-    /** Physical contacts after the surveyed normal/reverse polarity has been applied. */
+    /** Contacts for the normal exit configured on the installed machine. */
     public record Contacts(Position position, boolean locked, boolean motor, boolean moving,
             boolean inhibited, boolean singleLock, int request) {
         public void feedback(BiConsumer<String, Boolean> input) {
@@ -185,20 +195,14 @@ public final class PointMachine {
         }
     }
 
-    public static int orient(boolean inverted, int mask) {
-        return inverted ? (mask & 12) | ((mask & 1) << 1) | ((mask & 2) >> 1) : mask;
-    }
-
-    public Contacts contacts(boolean inverted) {
-        Position p = proof();
-        if (inverted && p != Position.UNKNOWN)
-            p = p == Position.NORMAL ? Position.REVERSE : Position.NORMAL;
-        return new Contacts(p, locked(), motor(), moving(), damaged() || crank || singleLock,
-                singleLock, orient(inverted, command));
+    /** The field normal setting already determines the meaning of stroke and command. */
+    public Contacts contacts() {
+        return new Contacts(proof(), locked(), motor(), moving(), damaged() || crank || singleLock,
+                singleLock, command);
     }
 
     public void feedback(BiConsumer<String, Boolean> input) {
-        contacts(false).feedback(input);
+        contacts().feedback(input);
     }
 
     public CompoundTag save() {

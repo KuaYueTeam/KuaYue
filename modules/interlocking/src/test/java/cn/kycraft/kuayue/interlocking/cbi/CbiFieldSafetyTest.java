@@ -30,7 +30,7 @@ class CbiFieldSafetyTest {
         for (String id : List.of("X", "S"))
             t.addSignal(new SignalEntry("A", id, id, SignalKind.EXIT,
                     List.of("L", "H", "U", "B"), false, null, ""));
-        t.addPoint(new PointEntry("A", "P", "3", Set.of("P"), false, Set.of("3G")));
+        t.addPoint(new PointEntry("A", "P", "3", Set.of("P"), Set.of("3G")));
         t.addSection(new SectionEntry("A", "3G", "3G", List.of("3G")));
         t.addRoute(new RouteEntry("r", "A", "进路", true,
                 new SignalPort("A", "X", Role.LA), new SignalPort("A", "S", Role.LA), "S",

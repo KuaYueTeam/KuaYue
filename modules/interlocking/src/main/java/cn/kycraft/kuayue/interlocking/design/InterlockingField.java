@@ -198,18 +198,14 @@ public final class InterlockingField {
         segment.codes(codes);
     }
 
-    /** Read the surveyed polarity while leaving the lock contacts untouched. */
-    public static PointMachine.Contacts readPointFeedback(LogicalTurnout.Drive drive, boolean inverted) {
-        return drive.motor.contacts(inverted);
+    /** Read contacts in the installed machine's normal and reverse positions. */
+    public static PointMachine.Contacts readPointFeedback(LogicalTurnout.Drive drive) {
+        return drive.motor.contacts();
     }
 
     /** Apply a command through the same installed motor for either kind of interlocking. */
-    public static void writePointCommand(LogicalTurnout.Drive drive, boolean inverted, int mask) {
-        drive.motor.command(drive.active() ? command(inverted, mask) : 0);
-    }
-
-    static int command(boolean inverted, int mask) {
-        return PointMachine.orient(inverted, mask);
+    public static void writePointCommand(LogicalTurnout.Drive drive, int mask) {
+        drive.motor.command(drive.active() ? mask : 0);
     }
 
     CompoundTag save() {

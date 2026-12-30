@@ -53,6 +53,19 @@ public final class StationDiff {
     private final Map<String, StationDesign.Route> reviewedRoutes = new HashMap<>();
     private final InterlockingProject next;
     private final Map<String, Fact> proposed;
+    // Earlier drawings serialized the housing breaks with Set iteration order. Only normalize
+    // that field. Lamp order, breaks at different positions and the rest of the mast still matter.
+    private static final java.util.regex.Pattern BREAKS =
+            java.util.regex.Pattern.compile("breaks=\\[([1-7](?:, [1-7])+)\\]");
+
+    static boolean sameFact(Fact before, Fact after) {
+        if (before.value.equals(after.value)) return true;
+        if (!"信号机".equals(before.field)) return false;
+        return BREAKS.matcher(before.value).replaceAll(m -> "breaks=[" +
+                Arrays.stream(m.group(1).split(", ")).sorted().collect(Collectors.joining(", ")) + "]")
+                .equals(after.value);
+    }
+
     private static final String ROUTE = "进路", PROTECT = "防护道岔";
 
     private static String name(InterlockingProject p, String id) {
@@ -109,7 +122,23 @@ public final class StationDiff {
                                     + " 表示器 "
                                     + (indicator == 0 ? "自动" : indicator < 0 ? "无" : indicator));
                 }
+                case JOINT -> {
+                    var position = p.plan.jointLocations.get(id);
+                    put(map, id, name, "绝缘节", position.key() + "/" + position.xyz(), position.xyz().toString());
+                }
+                case TRACK -> {
+                    var ends = p.plan.jointEnds(id);
+                    var joints = ends.stream().map(e -> name(p, e.joint())).sorted().toList();
+                    put(map, id, name, "轨道区段", id, joints.isEmpty() ? name : String.join("、", joints));
+                }
                 case POINTS -> {
+                    var measured = p.plan.measured.get(p.plan.sites.get(id));
+                    if (measured != null) {
+                        int count = measured.exits().size();
+                        put(map, id, name, "道岔出口", measured.toString(),
+                                count + " 个出口，定位第 " + (measured.normal() + 1) + " 口，已装 "
+                                        + Integer.bitCount(measured.fitted()) + " 台转辙机");
+                    }
                     String paired = p.edits.paired.getOrDefault(id, "");
                     var arm = p.normal(id);
                     var fork = s.flanks.forks.get(id);
@@ -130,16 +159,13 @@ public final class StationDiff {
                 }
                 case STOCK -> {
                     var members = p.plan.members.getOrDefault(id, List.of());
-                    String use = s.stockUse.getOrDefault(id, "");
                     put(
                             map,
                             id,
                             name,
                             "股道边界",
-                            name + "/" + members + "/" + use,
+                            name + "/" + members,
                             name
-                                    + " "
-                                    + use
                                     + " "
                                     + members.stream()
                                             .map(k -> name(p, k))
@@ -173,17 +199,13 @@ public final class StationDiff {
                     id,
                     name(p, id),
                     "线路制式",
-                    s.line(id)
-                            + "/"
-                            + s.use(id)
+                    s.use(id)
                             + "/"
                             + a
                             + "/"
                             + e.receivingBand()
                             + "/"
-                            + e.departingBand()
-                            + "/"
-                            + (e.approvalId() == null ? "" : e.approvalId()),
+                            + e.departingBand(),
                     detail);
             put(
                     map,
@@ -197,7 +219,8 @@ public final class StationDiff {
                             + (a.axle() && terminal != null ? terminal.named("") : "")
                             + "/"
                             + e.issue(),
-                    e.issue().isEmpty() ? a.components() : e.issue());
+                    (terminal == null ? "未采到端子箱" : "站间外线端子箱 " + terminal.id().toString().substring(0, 8))
+                            + " · " + (e.issue().isEmpty() ? a.components() : e.issue()));
         }
         var outward = new LinkedHashMap<String, List<Way>>();
         for (var w : p.plan.ways.values()) {
@@ -228,7 +251,7 @@ public final class StationDiff {
                         id,
                         name,
                         "发车显示",
-                        profile + "/" + s.use(w.to()) + "/" + s.line(w.to()),
+                        profile + "/" + s.use(w.to()),
                         s.title(w.to())
                                 + " "
                                 + profile.equipment().title
@@ -287,7 +310,7 @@ public final class StationDiff {
         keys.addAll(proposed.keySet());
         for (String key : keys) {
             Fact a = old.get(key), b = proposed.get(key);
-            if (a != null && b != null && a.value.equals(b.value)) continue;
+            if (a != null && b != null && sameFact(a, b)) continue;
             Fact f = b == null ? a : b;
             String id = f.id;
             boolean route = ROUTE.equals(f.field);
@@ -343,6 +366,15 @@ public final class StationDiff {
         if (c.type != Type.CONFLICT || !c.optional) return;
         selected.remove(c.key);
         if (!retained.add(c.key)) retained.remove(c.key);
+    }
+
+    String changedTurnout() {
+        for (var change : changes) {
+            if (change.before == null || change.after == null) continue;
+            if (change.after.field.equals("道岔出口") || change.after.field.equals("定位与双动"))
+                return change.after.name;
+        }
+        return "";
     }
 
     public boolean keeping(Change c) {

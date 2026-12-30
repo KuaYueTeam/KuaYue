@@ -302,6 +302,13 @@ final class KuaYueOsScreen extends ModularUIScreen {
         }
     }
 
+    // The public CRT shares the shell renderer but never reads a bystander's pointer or ticks an app.
+    void paintMonitor(GuiGraphics g, float partialTick) {
+        pointerX = pointerY = -1;
+        mouseDown = false;
+        paint(g, partialTick);
+    }
+
     private void paint(GuiGraphics g, float partialTick) {
         KuaYueDesktop.monitor(width, height).draw(g);
         int background = switch (page) {

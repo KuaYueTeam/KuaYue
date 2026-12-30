@@ -166,6 +166,7 @@ public final class InstrumentViews {
     }
 
     private static final class Radio implements View {
+        private String fault = "";
         private final BiConsumer<String, Integer> send;
         private CirSession.View view = CirSession.View.empty();
 
@@ -183,10 +184,11 @@ public final class InstrumentViews {
 
         public void update(CabPackets.Instrument snapshot) {
             view = CirInstrument.view(snapshot.data());
+            fault = snapshot.data().getString("EquipmentFault");
         }
 
         public void draw(GuiGraphics g) {
-            CirLayout.draw(g, view);
+            CirLayout.draw(g, view, fault);
         }
 
         public void click(float x, float y) {

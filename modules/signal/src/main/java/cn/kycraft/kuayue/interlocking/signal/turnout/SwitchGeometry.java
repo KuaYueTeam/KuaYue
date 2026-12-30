@@ -15,6 +15,10 @@ public record SwitchGeometry(
     static final int MAX_DRIVES = Integer.SIZE;
     private static final double ANGLE_EPSILON = 1e-6;
 
+    public SwitchGeometry withNormal(int exit) {
+        return new SwitchGeometry(site, stem, exits, exit);
+    }
+
     public int count() {
         return exits.size() - 1;
     }
@@ -84,8 +88,12 @@ public record SwitchGeometry(
                 if (Math.abs(skew.get(arms.get(i))) + ANGLE_EPSILON
                         < Math.abs(skew.get(arms.get(normal)))) normal = i;
             }
-            return new SwitchGeometry(
+            var found = new SwitchGeometry(
                     site, candidate.getKey().getLocation(), List.copyOf(arms), normal);
+            // The normal exit is a field property once a turnout is installed.
+            var installed = LogicalTurnout.at(graph, site);
+            int logical = installed == null ? -1 : installed.normalExit();
+            return logical >= 0 && logical < arms.size() ? found.withNormal(logical) : found;
         }
         return null;
     }

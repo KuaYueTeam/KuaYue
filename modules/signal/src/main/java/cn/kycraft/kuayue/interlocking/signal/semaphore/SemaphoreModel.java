@@ -67,6 +67,8 @@ public final class SemaphoreModel implements AutoCloseable {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     private static final ResourceLocation BASIS = model("semaphore_basis");
+    private static final ResourceLocation HIGH_POST = model("semaphore_high_post");
+    private static final ResourceLocation BACKBOARD = model("semaphore_backboard");
     private static final ResourceLocation BASIS_WIDE = model("semaphore_basis_wide");
     private static final ResourceLocation CTRL_BOX = model("semaphore_ctrl_box");
     private static final ResourceLocation CTRL_BOX_2 = model("semaphore_ctrl_box2");
@@ -137,6 +139,8 @@ public final class SemaphoreModel implements AutoCloseable {
     private final SceneModels.Entry entry;
     private final WorldDisplayScene root;
     private final ModelDisplayTarget basis;
+    private final ModelDisplayTarget highPost;
+    private final UmlPreviewSource highSource;
     private final ModelDisplayTarget basisWide;
     private final ModelDisplayTarget ctrlBox;
     private final ModelDisplayTarget smallCtrlBox;
@@ -200,6 +204,8 @@ public final class SemaphoreModel implements AutoCloseable {
         entry = position == null ? null : (sharedScene == null ? ownedScene : sharedScene).add(root, position);
         basisSource = source(BASIS);
         basisWideSource = source(BASIS_WIDE);
+        highSource = source(HIGH_POST);
+        highPost = staticPart(highSource, new Matrix4f());
         basis = staticPart(basisSource, new Matrix4f());
         basisWide = staticPart(basisWideSource, new Matrix4f());
         this.ctrlBox = staticPart(source(CTRL_BOX), new Matrix4f());
@@ -365,16 +371,17 @@ public final class SemaphoreModel implements AutoCloseable {
     }
 
     private void applyDisplay() {
-        basis.visible(!display.isDual());
+        boolean side = display instanceof SignalInstallationDisplay d && d.sideMounted();
+        highPost.visible(side);
+        basis.visible(!display.isDual() && !side);
         basisWide.visible(display.isDual());
         for (WorldDisplayScene head : lightHeads) root.remove(head);
         lightHeads.clear();
         previewBulbs.clear();
         flashingLenses.clear();
         lampHandles.clear();
-        float leftX = display.isDual() ? -DUAL_POLE_X_PX / 16f : 0f;
-        addPole(leftX, display.getLeftCount(), true);
-        if (display.isDual()) addPole(DUAL_POLE_X_PX / 16f, display.getRightCount(), false);
+        addPole(display.getLeftCount(), true);
+        if (display.isDual()) addPole(display.getRightCount(), false);
         if (display instanceof SignalInstallationDisplay installed && installed.indicatorMask() != 0)
             addIndicator(installed);
         // The whole assembly (base, heads, boxes and their lights) follows the yaw.
@@ -422,18 +429,27 @@ public final class SemaphoreModel implements AutoCloseable {
         root.add(group);
     }
 
-    private void addPole(float x, int count, boolean leftOrRight) {
-        float yOffsetPx = display.getYOffset();
-        float liftPx = alignmentLift(leftOrRight);
+    private void addPole(int count, boolean leftOrRight) {
         for (int index = 0; index < count; index++) {
             LightDisplayModel light = display.getLight(index, leftOrRight);
             if (light == null) continue;
             LightType type = effectiveType(light);
             var installed = display instanceof SignalInstallationDisplay d ? d : null;
-            int gap = installed == null ? 0 : installed.groupLift(index, leftOrRight);
+            var centre = headCenter(display, index, leftOrRight);
             WorldDisplayScene head = new WorldDisplayScene();
-            head.transform(new Matrix4f().translation(x,
-                    (FIRST_LIGHT_Y_PX + yOffsetPx + liftPx + gap + index * LIGHT_PITCH_PX) / 16f, 0f));
+            head.transform(new Matrix4f().translation((float) centre.x, (float) centre.y - 3f / 16f, 0f));
+            if (installed != null) {
+                int size = installed.backboardSize(index, leftOrRight);
+                if (size > 0) {
+                    float span = (size - 1) * LIGHT_PITCH_PX;
+                    head.add(new ModelDisplayTarget(source(BACKBOARD))).transform(new Matrix4f()
+                            .translation(0, (3 + span / 2) / 16f, 0)
+                            .scale(display.isDual() ? .7f : 1, (span + 9) / 9, 1));
+                    if (installed.sideMounted())
+                        head.add(new ModelDisplayTarget(source(INDICATOR_MOUNT))).transform(new Matrix4f()
+                                .translation(3f / 16f, 3f / 16f, .5f / 16f).scale(7, 1.2f, 1));
+                }
+            }
             head.add(new ModelDisplayTarget(source(LIGHT)));
             var lamp = installed == null ? null : installed.lens(index, leftOrRight);
             if (lamp == null || lamp.color() != SignalConfiguration.Color.K) {
@@ -483,30 +499,29 @@ public final class SemaphoreModel implements AutoCloseable {
     /** Root-space centre of one head, matching the placement in {@link #addPole}; used by UI labels. */
     static Vec3 headCenter(LowerSemaphoreDisplayModel display, int index, boolean leftOrRight) {
         float x = display.isDual() ? (leftOrRight ? -DUAL_POLE_X_PX : DUAL_POLE_X_PX) / 16f : 0f;
-        float liftPx = 0f;
-        if (display.isDual() && display.isAlignHead()) {
-            int tallCount = Math.max(display.getLeftCount(), display.getRightCount());
-            int count = leftOrRight ? display.getLeftCount() : display.getRightCount();
-            liftPx = (tallCount - count) * LIGHT_PITCH_PX;
+        int gap = 0;
+        if (display instanceof SignalInstallationDisplay d) {
+            if (d.sideMounted()) x = -5.5f / 16f;
+            gap = d.groupLift(index, leftOrRight);
         }
-        // Heads are 6 px tall, so the centre sits 3 px above the head's bottom edge.
-        float y = (FIRST_LIGHT_Y_PX + display.getYOffset() + liftPx + index * LIGHT_PITCH_PX + 3f) / 16f;
+        float y = (FIRST_LIGHT_Y_PX + display.getYOffset() + alignmentLift(display, leftOrRight)
+                + gap + index * LIGHT_PITCH_PX + 3f) / 16f;
         return new Vec3(x, y, 0d);
     }
 
-    private float columnHeight(boolean left) {
+    private static float columnHeight(LowerSemaphoreDisplayModel display, boolean left) {
         if (display instanceof SignalInstallationDisplay d) return d.fullHeight(left, (int) LIGHT_PITCH_PX);
         return (left ? display.getLeftCount() : display.getRightCount()) * LIGHT_PITCH_PX;
     }
 
-    private float alignmentLift(boolean left) {
+    private static float alignmentLift(LowerSemaphoreDisplayModel display, boolean left) {
         if (!display.isDual() || !display.isAlignHead()) return 0;
-        return Math.max(0, columnHeight(!left) - columnHeight(left));
+        return Math.max(0, columnHeight(display, !left) - columnHeight(display, left));
     }
 
     private float poleOffset(boolean left) {
         int count = left ? display.getLeftCount() : display.getRightCount();
-        return display.getYOffset() + alignmentLift(left) + columnHeight(left) - count * LIGHT_PITCH_PX;
+        return display.getYOffset() + alignmentLift(display, left) + columnHeight(display, left) - count * LIGHT_PITCH_PX;
     }
 
     /**
@@ -524,7 +539,8 @@ public final class SemaphoreModel implements AutoCloseable {
             lastRightK = stretch(wide, "pole_l", display.getRightCount(), poleOffset(false), lastRightK, changed);
             lastWideInstance = wide;
         } else {
-            ModelInstance single = basisSource.instance();
+            ModelInstance single = display instanceof SignalInstallationDisplay d && d.sideMounted()
+                    ? highSource.instance() : basisSource.instance();
             if (single == null) return;
             lastSingleK = stretch(single, "pole", display.getLeftCount(), poleOffset(true), lastSingleK,
                     single != lastSingleInstance);

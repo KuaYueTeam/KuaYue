@@ -33,16 +33,9 @@ class AxleBlockTest {
                         .orElseThrow()
                         .getKey();
         String fId = inst.children().get(fRole).target();
-        for (var driver : p.combinations.drivers.getOrDefault(new Page(fId, "#ZQA"), List.of())) {
-            var g = p.graph(driver);
-            var out = g.output();
-            int slot = out.bindings.indexOf("#ZQA");
-            if (slot >= 0) {
-                int srcId = out.sources.get(slot);
-                var src = g.nodes.stream().filter(n -> n.id == srcId).findFirst().orElse(null);
-                if (src != null && src.op == LogicGraph.Op.READ) return src.target;
-            }
-        }
+        var g = p.graph(new Page(fId, "#ZQA"));
+        var src = g.get(g.output().sources.getFirst());
+        if (src != null && src.op == LogicGraph.Op.READ) return src.target;
         throw new AssertionError("missing ZQA button for signal " + signalId);
     }
 

@@ -30,7 +30,6 @@ final class RouteAnnotations {
         if (bound.size() != 1)
             result.id = null; // The inferred section receives a deterministic identity.
         result.mileage.clear();
-        result.centres.clear();
         result.references.clear();
         result.declarations.clear();
         for (var visit : matching) {
@@ -42,7 +41,6 @@ final class RouteAnnotations {
                                             && p.point != null
                                             && !offsets(path, p.point).isEmpty();
             collect(result.mileage, route.mileage, applies, MileageMark::copy);
-            collect(result.centres, route.centres, applies, Located::copy);
             collect(result.references, route.references, applies, MileageReference::copy);
             collect(
                     result.declarations,

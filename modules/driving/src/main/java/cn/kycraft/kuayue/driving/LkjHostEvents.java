@@ -132,6 +132,9 @@ public final class LkjHostEvents {
     /** Non-retained voice request. Playback assets are optional. */
     public record Voice(UUID hostId, String phrase) {}
     public static final CarriageEventBus.Type<Voice> VOICE = type("voice", Voice.class, false);
+    /** A confirmed mismatch prompts the driver without changing the route selection. */
+    public static final CarriageEventBus.Type<String> ROUTE_WARNING =
+            type("route_warning", String.class, false);
 
     public record Startup(UUID hostId, boolean filesValid) {}
 

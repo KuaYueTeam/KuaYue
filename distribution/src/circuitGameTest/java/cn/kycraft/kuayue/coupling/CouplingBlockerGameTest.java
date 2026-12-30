@@ -53,6 +53,9 @@ public final class CouplingBlockerGameTest {
     public static void couplingAllowsCrossOwnerAndNonOwnerOperationsWithoutPermissionChecks(GameTestHelper h) {
         Train trainA = makeTrain(h.getLevel(), OWNER_A, 1);
         Train trainB = makeTrain(h.getLevel(), OWNER_B, 2);
+        var ids = new java.util.IdentityHashMap<Carriage, Integer>();
+        trainA.carriages.forEach(car -> ids.put(car, car.id));
+        trainB.carriages.forEach(car -> ids.put(car, car.id));
         List<UUID> registeredIds = new ArrayList<>();
         try {
             Create.RAILWAYS.addTrain(trainA);
@@ -82,6 +85,7 @@ public final class CouplingBlockerGameTest {
                     Create.RAILWAYS, trainA.id, splitId, 1, false);
             h.assertTrue(split != null && trainA.carriages.size() == 2 && split.carriages.size() == 1,
                     "Divide succeeds cleanly");
+            ids.forEach((car, id) -> h.assertTrue(car.id == id, "Create carriage ID changed during regrouping"));
         } finally {
             for (UUID id : registeredIds) {
                 Create.RAILWAYS.removeTrain(id);

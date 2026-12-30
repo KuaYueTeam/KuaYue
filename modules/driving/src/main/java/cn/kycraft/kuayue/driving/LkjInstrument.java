@@ -362,8 +362,7 @@ public final class LkjInstrument implements InstrumentRuntime {
         String error = host.deviceError(deviceId());
         if (!error.isEmpty()) return error;
         if (!host.hasAuthority(deviceId())) return "屏显未绑定或无操作权";
-        if (!host.stoppedForMaintenance()) return "停车后方可维护主机文件";
-        return "";
+        return host.fileMaintenanceError();
     }
 
     public void openMaintenance(ServerPlayer player) {
@@ -426,11 +425,14 @@ public final class LkjInstrument implements InstrumentRuntime {
         var view =
                 LkjDisplayData.View.of(
                         monitoringState(), session, context != null, observedSpeed());
+        var route = state.display.route().withCorrection(state.display.correction(now));
+        if (context == null || !context.hasController()) route = route.withFault("机车控制器故障！");
+        else if (host() == null) route = route.withFault("监控主机通信故障！");
         view =
                 new LkjDisplayData.View(
                         view.dashboard(),
                         state.display.curve(),
-                        state.display.route().withCorrection(state.display.correction(now)),
+                        route,
                         session.maintenance.view(),
                         state.display.history());
         var hosts =
@@ -521,6 +523,8 @@ public final class LkjInstrument implements InstrumentRuntime {
     }
 
     public Status status() {
+        if (context == null || !context.hasController())
+            return new Status(Lamp.FAULT, "机车控制器故障！", Long.MIN_VALUE);
         var host = host();
         return host == null
                 ? new Status(Lamp.FAULT, "未接通监控主机", Long.MIN_VALUE)

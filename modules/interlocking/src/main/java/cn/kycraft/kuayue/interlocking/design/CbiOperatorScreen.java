@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.client.ui.ComputerWorkspace;
 import cn.kycraft.kuayue.dispatch.client.DmisStationPanel;
 import cn.kycraft.kuayue.storage.VolumeFile;
 import static cn.kycraft.kuayue.client.ui.DeskPaint.*;
@@ -279,7 +280,7 @@ final class CbiOperatorScreen {
     static ModularUI build(Player player) {
         var panel = new CbiOperatorScreen(player, false, player::closeContainer);
         var ui =
-                ModularUI.of(UI.of(panel.root, List.of(), size -> size), player)
+                new ComputerWorkspace(UI.of(panel.root, List.of(), size -> size), player)
                         .shouldCloseOnEsc(false)
                         .shouldCloseOnKeyInventory(false);
         ui.setAllowDebugMode(false);

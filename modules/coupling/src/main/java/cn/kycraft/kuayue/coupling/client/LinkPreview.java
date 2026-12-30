@@ -94,7 +94,7 @@ public final class LinkPreview {
             var state = mc.level.getBlockState(pos);
             if (state.getBlock() instanceof EndFittingBlock)
                 return SocketHit.fixed(
-                        mc.level, pos, EndFittingBlock.aimed(state, pos, block.getLocation()));
+                        mc.level, pos, EndFittingBlock.aimed(state, pos, block.getLocation()), block.getLocation());
         }
         return null;
     }

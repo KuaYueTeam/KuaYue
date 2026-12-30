@@ -79,9 +79,17 @@ public class CabPortGameTest {
                                             .get()
                                             .defaultBlockState()
                                             .setValue(CabBlock.FACING, direction));
+                            var desk = (CabBlockEntity) level.getBlockEntity(console);
+                            var data = desk.controlData();
+                            data.put("DriverKey", CabModule.KEY.toStack().save(level.registryAccess()));
+                            desk.controlData(data);
+                            var unit = MonitorModule.CONTROLLER.get();
+                            var pos = console.above();
+                            level.setBlockAndUpdate(pos, unit.defaultBlockState());
+                            unit.setPlacedBy(level, pos, level.getBlockState(pos), null, unit.asItem().getDefaultInstance());
                             level.addFreshEntity(
                                     new SuperGlueEntity(
-                                            level, new AABB(bogey).minmax(new AABB(console))));
+                                            level, new AABB(bogey).minmax(new AABB(pos))));
                             station[0].assemble(UUID.randomUUID());
                             station[0].exitAssemblyMode();
                         })
@@ -96,7 +104,8 @@ public class CabPortGameTest {
                                     !cab[0].cabs().isEmpty(),
                                     "mounted cab discovered without opening UI");
                             cabId[0] = cab[0].cabs().iterator().next();
-                            manager.circuit().selectCab(cabId[0]);
+                            helper.assertTrue(manager.circuit().devices().stream().anyMatch(d ->
+                                    d.id().equals(cabId[0]) && d.selected()), "mounted key selects its own cab");
                             protection[0] =
                                     manager.circuit()
                                             .registerMonitor(UUID.randomUUID(), "GameTest monitor");

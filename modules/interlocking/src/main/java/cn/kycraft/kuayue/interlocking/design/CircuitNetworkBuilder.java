@@ -52,39 +52,7 @@ final class CircuitNetworkBuilder {
                                 }
                             });
                 });
-        model.neighbors.forEach(
-                (e, other) -> {
-                    String owner = e.owner(), peer = other.owner();
-                    if (owner.compareTo(peer) > 0
-                            || owner.equals(peer) && e.leg().compareTo(other.leg()) >= 0) return;
-                    var here = model.mount(owner).terminal(e.leg());
-                    var there = model.mount(peer).terminal(other.leg());
-                    if (here == null || there == null) return;
-                    model.p
-                            .edits
-                            .buses
-                            .get(model.parents.get(owner))
-                            .bundles
-                            .forEach(
-                                    (bundle, fields) -> {
-                                        var required = GraphType.Bundle.bits(fields);
-                                        for (var id : List.of(owner, peer)) {
-                                            var board = model.board(id);
-                                            if (board == null) return;
-                                            var c = board.circuits.get(bundle);
-                                            if (c == null
-                                                    || !c.bundle
-                                                    || !GraphType.Bundle.bits(c.fields)
-                                                            .equals(required)) return;
-                                        }
-                                        for (var f : fields)
-                                            network.join(
-                                                    new Page(owner, tap(bundle, pin(here, f))),
-                                                    new Page(peer, tap(bundle, pin(there, f))),
-                                                    null,
-                                                    false);
-                                    });
-                });
+        model.p.edits.diagram.wire(model, network);
         return network;
     }
 }

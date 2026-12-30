@@ -83,7 +83,7 @@ public final class PaperMileage {
     PaperMileage(List<Calibration> marks, int sign, Axis axis) {
         this.marks =
                 marks.stream().sorted(Comparator.comparingDouble(Calibration::distance)).toList();
-        this.sign = sign < 0 ? -1 : 1;
+        this.sign = Integer.signum(sign);
         this.axis = axis;
     }
 
@@ -92,9 +92,17 @@ public final class PaperMileage {
         for (var m : r.mileage) {
             if (m.pending) continue;
             var at = offsets(path, m.point);
-            if (!at.isEmpty()) out.add(new Calibration(at.getFirst(), m.millimetres));
+            if (at.isEmpty()) continue;
+            out.add(new Calibration(at.getFirst(), m.millimetres));
+            if (m.after != null) out.add(new Calibration(at.getFirst(), m.after));
         }
         return out;
+    }
+
+    public static PaperMileage between(List<Leg> path, long start, long end) {
+        var axis = Axis.of(path);
+        return new PaperMileage(List.of(new Calibration(0, start), new Calibration(axis.length(), end)),
+                Long.compare(end, start), axis);
     }
 
     static PaperMileage local(Route r) {
@@ -104,7 +112,7 @@ public final class PaperMileage {
                 calibration(r, path).stream()
                         .map(m -> new Calibration(axis.position(m.distance), m.mm))
                         .toList(),
-                r.service.direction().sign,
+                r.sign(),
                 axis);
     }
 
@@ -118,7 +126,8 @@ public final class PaperMileage {
         for (var mark : marks) {
             if (mark.distance > distance + EPS) break;
             if (Math.abs(distance - mark.distance) <= EPS) before = after;
-            after = mark.mm + direction(mark) * Math.round((distance - mark.distance) * 1000);
+            after = direction(mark) == 0 && Math.abs(distance - mark.distance) > EPS ? null
+                    : mark.mm + direction(mark) * Math.round((distance - mark.distance) * 1000);
         }
         if (after != null) return new Reading(before, after);
         Reference prior = null;
@@ -160,6 +169,7 @@ public final class PaperMileage {
             var mark = marks.get(i);
             double end =
                     i + 1 < marks.size() ? marks.get(i + 1).distance : Double.POSITIVE_INFINITY;
+            if (direction(mark) == 0 && mm != mark.mm) continue;
             double d = mark.distance + direction(mark) * (mm - mark.mm) / 1000d;
             if (d >= mark.distance - EPS && d <= end + EPS && axis.firstDistance(d).isPresent())
                 found.add(d);

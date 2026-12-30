@@ -86,19 +86,10 @@ class SectionEmergencyRelease6502Test {
 
     private static String zraForQ(InterlockingProject p, String qId) {
         String fId = p.edits.instances.get(qId).children().get(roleKey(p, qId, "F")).target();
-        return p.combinations.drivers.getOrDefault(new Page(fId, "#ZRA"), List.of()).stream()
-                .flatMap(
-                        pg -> {
-                            var g = p.graph(pg);
-                            int slot = g.output().bindings.indexOf("#ZRA");
-                            if (slot < 0) return java.util.stream.Stream.empty();
-                            int srcId = g.output().sources.get(slot);
-                            return g.nodes.stream()
-                                    .filter(n -> n.id == srcId && n.op == Op.READ)
-                                    .map(n -> n.target);
-                        })
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("Missing ZRA button for F " + fId));
+        var g = p.graph(new Page(fId, "#ZRA"));
+        var button = g.get(g.output().sources.getFirst());
+        assertEquals(Op.READ, button.op);
+        return button.target;
     }
 
     private static void step(DesignTrial trial, InterlockingProject p, int ticks) {
@@ -370,18 +361,23 @@ class SectionEmergencyRelease6502Test {
         String cbiJsbj = Td5Layout.elementId(docAId, "cbi_test", "JSBJ");
         a.edits.panels.get(docAId).elements().put(cbiFsbj, new Td5Layout.Element("CBI FSBJ", Td5Layout.Role.BUTTON, "cbi_test"));
         a.edits.panels.get(docAId).elements().put(cbiJsbj, new Td5Layout.Element("CBI JSBJ", Td5Layout.Role.BUTTON, "cbi_test"));
-        var pages = StationWiring6502.bindingPages(a, "CBI", "CBI 测试输入", Set.of(rig.b2A()));
-        var bindPage = pages.get(rig.b2A());
-        var g = a.graph(bindPage);
-        var out = g.output();
-        var rFsbj = g.add(Op.READ, cbiFsbj, "按下", 10, 10);
-        var nFsbj = g.add(Op.NOT, "", "", 180, 10);
-        g.wire(rFsbj.id, nFsbj, 0);
-        g.wire(nFsbj.id, out, out.bindings.indexOf("#fsbjClear"));
-        var rJsbj = g.add(Op.READ, cbiJsbj, "按下", 10, 110);
-        g.wire(rJsbj.id, out, out.bindings.indexOf("#jsbjSet"));
-        g.wire(rJsbj.id, out, out.bindings.indexOf("#jsbjHold"));
-        a.edits.graphs.put(bindPage.id(), g);
+        for (var key : List.of("#fsbjClear", "#jsbjSet", "#jsbjHold")) {
+            var page = new Page(rig.b2A(), key);
+            var g = a.graph(page).copy();
+            var sink = g.output();
+            boolean clear = key.equals("#fsbjClear");
+            int button = g.add(Op.READ, clear ? cbiFsbj : cbiJsbj, "按下", 10, 10).id;
+            if (clear) {
+                var invert = g.add(Op.NOT, "", "", 180, 10);
+                g.wire(button, invert, 0);
+                button = invert.id;
+            }
+            var gate = g.add(a.combinations.inputs.get(page.id()).all() ? Op.AND : Op.OR, "", "", 350, 10);
+            g.wire(sink.sources.getFirst(), gate, 0);
+            g.wire(button, gate, 1);
+            g.wire(gate.id, sink, 0);
+            a.edits.graphs.put(page.id(), g);
+        }
         a.rebuild();
 
         var ex = Station64DTest.exchange(rig);
