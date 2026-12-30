@@ -1379,5 +1379,11 @@
         13,
         14,
         15
-    ]
+    ],
+    "lattice": {
+        "version": 1,
+        "bones": [],
+        "bindings": [],
+        "emitters": []
+    }
 }

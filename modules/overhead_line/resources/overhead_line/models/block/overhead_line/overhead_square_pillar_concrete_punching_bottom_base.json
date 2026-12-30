@@ -174,5 +174,11 @@
                 17
             ]
         }
-    ]
+    ],
+    "lattice": {
+        "version": 1,
+        "bones": [],
+        "bindings": [],
+        "emitters": []
+    }
 }
