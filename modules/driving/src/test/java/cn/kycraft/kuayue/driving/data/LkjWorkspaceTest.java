@@ -22,6 +22,13 @@ class LkjWorkspaceTest {
         final WorkVolume volume = new PathWorkVolume(UUID.randomUUID(), root);
         final WorkFiles card = new WorkFiles();
         boolean valid = true;
+        int deletes;
+
+        public void deleteCardFiles(Set<String> names) {
+            validateCard();
+            deletes++;
+            names.forEach(card::delete);
+        }
         List<SurveyDocument> drawings = List.of();
 
         public WorkVolume volume() {
@@ -88,16 +95,70 @@ class LkjWorkspaceTest {
     }
 
     @Test
+    void pairedNumberEditIsOneRevisionAndUndoRestoresBothNumbers() throws Exception {
+        var host = new Host();
+        var w = new LkjWorkspace(host, false);
+        var p = cn.kycraft.kuayue.interlocking.survey.LkjReverseJourneyTest.fixture();
+        w.project = p;
+        var id = p.journeys().getFirst().id();
+        w.execute(new LkjWorkspace.Request(1, 0, RENUMBER, id, List.of("20", "20"), null, null));
+        assertTrue(w.snapshot().failed());
+        assertEquals(p, w.snapshot().project());
+        var cmd = new LkjWorkspace.Request(2, 0, RENUMBER, id, List.of("20", ""), null, null);
+        var codec = cn.kycraft.kuayue.driving.workspace.LkjWorkspaceCodec.writeRequest(cmd);
+        w.execute(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceCodec.readRequest(codec));
+        assertFalse(w.snapshot().failed());
+        assertEquals(1, w.snapshot().revision());
+        assertTrue(w.snapshot().project().reverseOf(id).orElseThrow().inactive());
+        assertEquals(20, w.snapshot().project().journey(id).orElseThrow().number());
+        w.execute(new LkjWorkspace.Request(3, 0, RENUMBER, id, List.of("31", "32"), null, null));
+        assertTrue(w.snapshot().conflict());
+        act(w, 4, UNDO);
+        assertEquals(p, w.snapshot().project());
+    }
+
+    @Test
     void requestsAreOrderedAndSessionsAreIndependent() {
         var host = new Host();
         var first = new LkjWorkspace(host, false);
         var second = new LkjWorkspace(host, false);
         act(first, 2, NEW, "A", "a/project.nbt");
-        act(first, 1, NEW, "stale", "stale/project.nbt");
+        act(first, 1, CHECK);
+        act(first, 2, NEW, "stale", "stale/project.nbt");
         assertEquals("A", first.snapshot().project().name());
         assertEquals(2, first.snapshot().sequence());
         assertEquals("", second.snapshot().project().name());
         assertNotEquals(first.snapshot().project().id(), second.snapshot().project().id());
+    }
+
+    @Test
+    void operatorsShareOneActionOrderAndOneResultDialog() {
+        var workspace = new LkjWorkspace(new Host(), false);
+        var a = new cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient(workspace::execute);
+        var b = new cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient(workspace::execute);
+        var initial = workspace.snapshot();
+        a.accept(initial);
+        b.accept(initial);
+        // Both operators are looking at the same state when they click.
+        a.action(CHECK, null);
+        b.action(CHECK, null);
+        assertEquals(2, workspace.snapshot().sequence());
+        assertFalse(workspace.dismiss(1));
+        assertFalse(workspace.dismissed());
+        for (var viewer : List.of(a, b)) {
+            viewer.onDismiss(workspace::dismiss);
+            viewer.accept(workspace.snapshot(), workspace.lastRequest(), workspace.dismissed());
+            assertEquals(2, viewer.view.sequence());
+            assertEquals(CHECK, viewer.view.operation());
+            assertFalse(viewer.dismissed());
+        }
+        b.dismiss();
+        a.accept(workspace.snapshot(), workspace.lastRequest(), workspace.dismissed());
+        assertTrue(a.dismissed());
+        assertFalse(workspace.dismiss(2));
+        a.action(CHECK, null);
+        assertEquals(3, workspace.snapshot().sequence());
+        assertFalse(workspace.dismissed());
     }
 
     @Test
@@ -358,7 +419,7 @@ class LkjWorkspaceTest {
     @Test
     void unsupportedLkjProjectVersionIsRejected() {
         var file = LkjDataCodec.writeProject(LkjFilePipelineTest.project());
-        file.putInt("version", 999);
+        file.putInt("SchemaVersion", 999);
         assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readProject(file));
     }
 
@@ -414,5 +475,75 @@ class LkjWorkspaceTest {
         act(ws, 3, NOTICE_FILES);
         assertNull(ws.snapshot().chart());
         assertFalse(ws.snapshot().failed());
+    }
+
+    @Test
+    void writingPinsTheBatchAcrossAConcurrentRecompileAndDeletesOnce() throws Exception {
+        var host = new Host();
+        var p = LkjFilePipelineTest.project();
+        var service = new LkjProjectService(host.volume);
+        String path = "lkj/test/draft.nbt", dir = p.outputDirectory();
+        assertTrue(service.compile(path, p).published());
+        var card = new LkjWorkspace(host, true);
+        act(card, 1, OPEN, path);
+        assertTrue(card.snapshot().failed());
+        act(card, 2, COMPILE);
+        assertTrue(card.snapshot().failed());
+        act(card, 3, DISK, dir);
+        var files = LkjDataCodec.FILES.toArray(String[]::new);
+        var original = host.volume.read(dir + "/" + files[2]);
+        act(card, 4, WRITE_CARD, files);
+        assertTrue(card.busy());
+        card.step();
+        assertTrue(service.compile(path, p).published());
+        assertFalse(Arrays.equals(original, host.volume.read(dir + "/" + files[2])));
+        card.step();
+        card.step();
+        assertFalse(card.busy());
+        assertFalse(card.snapshot().failed());
+        assertTrue(LkjDataCodec.load(host.card).valid());
+        assertArrayEquals(original, host.card.read(files[2]).orElseThrow().bytes());
+        act(card, 5, DELETE_CARD, files[2], files[2], files[1]);
+        assertEquals(1, host.deletes);
+        assertEquals(1, host.card.list().size());
+    }
+
+    @Test
+    void conflictingFileNamesDoNotTouchTheExistingOutput() throws Exception {
+        var host = new Host();
+        var service = new LkjProjectService(host.volume);
+        var project = LkjFilePipelineTest.project();
+        var directory = project.outputDirectory();
+        assertTrue(service.compile(directory + "/工程.nbt", project).published());
+        for (var name : LkjDataCodec.FILES) {
+            var path = directory + "/" + name;
+            var original = host.volume.read(path);
+            assertThrows(java.io.IOException.class, () -> service.compile(path, project));
+            assertArrayEquals(original, host.volume.read(path));
+        }
+        service.save("lkj/elsewhere/2KDATA.DAT", project);
+    }
+
+    @Test
+    void rejectsWrongElementTypesAndUnknownBatchFormats() throws Exception {
+        var files = LkjDataCodec.compile(LkjFilePipelineTest.project());
+        var name = "2KDATA.DAT";
+        var tag = LkjDataCodec.decompress(files.read(name).orElseThrow().bytes());
+        var wrong = new net.minecraft.nbt.ListTag();
+        wrong.add(net.minecraft.nbt.StringTag.valueOf("invalid"));
+        var invalid = tag.copy();
+        invalid.getList("routes", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).put("grades", wrong);
+        files.put(name, LkjDataCodec.compress(invalid));
+        assertFalse(LkjDataCodec.load(files).valid());
+        tag.putInt("SchemaVersion", 999);
+        files.put(name, LkjDataCodec.compress(tag));
+        assertFalse(LkjDataCodec.load(files).valid());
+        var area = LkjDataCodec.writeFileArea(files);
+        area.put("files", wrong);
+        assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readFileArea(area));
+        var duplicate = LkjDataCodec.writeFileArea(files);
+        var rows = duplicate.getList("files", net.minecraft.nbt.Tag.TAG_COMPOUND);
+        rows.add(rows.getFirst().copy());
+        assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.readFileArea(duplicate));
     }
 }

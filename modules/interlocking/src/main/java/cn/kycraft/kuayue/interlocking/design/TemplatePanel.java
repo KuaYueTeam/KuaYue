@@ -27,7 +27,6 @@ final class TemplatePanel {
     private String filter = "", chosen = "";
     private boolean preview;
     boolean running;
-    private DesignWorkspace.Document pending;
 
     TemplatePanel(DesignLayout ui) {
         this.ui = ui;
@@ -63,6 +62,7 @@ final class TemplatePanel {
                             category.setSelected("全部分类", false);
                             chosen = "";
                             preview = false;
+                            if (EXCHANGE.equals(v)) exchange();
                             refresh();
                         });
         category.setSelected("全部分类", false).setOnValueChanged(v -> refresh());
@@ -109,11 +109,15 @@ final class TemplatePanel {
 
     private void send(DesignApplication.Operation op, String name, byte[] data) {
         if (ui.busy()) throw new IllegalArgumentException("请等待当前操作完成");
-        DesignMenu.send(ui.player, op, name, data);
-        ui.waiting = true;
+        ui.disk.send(op, name, data);
+    }
+
+    private void exchange() {
+        ui.disk.pick(IMPORT_TEMPLATE, "打开交换模板", null, path -> send(IMPORT_TEMPLATE, path, new byte[0]));
     }
 
     void reload() {
+        if (EXCHANGE.equals(source.getValue())) { exchange(); return; }
         ui.attempt(() -> send(LIBRARY, "", new byte[0]));
     }
 
@@ -122,13 +126,6 @@ final class TemplatePanel {
             catalog = result.catalog();
             preview = false;
         }
-        if (pending != null && result.stored()) {
-            if (pending == ui.root.current) ui.modified(false);
-            else pending.session.modified(false);
-            source.setSelected(PERSONAL, false);
-            chosen = pending.data().edits.draft.uuid;
-        }
-        pending = null;
     }
 
     void refreshMap() {
@@ -189,10 +186,8 @@ final class TemplatePanel {
                                 () ->
                                         ui.attempt(
                                                 () ->
-                                                        send(
-                                                                EXPORT_TEMPLATE,
-                                                                "",
-                                                                TemplateLibrary.encode(pack))));
+                                                        ui.disk.pick(EXPORT_TEMPLATE, "导出组合模板", pack.main().name,
+                                                                path -> send(EXPORT_TEMPLATE, path, TemplateLibrary.encode(pack)))));
         if (EXCHANGE.equals(src))
             m.leaf(
                     "导入本机库",
@@ -261,8 +256,7 @@ final class TemplatePanel {
                     var t = new CombinationTemplate();
                     t.id = "C" + (catalog.personal().size() + 1);
                     t.name = name;
-                    open(collect(t.uuid, Map.of(t.uuid, t)), PERSONAL);
-                    ui.modified(true);
+                    if (open(collect(t.uuid, Map.of(t.uuid, t)), PERSONAL)) ui.modified(true);
                 });
     }
 
@@ -271,7 +265,7 @@ final class TemplatePanel {
                 "复制到本机库",
                 pack.main().name + " 副本",
                 name -> {
-                    open(pack.duplicate(name), PERSONAL);
+                    if (!open(pack.duplicate(name), PERSONAL)) return;
                     ui.modified(true);
                     save(false);
                 });
@@ -283,8 +277,11 @@ final class TemplatePanel {
         open(collect(id, ui.project.edits.templates), current.source);
     }
 
-    void open(Pack pk, String src) {
-        if (ui.busy()) return;
+    boolean open(Pack pk, String src) {
+        if (ui.busy()) {
+            ui.status("请等待当前操作完成");
+            return false;
+        }
         preview = false;
         var root = ui.root;
         for (var d : root.documents)
@@ -292,11 +289,12 @@ final class TemplatePanel {
                     && src.equals(d.source)
                     && d.data().edits.draft.uuid.equals(pk.root())) {
                 root.openDocument(d);
-                return;
+                return root.current == d;
             }
         var doc = root.new Document(CombinationTemplate.edit(pk), src);
         root.documents.add(doc);
         root.openDocument(doc);
+        return root.current == doc;
     }
 
     void save(boolean as) {
@@ -310,8 +308,10 @@ final class TemplatePanel {
                     } else if (PROJECT.equals(d.source)) {
                         publish(pack, d);
                     } else {
-                        send(STORE_TEMPLATE, "", TemplateLibrary.encode(pack));
-                        pending = d;
+                        ui.disk.saveTemplate(TemplateLibrary.encode(pack), () -> {
+                            source.setSelected(PERSONAL, false);
+                            chosen = pack.root();
+                        });
                     }
                 });
     }
@@ -448,7 +448,7 @@ final class TemplatePanel {
                 property("模板 ID", t.id, v -> t.id = v);
                 property("模板名称", t.name, v -> t.name = v);
                 property("分类", t.category, v -> t.category = v);
-                property("说明", t.description, v -> t.description = v);
+                property("说明", t.description, true, v -> t.description = v);
                 ui.button("＋ 添加角色", () -> role(null, 0, 0));
                 ui.button("＋ 引用接口", () -> addSignature(null));
             } else {
@@ -512,13 +512,17 @@ final class TemplatePanel {
     }
 
     void property(String label, String text, Consumer<String> fn) {
+        property(label, text, false, fn);
+    }
+
+    void property(String label, String text, boolean optional, Consumer<String> fn) {
         var line = row();
         line.addChild(
                 new Label()
                         .setText(Component.literal(label))
                         .layout(l -> l.width(55).paddingTop(3)));
         line.addChild(
-                ui.browser.field(text, v -> ui.edit(() -> fn.accept(v))).layout(l -> l.flex(1)));
+                ui.browser.field(text, optional, v -> ui.edit(() -> fn.accept(v))).layout(l -> l.flex(1)));
         ui.row(ui.inspector, line, 18);
     }
 

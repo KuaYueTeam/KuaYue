@@ -157,6 +157,32 @@ class RouteMileageTest {
     }
 
     @Test
+    void aCutWithOppositeLocalCoordinatesUsesPhysicalHeading() {
+        var line = UUID.randomUUID();
+        var left = rail("left", 0, 50);
+        var right = new Rail("right", "far", "cut", 0, 50,
+                List.of(new Vec3(100, 0, 0), new Vec3(50, 0, 0)));
+        var a = SurveyFixtures.document(line);
+        var b = SurveyFixtures.document(line);
+        a.station = UUID.randomUUID();
+        b.station = UUID.randomUUID();
+        var cut = new Point("right", 50, right.xyz(50), left.point(50).key());
+        a.map = new SurveyRails(List.of(left),
+                List.of(new Gate(left.point(50), false, SignalKind.ENTRY)), Set.of());
+        b.map = new SurveyRails(List.of(right),
+                List.of(new Gate(cut, false, SignalKind.ENTRY)), Set.of());
+        var ra = adopted(line, RouteService.Direction.BOTH, left, true);
+        var rb = adopted(line, RouteService.Direction.BOTH, right, false);
+        a.routes.add(ra);
+        b.routes.add(rb);
+        ra.mileage.addAll(List.of(mark(left.point(0), 0), mark(left.point(50), 50_000)));
+        rb.mileage.addAll(List.of(mark(right.point(50), 50_000), mark(right.point(0), 100_000)));
+        assertTrue(RouteMileage.orientAll(List.of(a, b)).routeProblems().isEmpty());
+        rb.mileage.getLast().millimetres = 0;
+        assertEquals(Set.of(ra.id, rb.id), RouteMileage.orientAll(List.of(a, b)).routeProblems().keySet());
+    }
+
+    @Test
     void propagatesBothOrientationAcrossUnannotatedIntervalAndDetectsConflict() {
         var line = UUID.randomUUID();
         var ra = rail("a", 0, 50);

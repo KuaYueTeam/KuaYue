@@ -16,6 +16,7 @@ public final class HostDevice implements DeviceRuntime {
     }
 
     public void connect(Context context) {
+        host.trainManager(context.manager().trainManager());
         host.connect(context.manager().circuit(), context.manager().security(), context.location());
     }
 
@@ -49,7 +50,7 @@ public final class HostDevice implements DeviceRuntime {
         return new Status(
                 switch (host.status()) {
                     case OFFLINE -> Lamp.OFF;
-                    case FAULT -> Lamp.FAULT;
+                    case FAULT, INPUT_UNAVAILABLE -> Lamp.FAULT;
                     case BRAKING -> Lamp.ACTIVE;
                     case MONITORING -> Lamp.READY;
                     default -> Lamp.OFF;

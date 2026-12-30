@@ -1,5 +1,8 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.dispatch.DmisStations;
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.design.RelayEquipment.*;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlant.*;
 
@@ -23,6 +26,7 @@ final class RelayWorld extends SavedData {
     private final Map<UUID, CompoundTag> archived = new LinkedHashMap<>();
     private final List<CompoundTag> rejected = new ArrayList<>();
 
+    final FieldControl control = new FieldControl();
     final WireIndex wires = new WireIndex();
 
     private final OutsideLines outsideLines = new OutsideLines();
@@ -75,6 +79,7 @@ final class RelayWorld extends SavedData {
     }
 
     static RelayWorld load(CompoundTag tag, HolderLookup.Provider registry) {
+        RailwayNbt.check(tag);
         var world = new RelayWorld();
         for (var entry : tag.getList("Plants", Tag.TAG_COMPOUND)) {
             var record = (CompoundTag) entry;
@@ -99,6 +104,7 @@ final class RelayWorld extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider registry) {
+        RailwayNbt.stamp(tag);
         var records = new ListTag();
         plants.values().forEach(plant -> records.add(plant.save()));
         archived.values().forEach(record -> records.add(record.copy()));
@@ -113,15 +119,10 @@ final class RelayWorld extends SavedData {
             var world = get(level);
             long now = level.getGameTime();
             if (now % 200 == 0) world.archiveUnplaced();
-            RelayField.Index index = null;
+            FieldControl.refresh(level, now);
             var active = new ArrayList<RelayPlant>();
             for (var p : world.plants.values()) {
                 if (p.units.isEmpty()) continue;
-                if (!p.bindings.isEmpty()
-                        && (p.field.rescan || (!p.field.missing.isEmpty() && now % 200 == 0))) {
-                    if (index == null) index = new RelayField.Index(p.dimension);
-                    p.field.rebind(index);
-                }
                 p.prepare(now);
                 active.add(p);
             }
@@ -147,23 +148,23 @@ final class RelayWorld extends SavedData {
                             if (change != null) RelayRackSync.send(level, u, change);
                         }
                 } else if (p.field.lightChanged) world.setDirty();
-                if (p.bellDue(now)) {
-                    for (var unit : p.units.values()) {
-                        if (unit.kind() != Kind.DESK) continue;
-                        var panel = p.plan.panels.get(unit.number());
-                        if (Collections.disjoint(panel.elements().keySet(), p.sim.ringing))
-                            continue;
-                        level.playSound(
-                                null,
-                                unit.origin(),
-                                net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(),
-                                net.minecraft.sounds.SoundSource.BLOCKS,
-                                .65f,
-                                1.6f);
-                    }
+                for (var unit : p.units.values()) {
+                    if (unit.kind() != Kind.DESK || !p.bellDue(unit, now)) continue;
+                    level.playSound(
+                            null,
+                            unit.origin(),
+                            net.minecraft.sounds.SoundEvents.NOTE_BLOCK_BELL.value(),
+                            net.minecraft.sounds.SoundSource.BLOCKS,
+                            .65f,
+                            1.6f);
                 }
             }
-            DmisStations.get(level).tick(level);
+            for (var player : level.players()) RelayMenu.indications(player, now);
+            DmisStations.get(level).tick(level, (position, expected) -> {
+                var host = WireIndex.resolve(level, position);
+                return host != null && expected.equals(host.hostId()) && host.hostOnline()
+                        ? host.telemetrySnapshot() : null;
+            });
         }
     }
 
@@ -179,7 +180,11 @@ final class RelayWorld extends SavedData {
                 cbi.forgetFrame(pos);
         }
         var p = at(pos);
-        if (p == null) return;
+        if (p == null) {
+            wires.removeTarget(pos);
+            setDirty();
+            return;
+        }
         var u = p.tiles.get(pos);
         if (u.kind() == Kind.RACK) {
             for (var host : Set.copyOf(wires.hostsAt(u.origin()))) {
@@ -187,6 +192,8 @@ final class RelayWorld extends SavedData {
                         && u.equals(cabinet.rack())) cabinet.unbindRack();
             }
         }
+        wires.removeTarget(pos);
+        if (!pos.equals(u.origin())) wires.removeTarget(u.origin());
         for (var s : p.remove(u))
             Block.popResource(level, pos, new ItemStack(relays.get(s.type())));
         for (int x = 0; x < u.width(); x++)
@@ -217,6 +224,11 @@ final class RelayWorld extends SavedData {
         var state = level.getBlockState(pos);
         var block = (Cabinet) state.getBlock();
         var p = at(pos);
+        if (sp.isSpectator()) {
+            if (p != null && block.kind == Kind.FRAME)
+                RelayMenu.frame(sp, pos);
+            return "旁观者只读";
+        }
         if (stack.is(indoor) || stack.is(desk)) {
             var plant = resolve(read(stack, "Station"));
             if (plant == null) throw new IllegalArgumentException("当前世界没有这份图纸");
@@ -252,6 +264,14 @@ final class RelayWorld extends SavedData {
             throw new IllegalArgumentException(
                     block.kind == Kind.DESK ? "请先安装控制盘图纸" : "请先安装室内继电设备图纸");
         var unit = p.tiles.get(pos);
+        if (stack.is(seal)) {
+            if (unit.kind() != Kind.DESK) return "请对准控制盘按钮";
+            if (sp.isShiftKeyDown())
+                return p.sealedAt(unit, hit) ? p.press(unit, hit, level.getGameTime(), true) : "按钮未加封";
+            if (!p.seal(unit, hit)) return "请对准未加封的按钮";
+            if (!sp.isCreative()) stack.shrink(1);
+            return "按钮已加铅封";
+        }
         if (unit.kind() == Kind.RACK) {
             if (sp.isShiftKeyDown()) {
                 var s = p.take(unit, hit);
@@ -278,7 +298,7 @@ final class RelayWorld extends SavedData {
             return stack.isEmpty()
                     ? p.press(unit, hit, level.getGameTime(), sp.isShiftKeyDown())
                     : "";
-        RelayMenu.open(sp, p.id, "frame", unit.id());
+        RelayMenu.frame(sp, pos);
         return p.field.missing.isEmpty() ? "" : RelayField.LOST;
     }
 }

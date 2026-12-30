@@ -32,7 +32,7 @@ final class DiagramProjection {
                     for (int j = 0; j < indices.length; j++) {
                         if (j > 0) metres += line.sections().get(j - 1).metres(up);
                         indices[j] = rows.size();
-                        var heading = routes.size() > 1 && j == 0 ? "图距 · " + line.name() : "";
+                        var heading = routes.size() > 1 && j == 0 ? "图距 · " + line.pathName() : "";
                         rows.add(
                                 new Row(
                                         line.stations().get(j).name(),
@@ -58,7 +58,10 @@ final class DiagramProjection {
     }
 
     private String label(int index) {
-        return routes.size() == 1 ? "" : routes.get(index).line().name();
+        if (routes.size() == 1) return "";
+        var line = routes.get(index).line();
+        return routes.stream().filter(r -> r.line().name().equals(line.name())).count() > 1
+                ? line.pathName() : line.name();
     }
 
     private List<Point> points(Request request, Run run) {
@@ -93,7 +96,7 @@ final class DiagramProjection {
     static TrainDiagram plot(Result result) {
         var view = new DiagramProjection(result.routes());
         var trains = new ArrayList<Series>();
-        int left = 0, right = CALENDAR_DAYS * DAY;
+        int left = 0, right = CALENDAR_DAYS * DAY_SECONDS;
         for (var run : result.runs()) {
             var req = result.request(run);
             left = Math.min(left, run.calls().getFirst().departure());

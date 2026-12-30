@@ -208,15 +208,7 @@ public final class InterfaceCabinet6502 {
 
         private boolean descriptorReachable(
                 RelayPlant plant, int myIsland, PortBindingDescriptor d) {
-            if (myIsland < 0) return false;
-            var racks = d.targetRacks();
-            if (racks.isEmpty()) return true;
-            for (int r : racks) {
-                if (r < 0 || r >= plant.sim.islands.length || plant.sim.islands[r] != myIsland) {
-                    return false;
-                }
-            }
-            return true;
+            return plant.reachable(myIsland, d);
         }
 
         @Override
@@ -228,7 +220,19 @@ public final class InterfaceCabinet6502 {
             for (var d : plant.plan.portBindings()) {
                 if (descriptorReachable(plant, myIsland, d)) out.add(d);
             }
-            return List.copyOf(out);
+            var controls = new ArrayList<>(out);
+            for (var binding : out) {
+                if (binding.primaryPort() instanceof StandardPorts.ZonePort zone
+                        && zone.role() == StandardPorts.Role.ZRA
+                        && plant.plan.indications.zones().stream().anyMatch(z ->
+                                z.area().equals(zone.area()) && z.zoneId().equals(zone.zoneId())
+                                && out.stream().anyMatch(b -> b.primaryPort() instanceof StandardPorts.SectionPort sec
+                                        && sec.role() == StandardPorts.Role.SGA
+                                        && sec.area().equals(zone.area()) && z.tracks().contains(sec.sectionId()))))
+                    controls.add(new PortBindingDescriptor(binding.elementKey(), zone.withRole(StandardPorts.Role.QJA),
+                            binding.memberForks(), false, true, binding.targetRacks()));
+            }
+            return List.copyOf(controls);
         }
 
         @Override
@@ -266,12 +270,14 @@ public final class InterfaceCabinet6502 {
                 return setLatchPort(clientSourceId, port, !plant.isLatched(binding.elementKey()));
             }
             if (binding.requiresSealConfirm() && !confirmed) {
+                if (port.role() == StandardPorts.Role.FLA)
+                    return ActionResult.confirm("已人工确认列车完整到达、区间无车，破封办理计轴复零？");
                 return ActionResult.confirm("事故复原/故障解锁须核实状态，确认破封操作？");
             }
             if (clientSourceId != null) activeClients.add(clientSourceId);
             String msg =
                     plant.pressTransient(
-                            effectiveSource(clientSourceId),
+                            plant.cabinetClient(sourceUnitId, effectiveSource(clientSourceId)),
                             binding.elementKey(),
                             now,
                             TRANSIENT_PULSE_TICKS,
@@ -290,7 +296,7 @@ public final class InterfaceCabinet6502 {
             var binding = res.binding();
             if (!binding.maintained()) return ActionResult.reject("该按钮不是保持式锁闭按钮");
             String msg =
-                    plant.setLatch(effectiveSource(clientSourceId), binding.elementKey(), locked);
+                    plant.setLatch(sourceUnitId, binding.elementKey(), locked);
             return msg.isEmpty() ? ActionResult.reject("端口不可操作") : ActionResult.ok(msg);
         }
 
@@ -304,6 +310,15 @@ public final class InterfaceCabinet6502 {
             var plant = activePlant();
             if (plant == null) return ActionResult.reject("6502 接口柜未连接或组合架离线");
             if (prefix == null || target == null) return ActionResult.reject("无效组合端口");
+            if (prefix instanceof StandardPorts.ZonePort zp && !zp.zoneId().isEmpty()) {
+                var area = plant.plan.indications.zones().stream()
+                        .filter(z -> z.area().equals(zp.area()) && z.zoneId().equals(zp.zoneId()))
+                        .findFirst().orElse(null);
+                if (area == null || !CbiScreenLayout.validPair(zp, target)
+                        || target instanceof StandardPorts.SignalPort sig && !area.signals().contains(sig.signalId())
+                        || target instanceof StandardPorts.SectionPort sec && !area.tracks().contains(sec.sectionId()))
+                    return ActionResult.reject("目标不属于所选咽喉");
+            }
             var available = availablePorts();
             var prefixRes = PortBindingDescriptor.resolve(available, prefix);
             if (!prefixRes.matched()) return ActionResult.reject(prefixRes.reason());
@@ -317,7 +332,7 @@ public final class InterfaceCabinet6502 {
             if (clientSourceId != null) activeClients.add(clientSourceId);
             boolean ok =
                     plant.pressCombo(
-                            effectiveSource(clientSourceId),
+                            plant.cabinetClient(sourceUnitId, effectiveSource(clientSourceId)),
                             prefixRes.binding().elementKey(),
                             targetRes.binding().elementKey(),
                             now,
@@ -371,8 +386,17 @@ public final class InterfaceCabinet6502 {
         public void onLoad() {
             super.onLoad();
             if (level instanceof ServerLevel) {
+                publishLinks();
                 bridge.ensureAttached();
                 indexRack();
+            }
+        }
+
+        private void publishLinks() {
+            if (level instanceof ServerLevel server) {
+                WireIndex.registerHost(server, this);
+                cn.kycraft.kuayue.storage.StationLinks.get(server).put(worldPosition,
+                        new cn.kycraft.kuayue.storage.StationLinks.Node(sourceUnitId, linkRole(), linkedComputers, null, false, 0));
             }
         }
 
@@ -445,12 +469,14 @@ public final class InterfaceCabinet6502 {
                 added = true;
             }
             setChanged();
+            publishLinks();
             return added;
         }
 
         @Override
         public void unlink(BlockPos otherPos) {
             if (otherPos != null && linkedComputers.remove(otherPos)) {
+                publishLinks();
                 setChanged();
             }
         }
@@ -611,7 +637,7 @@ public final class InterfaceCabinet6502 {
             if (!state.is(next.getBlock()) && level instanceof ServerLevel server) {
                 if (server.getBlockEntity(pos) instanceof Tile tile) {
                     tile.detachFromPlant();
-                    WireIndex.update(server, pos, Set.of());
+                    WireIndex.removeHost(server, pos);
                     DeviceLinks.unlinkAll(server, pos, tile.linkedPositions());
                 }
             }

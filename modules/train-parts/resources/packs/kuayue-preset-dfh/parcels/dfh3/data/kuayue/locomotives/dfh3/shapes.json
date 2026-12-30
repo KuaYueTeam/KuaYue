@@ -1,0 +1,287 @@
+{
+  "shapes": [
+    {
+      "id": "kuayue:dfh3/shapes/head_shell_north",
+      "nodes": {
+        "front_nose_wall": [-20.0,0.0,0.2,36.0,40.0,10.0],
+        "cab_roof": [-20.0,40.0,0.2,36.0,50.2,43.0],
+        "left_side_wall": [32.0,0.0,10.0,36.0,40.0,32.0],
+        "right_side_wall": [-20.0,0.0,10.0,-16.0,40.0,32.0],
+        "left_rear_post": [31.0,0.0,41.0,36.0,40.0,43.0],
+        "right_rear_post": [-20.0,0.0,41.0,-15.0,40.0,43.0],
+        "head_shell": {
+          "op": "union",
+          "args": [
+            "front_nose_wall",
+            "cab_roof",
+            "left_side_wall",
+            "right_side_wall",
+            "left_rear_post",
+            "right_rear_post"
+          ]
+        }
+      },
+      "output": "head_shell"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/cowcatcher_north",
+      "nodes": {
+        "deck_floor": [-17.0,8.0,0.0,33.0,16.0,32.0],
+        "plow_skirt": [-17.0,-8.0,-5.8,33.0,8.0,16.0],
+        "cowcatcher_body": {
+          "op": "union",
+          "args": [
+            "deck_floor",
+            "plow_skirt"
+          ]
+        }
+      },
+      "output": "cowcatcher_body"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/fuel_tank_north",
+      "nodes": {
+        "fuel_tank_body": [0.0,0.0,0.0,16.0,16.0,16.0]
+      },
+      "output": "fuel_tank_body"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/gearbox_air_reservoir_north",
+      "nodes": {
+        "gearbox_body": [0.0,0.0,0.0,16.0,16.0,16.0]
+      },
+      "output": "gearbox_body"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/side_floor_north",
+      "nodes": {
+        "side_floor_slab": [0.0,8.0,-3.0,16.0,16.0,16.0]
+      },
+      "output": "side_floor_slab"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/center_roof",
+      "nodes": {
+        "center_roof_slab": [0.0,7.875,0.0,16.0,13.875,16.0]
+      },
+      "output": "center_roof_slab"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/side_roof_north",
+      "nodes": {
+        "side_roof_slab": [0.0,5.0,-3.5,16.0,13.875,16.0]
+      },
+      "output": "side_roof_slab"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/chimney_north",
+      "nodes": {
+        "chimney_roof_base": [0.0,7.875,0.0,16.0,13.875,16.0],
+        "chimney_exhaust_stack": [3.5,13.875,2.0,12.5,19.0,10.0],
+        "chimney_assembly": {
+          "op": "union",
+          "args": [
+            "chimney_roof_base",
+            "chimney_exhaust_stack"
+          ]
+        }
+      },
+      "output": "chimney_assembly"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/roof_radiator_louver_north",
+      "nodes": {
+        "louver_hood": [-11.5,7.875,-16.0,27.5,16.0,21.0],
+        "louver_blades": [-5.0,16.0,-12.0,21.0,17.75,17.0],
+        "roof_radiator_louver": {
+          "op": "union",
+          "args": [
+            "louver_hood",
+            "louver_blades"
+          ]
+        }
+      },
+      "output": "roof_radiator_louver"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/lower_wall_north",
+      "nodes": {
+        "lower_wall_panel": [0.0,0.0,13.0,16.0,16.0,16.0]
+      },
+      "output": "lower_wall_panel"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/upper_wall_north",
+      "nodes": {
+        "upper_wall_panel": [0.0,0.0,13.0,16.0,21.0,16.0]
+      },
+      "output": "upper_wall_panel"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/lower_wall_transition_left_north",
+      "nodes": {
+        "transition_lower_left": [0.0,0.0,13.0,21.0,16.0,16.0]
+      },
+      "output": "transition_lower_left"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/lower_wall_transition_right_north",
+      "nodes": {
+        "transition_lower_right": [-5.0,0.0,13.0,16.0,16.0,16.0]
+      },
+      "output": "transition_lower_right"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/side_window_transition_left_north",
+      "nodes": {
+        "transition_window_left": [0.0,0.0,13.0,21.5,21.0,16.0]
+      },
+      "output": "transition_window_left"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/side_window_transition_right_north",
+      "nodes": {
+        "transition_window_right": [-5.5,0.0,13.0,16.0,21.0,16.0]
+      },
+      "output": "transition_window_right"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/engine_intake_grille_left_north",
+      "nodes": {
+        "intake_grille_left": [0.0,0.0,12.0,20.0,21.0,16.0]
+      },
+      "output": "intake_grille_left"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/engine_intake_grille_right_north",
+      "nodes": {
+        "intake_grille_right": [-4.0,0.0,12.0,16.0,21.0,16.0]
+      },
+      "output": "intake_grille_right"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/engine_upper_air_filter_left_north",
+      "nodes": {
+        "upper_air_filter_left": [-3.0,0.0,11.5,31.0,21.0,16.0]
+      },
+      "output": "upper_air_filter_left"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/engine_upper_air_filter_right_north",
+      "nodes": {
+        "upper_air_filter_right": [-15.0,0.0,11.5,19.0,21.0,16.0]
+      },
+      "output": "upper_air_filter_right"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/engine_lower_air_filter_left_north",
+      "nodes": {
+        "lower_air_filter_left": [-3.0,0.0,11.5,31.0,20.0,16.0]
+      },
+      "output": "lower_air_filter_left"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/engine_lower_air_filter_right_north",
+      "nodes": {
+        "lower_air_filter_right": [-15.0,0.0,11.5,19.0,20.0,16.0]
+      },
+      "output": "lower_air_filter_right"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/radiator_grille_group_left_north",
+      "nodes": {
+        "radiator_grille_left": [-11.0,-9.0,12.0,32.0,21.0,16.0]
+      },
+      "output": "radiator_grille_left"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/radiator_grille_group_right_north",
+      "nodes": {
+        "radiator_grille_right": [-16.0,-9.0,12.0,27.0,21.0,16.0]
+      },
+      "output": "radiator_grille_right"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/cab_door_closed_north",
+      "nodes": {
+        "cab_door_leaf": [7.0,4.0,-2.75,16.0,36.0,-0.75]
+      },
+      "output": "cab_door_leaf"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/cab_door_closed_right_north",
+      "nodes": {
+        "cab_door_leaf_right": [0.0,4.0,-2.75,9.0,36.0,-0.75]
+      },
+      "output": "cab_door_leaf_right"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/cab_rear_wall_both_closed_north",
+      "nodes": {
+        "center_partition": [-5.0,0.0,7.0,21.0,36.0,11.0],
+        "top_lintel": [-16.0,36.0,9.0,32.0,40.0,11.0],
+        "left_door_leaf": [21.0,0.0,9.5,31.0,36.0,11.5],
+        "right_door_leaf": [-15.0,0.0,9.5,-5.0,36.0,11.5],
+        "rear_wall_closed": {
+          "op": "union",
+          "args": [
+            "center_partition",
+            "top_lintel",
+            "left_door_leaf",
+            "right_door_leaf"
+          ]
+        }
+      },
+      "output": "rear_wall_closed"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/cab_rear_wall_left_open_north",
+      "nodes": {
+        "center_partition": [-5.0,0.0,7.0,21.0,36.0,11.0],
+        "top_lintel": [-16.0,36.0,9.0,32.0,40.0,11.0],
+        "right_door_leaf": [-15.0,0.0,9.5,-5.0,36.0,11.5],
+        "rear_wall_left_open": {
+          "op": "union",
+          "args": [
+            "center_partition",
+            "top_lintel",
+            "right_door_leaf"
+          ]
+        }
+      },
+      "output": "rear_wall_left_open"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/cab_rear_wall_right_open_north",
+      "nodes": {
+        "center_partition": [-5.0,0.0,7.0,21.0,36.0,11.0],
+        "top_lintel": [-16.0,36.0,9.0,32.0,40.0,11.0],
+        "left_door_leaf": [21.0,0.0,9.5,31.0,36.0,11.5],
+        "rear_wall_right_open": {
+          "op": "union",
+          "args": [
+            "center_partition",
+            "top_lintel",
+            "left_door_leaf"
+          ]
+        }
+      },
+      "output": "rear_wall_right_open"
+    },
+    {
+      "id": "kuayue:dfh3/shapes/cab_rear_wall_both_open_north",
+      "nodes": {
+        "center_partition": [-5.0,0.0,7.0,21.0,36.0,11.0],
+        "top_lintel": [-16.0,36.0,9.0,32.0,40.0,11.0],
+        "rear_wall_both_open": {
+          "op": "union",
+          "args": [
+            "center_partition",
+            "top_lintel"
+          ]
+        }
+      },
+      "output": "rear_wall_both_open"
+    }
+  ]
+}

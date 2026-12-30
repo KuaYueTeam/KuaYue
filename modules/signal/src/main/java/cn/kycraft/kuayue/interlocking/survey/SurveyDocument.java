@@ -61,25 +61,14 @@ public final class SurveyDocument {
             x.selection = new Selection();
             var map = x.map;
             if (map == null) continue;
-            // The reverse face of an entry on an interval drawing is a cut, not
-            // equipment of this office. Always preserve only a stripped anonymous
-            // cut anchor (no head, no direction name, no remote signal identity)
-            // so boundary exchange stays intact regardless of which other sheets
-            // are in the atlas and repeated calls are idempotent.
+            // The interval knows its cut, never the equipment attached on the other sheet.
             var gates = new ArrayList<Gate>();
             var heads = new LinkedHashSet<AxlePoint>();
             for (var gate : map.gates) {
                 if (gate.entry() && !inward(map, gate)) {
-                    var id = UUID.nameUUIDFromBytes(
-                            (x.dimension + "/cut/" + gate.point().key() + "/" + gate.forward())
-                                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    var terminal = gate.terminal();
-                    var anchor =
-                            terminal != null
-                                    ? new Terminal(terminal.id(), id, null, false, "")
-                                    : null;
+                    var id = gate.cutId();
                     gates.add(new Gate(gate.point(), gate.forward(), gate.kind(), id,
-                            "界" + id.toString().substring(0, 6), null, anchor));
+                            "界" + id.toString().substring(0, 6), null));
                 } else {
                     gates.add(gate);
                     var terminal = gate.terminal();

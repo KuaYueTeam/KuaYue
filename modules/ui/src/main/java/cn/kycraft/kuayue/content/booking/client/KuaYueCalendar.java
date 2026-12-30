@@ -22,6 +22,14 @@ final class KuaYueCalendar {
 
     private YearMonth month = YearMonth.from(RailwayClock.date());
 
+    void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        if (!restore) view.putString("month", month.toString());
+        else {
+            try { month = YearMonth.parse(view.getString("month")); }
+            catch (java.time.DateTimeException invalid) { open(); }
+        }
+    }
+
     void open() {
         month = YearMonth.from(RailwayClock.date());
     }

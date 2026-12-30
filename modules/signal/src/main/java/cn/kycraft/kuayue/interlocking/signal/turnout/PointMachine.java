@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.interlocking.signal.turnout;
 import static cn.kycraft.kuayue.interlocking.signal.turnout.TurnoutLogic.*;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 
 import java.util.function.BiConsumer;
 
@@ -64,6 +65,10 @@ public final class PointMachine {
 
     public Position proof() {
         return phase == Phase.SEATED ? physical() : Position.UNKNOWN;
+    }
+
+    int persistenceBits() {
+        return (remaining << 16) | (singleLock ? 2048 : 0);
     }
 
     public void command(int mask) {
@@ -157,24 +162,43 @@ public final class PointMachine {
         commit(propose());
     }
 
-    public void feedback(BiConsumer<String, Boolean> input) {
+    /** Physical contacts after the surveyed normal/reverse polarity has been applied. */
+    public record Contacts(Position position, boolean locked, boolean motor, boolean moving,
+            boolean inhibited, boolean singleLock, int request) {
+        public void feedback(BiConsumer<String, Boolean> input) {
+            input.accept("定位表示", position == Position.NORMAL);
+            input.accept("反位表示", position == Position.REVERSE);
+            // Hand cranking must not energize the motor hold circuit.
+            input.accept("转换中", motor);
+            input.accept("静止", !moving);
+            input.accept("失表示", position == Position.UNKNOWN && !motor);
+            input.accept("锁闭表示", locked);
+            input.accept("解锁表示", !locked);
+            input.accept("锁闭未知", false);
+            input.accept("反馈有效", true);
+            input.accept("操纵受限", inhibited);
+            input.accept("定位请求", (request & 1) != 0);
+            input.accept("反位请求", (request & 2) != 0);
+            input.accept("未指定", (request & 3) == 0);
+            input.accept("锁闭请求", (request & 4) != 0);
+            input.accept("单锁", singleLock);
+        }
+    }
+
+    public static int orient(boolean inverted, int mask) {
+        return inverted ? (mask & 12) | ((mask & 1) << 1) | ((mask & 2) >> 1) : mask;
+    }
+
+    public Contacts contacts(boolean inverted) {
         Position p = proof();
-        input.accept("定位表示", p == Position.NORMAL);
-        input.accept("反位表示", p == Position.REVERSE);
-        // The relay hold circuit must never take a hand stroke for powered motion.
-        input.accept("转换中", motor());
-        input.accept("静止", !moving());
-        input.accept("失表示", p == Position.UNKNOWN && !motor());
-        input.accept("锁闭表示", routeLock);
-        input.accept("解锁表示", !routeLock);
-        input.accept("锁闭未知", false);
-        input.accept("反馈有效", true);
-        input.accept("操纵受限", damaged() || crank || singleLock);
-        input.accept("定位请求", (command & 1) != 0);
-        input.accept("反位请求", (command & 2) != 0);
-        input.accept("未指定", (command & 3) == 0);
-        input.accept("锁闭请求", (command & 4) != 0);
-        input.accept("单锁", singleLock);
+        if (inverted && p != Position.UNKNOWN)
+            p = p == Position.NORMAL ? Position.REVERSE : Position.NORMAL;
+        return new Contacts(p, locked(), motor(), moving(), damaged() || crank || singleLock,
+                singleLock, orient(inverted, command));
+    }
+
+    public void feedback(BiConsumer<String, Boolean> input) {
+        contacts(false).feedback(input);
     }
 
     public CompoundTag save() {
@@ -190,16 +214,28 @@ public final class PointMachine {
     }
 
     public void load(CompoundTag t) {
-        String rawPhase = t.getString("Phase");
+        int savedStroke = t.getInt("Stroke");
+        boolean travelKnown = t.contains("Stroke", Tag.TAG_INT) && savedStroke >= 0 && savedStroke <= END;
+        // A missing position cannot safely be mapped to either running rail.
+        stroke = travelKnown ? savedStroke : END / 2;
+        remaining = t.getInt("Remaining");
         try {
-            phase = rawPhase.isEmpty() ? Phase.SEATED : Phase.valueOf(rawPhase);
+            phase = Phase.valueOf(t.getString("Phase"));
         } catch (IllegalArgumentException e) {
-            com.mojang.logging.LogUtils.getLogger()
-                    .warn("Ignoring unknown PointMachine phase '{}', falling back to STOPPED", rawPhase);
             phase = Phase.STOPPED;
         }
-        stroke = Math.clamp(t.getInt("Stroke"), 0, END);
-        remaining = t.getInt("Remaining");
+        boolean valid = travelKnown && t.contains("Remaining", Tag.TAG_INT)
+                && switch (phase) {
+                    case SEATED -> physical() != Position.UNKNOWN && remaining == 0;
+                    case UNLOCKING -> physical() != Position.UNKNOWN && remaining > 0 && remaining <= UNLOCK_TICKS;
+                    case CHECKING -> physical() != Position.UNKNOWN && remaining > 0 && remaining <= LOCK_TICKS;
+                    case TRAVELLING -> remaining == 0;
+                    case STOPPED, DAMAGED -> remaining >= 0 && remaining <= Math.max(LOCK_TICKS, UNLOCK_TICKS);
+                };
+        if (!valid) {
+            if (phase != Phase.DAMAGED) phase = Phase.STOPPED;
+            remaining = 0;
+        }
         routeLock = t.getBoolean("RouteLock");
         reversing = t.getBoolean("Reverse");
         crank = t.getBoolean("Crank");

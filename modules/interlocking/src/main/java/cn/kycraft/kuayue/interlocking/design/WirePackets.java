@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import static cn.kycraft.kuayue.interlocking.design.RelayEquipment.id;
 
 import net.minecraft.core.BlockPos;
@@ -19,8 +21,10 @@ import java.util.function.Consumer;
 final class WirePackets {
     static final UUID NONE = new UUID(0, 0);
     static final UUID UNLOCK = new UUID(0, 1);
-    static Consumer<View> display = view -> {};
-    static BooleanSupplier lock = () -> false;
+    static final ModuleService<Consumer<View>> display =
+            new ModuleService<>("对端定位");
+    static final ModuleService<BooleanSupplier> lock =
+            new ModuleService<>("对端选择");
 
     record Inspect(BlockPos hit, UUID source, UUID target, boolean pinned)
             implements CustomPacketPayload {
@@ -76,7 +80,7 @@ final class WirePackets {
                                                 b.readBlockPos(),
                                                 WirePoint.read(b),
                                                 b.readList(WirePoint::read))),
-                        (v, c) -> c.enqueueWork(() -> display.accept(v)));
+                        (v, c) -> c.enqueueWork(() -> display.require().accept(v)));
     }
 
     record Focus(
@@ -126,11 +130,12 @@ final class WirePackets {
                 boolean canInteract,
                 Inspect request,
                 java.util.function.Supplier<SourceView> sourceLookup) {
-            if (!holdingTool || spectator) return null;
+            // A hotbar change can arrive before the client clears its own pinned selection.
             if (!request.pinned && UNLOCK.equals(request.source) && UNLOCK.equals(request.target)) {
                 focuses.remove(player);
                 return null;
             }
+            if (!holdingTool || spectator) return null;
             var previous = focuses.get(player);
             if (previous != null && !Objects.equals(previous.dimension(), dimension)) {
                 focuses.remove(player);
@@ -151,7 +156,12 @@ final class WirePackets {
                 if (!canInteract) return null;
             }
             var source = sourceLookup.get();
-            if (source == null || request.pinned && !source.id().equals(request.source)) return null;
+            if (source == null || request.pinned && !source.id().equals(request.source)) {
+                focuses.remove(player);
+                if (!request.pinned) return null;
+                return new View(request.hit, new WirePoint(request.source, request.hit, request.hit,
+                        "", false, false), List.of());
+            }
             var peers = source.peers();
             boolean known =
                     source.id().equals(request.source)
@@ -162,6 +172,10 @@ final class WirePackets {
                             : !request.pinned && request.target.equals(NONE) && !peers.isEmpty()
                                     ? peers.getFirst().id()
                                     : NONE;
+            if (request.pinned && !known) {
+                focuses.remove(player);
+                return new View(request.hit, source.point(), List.of());
+            }
             focuses.put(
                     player,
                     new Focus(
@@ -187,6 +201,8 @@ final class WirePackets {
 
     private static void inspect(ServerPlayer player, Inspect request) {
         var level = player.serverLevel();
+        // No lookup and no invalidation while the source chunk is unavailable.
+        if (request.pinned && !level.hasChunkAt(request.hit)) return;
         var view =
                 focus.inspect(
                         player,

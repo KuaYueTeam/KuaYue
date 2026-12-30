@@ -32,12 +32,24 @@ final class RelayDrawing extends UIElement {
     private InterlockingProject p;
     private CompoundTag last, status = new CompoundTag();
     private BitSet installed, up;
+    private record Panel(Map<String, Integer> levels, Map<String, Long> starts) {
+        static final Panel EMPTY = new Panel(Map.of(), Map.of());
+    }
+
+    private final Td5Renderer panelRenderer = new Td5Renderer();
+    private final Map<Integer, Panel> lights = new HashMap<>();
+
+    private boolean live() {
+        return mode.equals("tester") || mode.equals("frame");
+    }
     private String name = "", selected = "", mode = "", error = "", hover = "";
     private Page focus;
     private int page, scroll, board, ticks;
     private int width, height, left;
     private float zoom = 1, dx, dy, mx, my, px, py;
-    private boolean moving;
+    private boolean moving, stale;
+    private String operation = "";
+    private int lastValid, operationUntil;
     private GuiGraphics g;
 
     private record Hit(float x, float y, float w, float h, Runnable action) {}
@@ -70,8 +82,12 @@ final class RelayDrawing extends UIElement {
         addEventListener(
                 UIEvents.MOUSE_DOWN,
                 e -> {
+                    if (e.button != 0) return;
+                    mx = getLocalMouse(e.x, e.y).x - getPositionX();
+                    my = getLocalMouse(e.x, e.y).y - getPositionY();
                     for (var h : hits.reversed())
                         if (mx >= h.x && my >= h.y && mx < h.x + h.w && my < h.y + h.h) {
+                            hits.clear();
                             h.action.run();
                             return;
                         }
@@ -97,6 +113,9 @@ final class RelayDrawing extends UIElement {
         addEventListener(
                 UIEvents.MOUSE_WHEEL,
                 e -> {
+                    hits.clear();
+                    mx = getLocalMouse(e.x, e.y).x - getPositionX();
+                    my = getLocalMouse(e.x, e.y).y - getPositionY();
                     if (mx < left)
                         scroll =
                                 Math.clamp(
@@ -113,22 +132,78 @@ final class RelayDrawing extends UIElement {
                 });
     }
 
+    private void invalidate(String reason) {
+        hits.clear();
+        stale = true;
+        error = reason;
+        operation = "";
+        status = new CompoundTag();
+        lights.clear();
+        installed = new BitSet();
+        up = new BitSet();
+    }
+
     private void update() {
-        if (++ticks == 2) RelayMenu.request(player, "");
-        if (plan != null && ticks % 40 == 0) RelayMenu.request(player, "?");
+        ticks++;
+        if (plan != null && !live() && !stale) return;
+        if (ticks == 2 || ticks % 40 == 0 && (live() || stale))
+            RelayMenu.request(player, plan == null || stale ? "" : "?");
         var t = RelayMenu.VIEW.get(RelayMenu.KEY);
-        if (t == null || t == last) return;
+        if (RelayMenu.VIEW.failed(RelayMenu.KEY)) {
+            if (!stale) invalidate("图纸传输失败，状态失效");
+            return;
+        }
+        if (t == null || t == last) {
+            if (!stale && ticks - lastValid > 120) invalidate("图纸同步超时，状态失效");
+            return;
+        }
         last = t;
-        error = t.getString("Error");
-        status = t.getCompound("Status");
-        installed = BitSet.valueOf(t.getLongArray("Installed"));
-        up = BitSet.valueOf(t.getLongArray("Up"));
-        if (t.contains("Design")) {
-            mode = t.getString("Mode");
-            name = t.getString("Name");
-            p = DesignFiles.decode(t.getCompound("Design"));
-            plan = RelayPlanCodec.decode(t.getCompound("Definition"));
-            tab(mode.equals("desk") ? 4 : mode.equals("frame") ? 3 : 0);
+        try {
+            boolean full = t.contains("Design");
+            var project = full ? DesignFiles.decode(t.getCompound("Design")) : p;
+            var next = full ? RelayPlanCodec.decode(t.getCompound("Definition")) : plan;
+            String view = full ? t.getString("Mode") : mode;
+            if (next == null || project == null
+                    || ((view.equals("tester") || view.equals("frame")) && !t.contains("Status", 10))
+                    || (view.equals("tester") && (!t.contains("Up", 12) || !t.contains("Installed", 12))))
+                throw new IllegalArgumentException("图纸数据不全");
+            var nextInstalled = BitSet.valueOf(t.getLongArray("Installed"));
+            var nextUp = BitSet.valueOf(t.getLongArray("Up"));
+            if (full || view.equals("frame")) hits.clear();
+            status = t.getCompound("Status");
+            lights.clear();
+            var panels = t.getCompound("Panels");
+            for (String number : panels.getAllKeys()) {
+                var panel = panels.getCompound(number);
+                var levels = panel.getCompound("Levels");
+                var starts = panel.getCompound("Starts");
+                Map<String, Long> times = new HashMap<>();
+                for (String id : starts.getAllKeys()) times.put(id, starts.getLong(id));
+                Map<String, Integer> values = new HashMap<>();
+                for (String lamp : levels.getAllKeys()) values.put(lamp, levels.getInt(lamp));
+                lights.put(Integer.parseInt(number), new Panel(values, times));
+            }
+            installed = nextInstalled;
+            up = nextUp;
+            error = t.getString("Error");
+            if (t.contains("Operation")) {
+                operation = t.getString("Operation");
+                operationUntil = ticks + 100;
+            }
+            if (full) {
+                mode = t.getString("Mode");
+                name = t.getString("Name");
+                p = project;
+                plan = next;
+                placement = null;
+                if (mode.equals("tester")) RelayMenu.request(player, "?");
+                board = t.getInt("Board");
+                tab(mode.equals("desk") || t.contains("Board") ? 4 : mode.equals("frame") ? 3 : 0);
+            }
+            stale = false;
+            lastValid = ticks;
+        } catch (RuntimeException ex) {
+            invalidate("图纸读取失败，状态失效 " + Objects.toString(ex.getMessage(), ""));
         }
     }
 
@@ -165,6 +240,8 @@ final class RelayDrawing extends UIElement {
     }
 
     void tab(int next) {
+        hits.clear();
+        board = Math.clamp(board, 0, Math.max(0, plan.panels.size() - 1));
         page = next;
         scroll = 0;
         reset();
@@ -231,8 +308,10 @@ final class RelayDrawing extends UIElement {
         hits.clear();
         hover = "";
         g.fill(0, 0, width, height, INK);
+        if (width < 112 || height <= 89) return;
         if (plan == null) {
-            label("正在读取图纸…", 14, 14, WHITE);
+            label(stale ? clip(error, width - 28) : "正在读取图纸…", 14, 14, WHITE);
+            if (stale) button(14, 32, 60, "重新读取", false, () -> RelayMenu.request(player, ""));
             return;
         }
         int w = width - left, h = height - 61;
@@ -258,37 +337,40 @@ final class RelayDrawing extends UIElement {
                                     (h - panel.rows() * 32 * k) / 2,
                                     0);
                     g.pose().scale(k, k, 1);
-                    new Td5Renderer()
-                            .render(
-                                    g, panel, k * zoom, true, false, false, "", "", null, Map.of(),
-                                    null);
+                    var state = lights.getOrDefault(board, Panel.EMPTY);
+                    panelRenderer.renderDrawing(g, panel, k * zoom, state.levels(), state.starts());
                 }
             }
         }
         g.pose().popPose();
         g.disableScissor();
-        String title = mode.equals("frame") ? "分线盘" : page == 4 ? "控制盘图纸" : "室内继电设备图纸";
-        label("6502   " + title, 9, 8, WHITE);
+        String title = mode.equals("tester") ? "现场调试" : mode.equals("frame") ? "分线盘" : page == 4 ? "控制盘图纸" : "室内继电设备图纸";
+        label(clip("6502   " + title, left - 12), 9, 8, WHITE);
         label(clip(name, left - 16), 9, 21, 0xff98b8c9);
-        if (mode.equals("plan")) {
-            String[] tabs = {"组合联系图", "继电电路图", "组合排列表", "分线盘配线表"};
-            int size = Math.min(90, (w - 52) / 4);
-            for (int i = 0; i < 4; i++) {
+        if (mode.equals("plan") || mode.equals("tester")) {
+            String[] tabs = {"组合联系图", "继电电路图", "组合排列表", "分线盘配线表", "控制盘"};
+            int count = mode.equals("tester") && !plan.panels.isEmpty() ? 5 : 4;
+            int size = Math.min(90, (w - 52) / count);
+            String[] compact = {"联系图", "电路图", "排列表", "配线表", "控制盘"};
+            for (int i = 0; i < count; i++) {
                 int dest = i;
-                button(left + size * i, 9, size - 2, tabs[i], page == i, () -> tab(dest));
+                String text = Minecraft.getInstance().font.width(tabs[i]) <= size - 6 ? tabs[i] : compact[i];
+                button(left + size * i, 9, size - 2, text, page == i, () -> tab(dest));
             }
         } else label(mode.equals("desk") ? "控制盘布置" : "室外设备   /   端子绑定", left, 14, WHITE);
         button(width - 45, 9, 39, "复位", false, this::reset);
         sidebar();
-        String msg =
-                page == 3 && status.getAllKeys().stream().anyMatch(k -> status.getInt(k) < 0)
-                        ? RelayField.LOST
-                        : error;
+        String msg = error;
+        if (ticks < operationUntil && !operation.isBlank()) msg += (msg.isEmpty() ? "" : " · ") + operation;
+        long lost = status.getAllKeys().stream().filter(k -> status.getInt(k) < 0).count();
+        if (page == 3 && lost > 0) msg += (msg.isEmpty() ? "" : " · ") + RelayField.LOST + " " + lost;
         if (msg.isEmpty() && !hover.isEmpty()) msg = hover;
+        if (msg.isEmpty() && page == 4 && mode.equals("tester") && !lights.containsKey(board))
+            msg = "此控制盘未装机";
         if (msg.isEmpty())
             msg =
                     page == 3
-                            ? "橙色未绑定    蓝色已绑定    红色连接异常"
+                            ? (live() ? "橙色未绑定    蓝色已绑定    红色连接异常" : "设计配线    用调试仪右键已装机设备查看现场")
                             : "普通 "
                                     + count(Type.NORMAL)
                                     + "    缓吸缓放 "
@@ -300,7 +382,7 @@ final class RelayDrawing extends UIElement {
                                     + " 只    "
                                     + plan.racks
                                     + " 架";
-        label(msg, 10, height - 16, WHITE);
+        label(clip(msg, width - (width > 645 ? 173 : 20)), 10, height - 16, WHITE);
         if (width > 645)
             label(
                     "滚轮缩放    拖动平移    " + Math.round(zoom * 100) + "%",
@@ -360,12 +442,12 @@ final class RelayDrawing extends UIElement {
                         }
                     };
             boolean active =
-                    page == 1 ? focus != null && id.equals(focus.id()) : selected.equals(id);
+                    page == 1 ? focus != null && id.equals(focus.id()) : page == 4 ? board == i : selected.equals(id);
             boolean hover = mx < left && my >= y && my < y + 16;
             if (hover) this.hover = text;
             if (active || hover) g.fill(3, y, left - 3, y + 15, active ? BLUE : 0xff304d62);
             label(clip(text, left - 29), 9, y + 4, WHITE);
-            if (page == 3) {
+            if (page == 3 && live() && !stale) {
                 int v = status.getInt(id);
                 label(
                         v < 0 ? "!" : v == 0 ? "○" : "●",
@@ -375,7 +457,7 @@ final class RelayDrawing extends UIElement {
             }
             hits.add(new Hit(0, y, left, 16, () -> choose(id)));
         }
-        if (page == 3 && mode.equals("frame") && !selected.isEmpty()) {
+        if (!stale && page == 3 && mode.equals("frame") && !selected.isEmpty()) {
             int v = status.getInt(selected);
             if (Math.abs(v) == 2) label("已接其他分线盘", 7, end + 5, WHITE);
             else
@@ -385,7 +467,10 @@ final class RelayDrawing extends UIElement {
                         left - 10,
                         v == 0 ? "绑定所选设备" : "解除绑定",
                         true,
-                        () -> RelayMenu.request(player, (v == 0 ? "+" : "-") + selected));
+                        () -> {
+                            operation = "";
+                            RelayMenu.request(player, (v == 0 ? "+" : "-") + selected);
+                        });
         }
     }
 
@@ -399,12 +484,22 @@ final class RelayDrawing extends UIElement {
     }
 
     private int shade(String id) {
+        if (stale) return FAINT;
         return selected.equals(id)
                 ? 0xff197467
-                : status.getInt(id) < 0 ? 0xffbd291e : status.getInt(id) == 0 ? 0xffbb651a : BLUE;
+                : !live() ? INK : status.getInt(id) < 0 ? 0xffbd291e : status.getInt(id) == 0 ? 0xffbb651a : BLUE;
     }
 
+    private record Placement(int page, int width, int height) {}
+    private Placement placement;
+    private final Map<String, Integer> slotsById = new HashMap<>();
+
     private void map(int w, int h) {
+        var target = new Placement(page, w, h);
+        if (!target.equals(placement)) {
+            slotsById.clear();
+            placement = target;
+        }
         var xs = new DoubleSummaryStatistics();
         var zs = new DoubleSummaryStatistics();
         for (var span : p.plan.spans.values())
@@ -458,8 +553,8 @@ final class RelayDrawing extends UIElement {
             if (track && point == null) continue;
             int x = point == null ? size / 2 + size * (other++ % cols) : X.applyAsInt(point);
             int y = point == null ? 20 : Y.applyAsInt(point);
-            int best = -1, bestScore = Integer.MAX_VALUE;
-            for (int i = 0; i < cols * rows; i++) {
+            int best = slotsById.getOrDefault(id, -1), bestScore = Integer.MAX_VALUE;
+            if (best < 0) for (int i = 0; i < cols * rows; i++) {
                 if (occupied.contains(i)) continue;
                 int score =
                         Math.abs((i % cols) * size + size / 2 + 8 - x) * 2
@@ -470,6 +565,7 @@ final class RelayDrawing extends UIElement {
                 }
             }
             if (best < 0) continue;
+            slotsById.put(id, best);
             occupied.add(best);
             int a = (best % cols) * size + size / 2 + 8, b = (best / cols) * 23 + 22;
             int color = page == 3 ? shade(id) : selected.equals(id) ? ORANGE : INK;
@@ -541,7 +637,7 @@ final class RelayDrawing extends UIElement {
                             b,
                             a + 30,
                             b + 17,
-                            !installed.get(s.index())
+                            stale ? FAINT : !live() ? 0xffe8eef2 : !installed.get(s.index())
                                     ? 0xffcbd9df
                                     : up.get(s.index()) ? 0xff358169 : BLUE);
                     center(
@@ -585,7 +681,7 @@ final class RelayDrawing extends UIElement {
                             + "    "
                             + s.address()
                             + "    "
-                            + (installed.get(s.index()) ? up.get(s.index()) ? "吸起" : "落下" : "未装")
+                            + (stale ? "状态失效" : !mode.equals("tester") ? "设计位置" : installed.get(s.index()) ? up.get(s.index()) ? "吸起" : "落下" : "未装")
                             + "     "
                             + plan.counts.getOrDefault(focus, 0)
                             + " 组接点",

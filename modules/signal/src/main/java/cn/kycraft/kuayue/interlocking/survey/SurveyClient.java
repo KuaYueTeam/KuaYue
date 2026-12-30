@@ -38,7 +38,7 @@ public final class SurveyClient {
                 net.neoforged.fml.event.lifecycle.FMLClientSetupEvent event) {
             cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(PaperMenu.class, PaperLayout::build);
             LineApproval.setClientOpener(LineApprovalScreen::open);
-            BoundaryEditor.receive = BoundaryClient::receive;
+            BoundaryEditor.receive.bind(BoundaryClient::receive);
             SurveyToolState.setClientReceiver(SurveyClient::receive);
         }
     }

@@ -22,7 +22,7 @@ class AxleBlockTest {
         return Td5Layout.elementId(doc.id().toString(), "block/" + gate, code);
     }
 
-    private static String zqaButtonForSignal(InterlockingProject p, String signalId) {
+    static String zqaButtonForSignal(InterlockingProject p, String signalId) {
         String lxz = Station64DTest.lxzForSignal(p, signalId);
         var inst = p.edits.instances.get(lxz);
         var tpl = p.edits.templates.get(inst.template());
@@ -195,6 +195,7 @@ class AxleBlockTest {
         assertFalse(counters.sample(2, true).healthy());
         counters.sample(3, false);
         counters.confirm(4);
+        counters.sample(4, false);
         assertTrue(counters.sample(5, true).clear());
         counters.pass(0, 8);
         assertEquals(8, counters.sample(6, false).netAxles());

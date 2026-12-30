@@ -1,8 +1,11 @@
 package cn.kycraft.kuayue.content.scheduling.dmis.client;
 
+import cn.kycraft.kuayue.content.scheduling.dmis.DeskConnection;
+
 import static cn.kycraft.kuayue.client.ui.DeskPaint.*;
 
 import cn.kycraft.kuayue.client.ui.DeskPaint;
+import cn.kycraft.kuayue.content.scheduling.dmis.DispatchOrders;
 import cn.kycraft.kuayue.content.scheduling.dmis.DispatchPlan.*;
 import cn.kycraft.kuayue.content.scheduling.dmis.DmisMenu.Receipt;
 
@@ -32,12 +35,35 @@ final class Orders {
     }
 
     void create(String op, Order old) {
-        Order[] editing = {old};
+        create(op, old, old == null ? UUID.randomUUID() : old.id());
+    }
+
+    void restore(net.minecraft.nbt.CompoundTag view) {
+        UUID id;
+        try { id = UUID.fromString(view.getString("dialog.subject")); }
+        catch (IllegalArgumentException invalid) { return; }
+        var order = d.menu.plan == null ? null :
+                d.menu.plan.orders.stream().filter(o -> o.id().equals(id)).findFirst().orElse(null);
+        String version = view.getString("dialog.revision");
+        if (!(order == null ? "" : order.revision().toString()).equals(version)) return;
+        create("调度命令", order, id);
+    }
+
+    private void create(String op, Order old, UUID id) {
+        Order[] editing = {old}, submitted = {null};
+        var labels = d.receivers();
+        var targets = d.book.online() ? d.book.sites.stream().map(site -> site.id().toString()).toList() : labels;
+        var relays = new ArrayList<String>();
+        relays.add("自动选站");
+        for (int i = 0; i < labels.size(); i++) relays.add((i + 1) + " " + labels.get(i));
         int num =
                 old != null
                         ? old.number()
                         : d.book.orders.stream().mapToInt(Order::number).max().orElse(106) + 1;
         var f = owner.window("新建第 " + num + " 号调度命令", 982, 824);
+        f.shared = "order";
+        f.subject = id.toString();
+        f.sourceRevision = old == null ? "" : old.revision().toString();
         f.put("no", "" + num);
         f.put("type", old == null ? "" : old.type());
         f.put("unit", "显示车站");
@@ -51,6 +77,7 @@ final class Orders {
         if (old != null) {
             f.put("train", old.train());
             f.put("engine", old.engine());
+            if (Boolean.parseBoolean(d.book.notes.get("命令/" + num + "/retain"))) f.flags.add("retain");
             f.flags.addAll(old.receivers());
         }
         if (!op.equals("调度命令") && d.chart.mark != null) {
@@ -66,7 +93,7 @@ final class Orders {
                             + d.book.moment(m.until())
                             + "  "
                             + m.text);
-            f.flags.add(station);
+            f.flags.add(d.book.stationKey(station));
             f.put("mode", "施工命令");
         }
         Map<String, String> samples = new LinkedHashMap<>();
@@ -89,21 +116,44 @@ final class Orders {
         Runnable offline = () -> d.notice("该业务尚未接入");
         IntConsumer store =
                 mode -> {
+                    if (d.menu.pending != 0 || d.menu.plan == null) throw new IllegalArgumentException("请等待保存完成");
+                    var actual = d.menu.plan.orders.stream().filter(o -> o.id().equals(id)).findFirst().orElse(null);
+                    if (!Objects.equals(editing[0], actual)) {
+                        if (actual == null) throw new IllegalArgumentException("原命令已删除，请保留正文并另行新建");
+                        var review = owner.window("原命令已修改，请核对现稿", 660, 452);
+                        review.cancel = () -> owner.dialog = f;
+                        review.confirm = () -> {
+                            editing[0] = actual;
+                            f.sourceRevision = actual.revision().toString();
+                            owner.dialog = f;
+                            d.notice("已核对现稿，请确认草稿后再发送");
+                        };
+                        review.paint = () -> {
+                            p.text("第 " + actual.number() + " 号　" + actual.type() + "　" + actual.train()
+                                    + "　" + actual.engine() + "　" + actual.dispatcher(), 16, 39, BLACK, 625);
+                            var units = actual.receivers().stream().map(d.book::stationLabel).toList();
+                            review.textPage("受令单位 " + String.join("、", units) + "\n" + actual.text(),
+                                    16, 64, 625, 18);
+                            p.button("已核对，保留我的草稿", 91, 403, 210, 24, review.confirm);
+                            p.button("返回", 369, 403, 113, 24, review.cancel);
+                        };
+                        return;
+                    }
                     int number = Forms.integer(f.val("no"), 1, 999999);
                     if (f.val("body").isBlank()) throw new IllegalArgumentException("请填写命令内容");
-                    if (d.book.orders.stream()
-                            .anyMatch(o -> o != editing[0] && o.number() == number))
-                        throw new IllegalArgumentException("命令号码重复");
+                    if (f.val("body").length() > DeskConnection.ORDER_TEXT_LIMIT)
+                        throw new IllegalArgumentException("调度命令正文限 " + DeskConnection.ORDER_TEXT_LIMIT + " 字");
                     var order =
                             new Order(
                                     number,
                                     f.val("type").isBlank() ? "调度命令" : f.val("type"),
                                     f.val("body"),
-                                    d.receivers().stream().filter(f.flags::contains).toList(),
+                                    targets.stream().filter(f.flags::contains).toList(),
                                     f.val("name"),
                                     f.val("train"),
                                     f.val("engine"),
-                                    f.val("mode").equals("施工命令"));
+                                    f.val("mode").equals("施工命令"),
+                                    id);
                     if (mode < 0) {
                         if (!d.book.online()) {
                             offline.run();
@@ -115,21 +165,25 @@ final class Orders {
                             && (!order.train().strip().matches("[a-zA-Z0-9]{1,10}")
                                     || !f.val("wire").equals("调度命令")))
                         throw new IllegalArgumentException("请选择调度命令并填写车次号");
-                    if (editing[0] != null) d.book.orders.remove(editing[0]);
-                    editing[0] = order;
-                    d.book.orders.add(order);
-                    for (String key :
-                            List.of("reader", "when", "proof", "relay", "transfer", "wire", "send"))
-                        d.book.notes.put("命令/" + number + "/" + key, f.val(key));
-                    if (mode != 0) d.menu.save(d.player, mode < 0 ? -number : number);
-                    else f.done();
+                    var fields = new HashMap<String, String>();
+                    for (String key : List.of("reader", "when", "proof", "transfer", "wire", "send"))
+                        fields.put(key, f.val(key));
+                    int relay = relays.indexOf(f.val("relay"));
+                    if (relay < 0) throw new IllegalArgumentException("请重新选择转发站");
+                    var edit = new DispatchOrders.Edit(editing[0] == null ? null : editing[0].revision(),
+                            order, relay == 0 ? "" : targets.get(relay - 1), f.flags.contains("retain"), fields);
+                    d.menu.order(d.player, edit, mode);
+                    submitted[0] = order;
                 };
         Runnable save = () -> store.accept(0);
         if (old != null)
             for (String key :
                     List.of("reader", "when", "proof", "relay", "transfer", "wire", "send")) {
                 String v = d.book.notes.get("命令/" + num + "/" + key);
-                if (v != null) f.put(key, v);
+                if (v != null && key.equals("relay")) {
+                    int at = targets.indexOf(v);
+                    f.put(key, at >= 0 ? relays.get(at + 1) : v.isEmpty() ? relays.getFirst() : "原转发站已失效");
+                } else if (v != null) f.put(key, v);
             }
         f.confirm = save;
         f.paint =
@@ -173,12 +227,20 @@ final class Orders {
                     p.text("调度员姓名：", 27, 131);
                     f.field("name", 124, 126, 88);
                     p.text("发令单位：", 227, 131);
+                    if (submitted[0] != null && d.menu.pending == 0) {
+                        if (d.menu.plan != null && d.menu.plan.orders.contains(submitted[0])) {
+                            editing[0] = submitted[0];
+                            f.sourceRevision = submitted[0].revision().toString();
+                        }
+                        submitted[0] = null;
+                    }
                     var saved = editing[0];
                     var receipt =
                             saved != null
-                                            && saved.train().equals(f.val("train"))
+                                            && saved.train().equals(cn.kycraft.kuayue.train.TrainNumber.normalize(f.val("train")))
                                             && saved.engine().equals(f.val("engine"))
                                             && saved.text().equals(f.val("body"))
+                                            && saved.receivers().equals(targets.stream().filter(f.flags::contains).toList())
                                             && Integer.toString(saved.number()).equals(f.val("no"))
                                             && saved.type()
                                                     .equals(
@@ -230,18 +292,18 @@ final class Orders {
                                 i < Math.min(f.scroll + 10, d.receivers().size());
                                 i++) {
                             int y = 524 + 19 * (i - f.scroll);
-                            String name = d.receivers().get(i);
+                            String name = labels.get(i), target = targets.get(i);
                             p.text("" + (i + 1), 57, y);
                             p.check(
                                     "",
                                     105,
                                     y,
                                     15,
-                                    f.flags.contains(name),
+                                    f.flags.contains(target),
                                     false,
-                                    () -> f.toggle(name));
+                                    () -> f.toggle(target));
                             p.text(name, 126, y, BLUE);
-                            p.hit(98, y - 2, 113, 18, () -> f.toggle(name));
+                            p.hit(98, y - 2, 113, 18, () -> f.toggle(target));
                         }
                         p.bevel(655, 502, 16, 214, false);
                         p.button("", 655, 502, 16, 16, () -> owner.wheel(-1));
@@ -258,7 +320,7 @@ final class Orders {
                                         : 518 + (track - thumb) * f.scroll / f.maxScroll;
                         p.bevel(655, thumbY, 16, thumb, false);
                     }
-                    p.text("无线调度命令按车次投递，机车号可选。接收及签收回执保存在发令箱。", 40, 725);
+                    f.check("retain", "长期保留命令", 40, 725, 150);
                     String[] actions = {"发往调度台", "发往车站", "保存", "打印", "关闭"};
                     for (int i = 0; i < 5; i++)
                         p.button(
@@ -344,8 +406,9 @@ final class Orders {
                     f.field("train", 762, 550, 58);
                     p.text("机车号：", 831, 554);
                     f.field("engine", 892, 550, 58);
-                    p.text("接入终端", 703, 586);
-                    f.read(d.menu.terminal, 781, 581, 168);
+                    p.text(d.book.online() ? "转发站" : "接入终端", 703, 586);
+                    if (d.book.online()) f.combo("relay", 781, 581, 168, relays);
+                    else f.read(d.menu.terminal, 781, 581, 168);
                     p.text("GSM-R 车次功能号寻址", 703, 615);
                     p.well(700, 640, 250, 103, WHITE);
                     int col = 701;
@@ -393,9 +456,51 @@ final class Orders {
                 };
     }
 
-    void manage() {
+    void manage(boolean requestHistory) {
         var f = owner.window("查询调度命令历史记录", 1056, 829);
-        int[] page = {2}, index = {0};
+        f.shared = "orderHistory";
+        f.tab = 2;
+        IntConsumer load = n -> {
+            f.selectedRow = 0;
+            f.scroll = 0;
+            d.menu.history(f.tab, n, f.val("key"), f.val("from"), f.val("to"));
+        };
+        if (requestHistory) load.accept(0);
+        f.openChild = index -> {
+            if (index != 0) return;
+            var c = owner.window("查询显示时间范围", 427, 220);
+            c.put(
+                    "from",
+                    f.val("from").isBlank()
+                            ? stamp(d.menu.clock, "yyyy/MM/dd")
+                            : f.val("from"));
+            c.put(
+                    "to",
+                    f.val("to").isBlank()
+                            ? stamp(d.menu.clock, "yyyy/MM/dd")
+                            : f.val("to"));
+            c.put("key", f.val("key"));
+            c.cancel = () -> owner.dialog = f;
+            c.confirm =
+                    () -> {
+                        f.put("key", c.val("key"));
+                        f.put("from", c.val("from"));
+                        f.put("to", c.val("to"));
+                        load.accept(0);
+                        c.cancel.run();
+                    };
+            c.paint =
+                    () -> {
+                        p.group("请选择所要查询的时间范围：", 21, 49, 382, 110);
+                        p.text("从", 29, 93);
+                        c.field("from", 53, 87, 118);
+                        p.text("至", 207, 93);
+                        c.field("to", 234, 87, 118);
+                        p.text("关键字", 56, 133);
+                        c.field("key", 130, 127, 183);
+                        c.pair(103, 171, 89, 40);
+                    };
+        };
         f.paint =
                 () -> {
                     int x = 26;
@@ -411,10 +516,10 @@ final class Orders {
                                 width,
                                 34,
                                 () -> {
-                                    page[0] = j;
-                                    index[0] = 0;
+                                    f.tab = j;
+                                    load.accept(0);
                                 });
-                        if (page[0] == j) p.box(x + 3, 42, width - 6, 28, GRAY);
+                        if (f.tab == j) p.box(x + 3, 42, width - 6, 28, GRAY);
                         x += width;
                     }
                     p.button("新建命令", 758, 39, 112, 34, () -> create("调度命令", null));
@@ -424,51 +529,18 @@ final class Orders {
                             39,
                             139,
                             34,
-                            () -> {
-                                var c = owner.window("查询显示时间范围", 427, 220);
-                                c.put(
-                                        "from",
-                                        f.val("from").isBlank()
-                                                ? stamp(d.menu.clock, "yyyy/MM/dd")
-                                                : f.val("from"));
-                                c.put(
-                                        "to",
-                                        f.val("to").isBlank()
-                                                ? stamp(d.menu.clock, "yyyy/MM/dd")
-                                                : f.val("to"));
-                                c.put("key", f.val("key"));
-                                c.cancel = () -> owner.dialog = f;
-                                c.confirm =
-                                        () -> {
-                                            f.put("key", c.val("key"));
-                                            f.put("from", c.val("from"));
-                                            f.put("to", c.val("to"));
-                                            index[0] = 0;
-                                            c.cancel.run();
-                                        };
-                                c.paint =
-                                        () -> {
-                                            p.group("请选择所要查询的时间范围：", 21, 49, 382, 110);
-                                            p.text("从", 29, 93);
-                                            c.field("from", 53, 87, 118);
-                                            p.text("至", 207, 93);
-                                            c.field("to", 234, 87, 118);
-                                            p.text("关键字", 56, 133);
-                                            c.field("key", 130, 127, 183);
-                                            c.pair(103, 171, 89, 40);
-                                        };
-                            });
+                            () -> f.child(0));
                     var rows = new ArrayList<String[]>();
                     var view = new ArrayList<Order>();
                     var notifications = new IdentityHashMap<Order, Receipt>();
-                    if (page[0] == 1) {
+                    if (f.tab == 1 && d.menu.orders.page() == 0) {
                         d.menu.receipts.values().stream()
                                 .filter(r -> !r.advice().isBlank())
                                 .sorted(Comparator.comparingLong(Receipt::received).reversed())
                                 .forEach(
                                         r -> {
                                             String date = stamp(r.received(), "yyyy/MM/dd");
-                                            if (!(r.train() + r.advice() + "进路预告")
+                                            if (!(r.train() + r.advice() + "进路预告 G" + r.station())
                                                             .contains(f.val("key"))
                                                     || !f.val("from").isEmpty()
                                                             && (date.compareTo(f.val("from")) < 0
@@ -499,61 +571,36 @@ final class Orders {
                                                     });
                                         });
                     }
-                    for (var o : d.book.orders) {
-                        var receipt = d.menu.receipts.get(o.revision());
-                        var offices =
-                                d.menu.network == null
-                                        ? null
-                                        : d.menu.network.orders.get(o.revision());
-                        boolean signed =
-                                offices != null
-                                        && offices.values().stream().allMatch(s -> s.signed() != 0);
-                        boolean stored =
-                                offices != null
-                                        && offices.values().stream()
-                                                .allMatch(s -> s.received() != 0);
-                        long sent = offices == null ? 0 : offices.values().iterator().next().sent();
-                        if (page[0] != 2
-                                && !(page[0] == 4 && offices != null)
-                                && !(page[0] == 1 && offices != null)
-                                && !(page[0] == 3 && signed)
-                                && !(page[0] == 1 && receipt != null)
-                                && !(page[0] == 5 && receipt == null && offices == null)
-                                && !(page[0] == 3 && receipt != null && receipt.signed() != 0))
-                            continue;
-                        if (!(o.type() + o.number() + o.text() + o.train()).contains(f.val("key")))
-                            continue;
-                        String date =
-                                offices != null
-                                        ? stamp(sent, "yyyy/MM/dd")
-                                        : receipt == null
-                                                ? ""
-                                                : stamp(receipt.received(), "yyyy/MM/dd");
-                        if (!f.val("from").isEmpty()
-                                && (date.compareTo(f.val("from")) < 0
-                                        || date.compareTo(f.val("to")) > 0)) continue;
-                        view.add(o);
-                        rows.add(
-                                new String[] {
-                                    "" + o.number(),
-                                    o.type(),
-                                    date,
-                                    offices != null
-                                            ? stamp(sent, "HH:mm:ss")
-                                            : receipt == null
-                                                    ? ""
-                                                    : stamp(receipt.received(), "HH:mm:ss"),
-                                    offices != null
-                                            ? d.book.section
-                                            : receipt == null ? "" : "G" + receipt.station(),
-                                    o.dispatcher(),
-                                    o.train() + " " + String.join(" ", o.receivers()),
-                                    offices != null
-                                            ? signed ? "已签收" : stored ? "已接收" : "已发送"
-                                            : receipt == null
-                                                    ? "否"
-                                                    : receipt.signed() == 0 ? "已接收" : "已签收"
-                                });
+                    var history = d.menu.orders;
+                    var records = new HashMap<UUID, DispatchOrders.Entry>();
+                    if (f.tab == history.box()) {
+                        if (f.tab == 5) {
+                            for (var o : d.menu.plan.orders) {
+                                if (history.sent().contains(o.revision())
+                                        || !(o.type() + o.number() + o.text() + o.train()).contains(f.val("key"))) continue;
+                                view.add(o);
+                                rows.add(new String[]{"" + o.number(), o.type(), "", "", "", o.dispatcher(),
+                                        o.train() + " " + String.join(" ", o.receivers().stream()
+                                                .map(d.book::stationLabel).toList()),
+                                        history.changed().contains(o.id()) ? "已修改，未发送" : "未发送"});
+                            }
+                        } else {
+                            for (var entry : history.rows()) {
+                                var o = entry.order();
+                                records.put(o.revision(), entry);
+                                view.add(o);
+                                rows.add(new String[]{"" + o.number(), o.type(), stamp(entry.sent(), "yyyy/MM/dd"),
+                                        stamp(entry.sent(), "HH:mm:ss"), entry.driver() == null ? d.book.section
+                                                : "G" + entry.driver().station(), o.dispatcher(),
+                                        o.train() + " " + String.join(" ", entry.names().values()),
+                                        entry.complete() ? "已签收" : "待签收"});
+                            }
+                            if (history.pages() > 1) {
+                                p.button("上页", 558, 795, 70, 24, () -> load.accept(Math.max(0, history.page() - 1)));
+                                p.text((history.page() + 1) + "/" + history.pages(), 651, 800);
+                                p.button("下页", 732, 795, 70, 24, () -> load.accept(Math.min(history.pages() - 1, history.page() + 1)));
+                            }
+                        }
                     }
                     f.grid(
                             30,
@@ -563,21 +610,25 @@ final class Orders {
                             "命令号 命令类型 发令日期 发令时间 发令单位 发令人 收令处所 是否已发送".split(" "),
                             new int[] {70, 200, 120, 80, 90, 80, 200, 111},
                             rows,
-                            index[0],
+                            f.selectedRow,
                             i -> {
-                                index[0] = i;
-                                if (d.twice && !notifications.containsKey(view.get(i)))
-                                    create("调度命令", view.get(i));
+                                f.selectedRow = i;
+                                if (d.twice && !notifications.containsKey(view.get(i))) {
+                                    var item = view.get(i);
+                                    if (f.tab == 5 || d.menu.plan.orders.contains(item)) create("调度命令", item);
+                                    else d.notice("已发历史只读，当前稿请到待发箱查阅");
+                                }
                             });
                     String text = "";
                     var stations = new ArrayList<String[]>();
-                    if (index[0] < view.size()) {
-                        var o = view.get(index[0]);
+                    if (f.selectedRow < view.size()) {
+                        var o = view.get(f.selectedRow);
                         text = o.text();
+                        var record = records.get(o.revision());
                         var ack =
                                 notifications.containsKey(o)
                                         ? notifications.get(o)
-                                        : d.menu.receipts.get(o.revision());
+                                        : record == null ? null : record.driver();
                         if (ack != null)
                             stations.add(
                                     new String[] {
@@ -589,18 +640,12 @@ final class Orders {
                                         ack.signer(),
                                         stamp(ack.signed(), "MM/dd HH:mm:ss")
                                     });
-                        for (String station : o.receivers()) {
-                            var status =
-                                    d.menu.network == null
-                                            ? null
-                                            : d.menu.network
-                                                    .orders
-                                                    .getOrDefault(o.revision(), Map.of())
-                                                    .get(station);
+                        for (String station : record == null ? o.receivers() : record.names().keySet()) {
+                            var status = record == null ? null : record.sites().get(station);
                             stations.add(
                                     new String[] {
                                         "" + (stations.size() + 1),
-                                        station,
+                                        record == null ? d.book.stationLabel(station) : record.names().get(station),
                                         "",
                                         "",
                                         status != null && status.received() != 0 ? "是" : "否",
@@ -611,13 +656,7 @@ final class Orders {
                                     });
                         }
                     }
-                    p.well(32, 432, 515, 366, WHITE);
-                    int y = 441;
-                    for (String s : text.split("\n")) {
-                        if (y > 777) break;
-                        p.text(s, 37, y, BLACK, 493);
-                        y += 17;
-                    }
+                    f.textPage(text, 32, 432, 515, 20);
 
                     f.grid(
                             556,
@@ -738,10 +777,8 @@ final class Orders {
                                                 station ->
                                                         d.menu.command(
                                                                 "memo",
-                                                                station,
-                                                                f.val("title")
-                                                                        + " "
-                                                                        + f.val("body"))));
+                                                                d.book.stationKey(station),
+                                                                f.val("title"), f.val("body"))));
                     p.button("关闭", 375, 324, 72, 23, f.cancel);
                 };
     }
@@ -750,6 +787,7 @@ final class Orders {
         var f = owner.window("常用词汇维护", 376, 290);
         var list = new ArrayList<>(d.book.words);
         int[] selected = {-1};
+        f.table(list, selected, 1, List::of, List::getFirst);
         f.focus("new");
         f.confirm =
                 () -> {

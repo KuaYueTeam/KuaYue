@@ -9,6 +9,16 @@ plugins {
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 subprojects {
+    // Pure JVM tests have no overworld load event. Install a fixed, isolated world clock.
+    if (name in ['core', 'driving', 'radio', 'dispatch', 'signal', 'interlocking', 'scheduling', 'ui']) {
+        plugins.withId('java') {
+            sourceSets.test.java.srcDir(rootProject.file('modules/core/src/clockFixtures/java'))
+            sourceSets.test.resources.srcDir(rootProject.file('modules/core/src/clockFixtures/resources'))
+            tasks.withType(Test).configureEach {
+                systemProperty 'junit.jupiter.extensions.autodetection.enabled', 'true'
+            }
+        }
+    }
     // lattice already bundles org.jgrapht:jgrapht-core; exclude transitive copies from
     // runtime/shadow configurations so JPMS does not fail with split-package ResolutionException.
     configurations.matching {

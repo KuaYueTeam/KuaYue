@@ -1,12 +1,15 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
+import cn.kycraft.kuayue.dispatch.DmisStations;
+import cn.kycraft.kuayue.storage.VolumeFile;
 import cn.kycraft.kuayue.interlocking.design.CbiOperatorPackets.Command;
 import cn.kycraft.kuayue.interlocking.design.CbiOperatorPackets.Op;
 import cn.kycraft.kuayue.interlocking.design.InterlockingHostEndpoint.ActionResult;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.StandardPortId;
-import cn.kycraft.kuayue.interlocking.dispatch.StationFeed;
-import cn.kycraft.kuayue.interlocking.dispatch.StationFeed.Board;
-import cn.kycraft.kuayue.interlocking.dispatch.StationMonitor;
+import cn.kycraft.kuayue.dispatch.StationFeed;
+import cn.kycraft.kuayue.dispatch.StationFeed.Board;
+import cn.kycraft.kuayue.dispatch.StationMonitor;
 import cn.kycraft.kuayue.interlocking.survey.SurveyScan;
 import cn.kycraft.kuayue.storage.Workstation;
 import cn.kycraft.lattice.core.saved.ExternalNbtView;
@@ -32,11 +35,14 @@ import java.io.IOException;
 import java.util.*;
 
 /**
- * Server-side menu backing {@link Workstation.Software#CBI}. Discovers every linked {@link
+ * Server-side menu backing {@code kuayue:cbi}. Discovers every linked {@link
  * InterlockingHostEndpoint} via {@link Workstation#linkedEndpoints()} so the workstation software
  * works identically with a 6502 interface cabinet or a pure CBI interlocking machine.
  */
-public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
+public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder, SharedPanel.Holder {
+    private final SharedPanel panel;
+    @Override public SharedPanel panel() { return panel; }
+
     public static final ResourceLocation ID = ResourceLocation.parse("kuayue:cbi_operator");
     static final UUID VIEW_ID = new UUID(0, 41);
     static final ExternalNbtView<CompoundTag> VIEW = new ExternalNbtView<>(ID, (tag, r) -> tag);
@@ -63,7 +69,7 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
                         if (!files.contains(file))
                             throw new IllegalArgumentException("请选择本站 CBI 画面");
                         drawing = view.loadScreen(file);
-                    } else if (files.size() == 1) drawing = view.loadScreen(files.getFirst());
+                    } else if (!view.directoryError.isBlank()) throw new IOException(view.directoryError);
                     else if (files.isEmpty())
                         drawing =
                                 CbiScreenLayout.generate(
@@ -90,10 +96,7 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
                                                 .orElse(null);
                         if (site == null) continue;
                         for (var pos : terminal.linkedEndpoints()) {
-                            if (!level.hasChunkAt(pos)
-                                    || !(level.getBlockEntity(pos)
-                                            instanceof InterlockingHostEndpoint device)) continue;
-                            var host = device.currentInstallation();
+                            var host = WireIndex.resolve(level, pos);
                             if (host == null || !host.managedAreas().contains(diagram.area()))
                                 continue;
                             if (result.stream().anyMatch(row -> row.site().equals(site)))
@@ -143,8 +146,8 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
                                 .equals(window);
             }
 
-            public CompoundTag reports(ServerLevel level, Board b) {
-                return DmisStations.get(level).view(b.host(), b.area());
+            public CompoundTag reports(ServerLevel level, Board b, long after) {
+                return DmisStations.get(level).reports(b.host(), b.area(), after);
             }
 
             public StationMonitor.Session monitor(
@@ -225,15 +228,31 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
     private List<StandardPorts.PortBindingDescriptor> bindings = List.of();
     private List<StandardPortId> controls = List.of();
     private long revision = clientSessionId.getLeastSignificantBits();
-    private List<String> files = List.of();
-    private long nextFilePoll;
+    private List<String> requestedFiles;
     private final Map<UUID, InterlockingHostEndpoint> hostMap = new LinkedHashMap<>();
     private final Map<UUID, BlockPos> hostPositions = new HashMap<>();
     private UUID selectedHostId;
+    private static final class Display {
+        UUID host;
+        String name = "";
+        CbiScreenLayout screen;
+    }
+    private final Display display;
     private String selectedScreenName = "";
-    private String lastAutoLoadFailedFile;
+    private String directoryError = "";
     private CbiScreenLayout activeScreen;
     private long statusIndex;
+    private SealRequest pendingSeal;
+    private long sealSerial;
+
+    record SealRequest(long serial, UUID player, UUID host, Command command, long until,
+                       String label, StandardPortId contact, boolean original) {
+        boolean matches(Command answer, UUID operator, UUID currentHost, long currentRevision, long now) {
+            return player.equals(operator) && host.equals(currentHost)
+                    && command.revision() == currentRevision && answer.revision() == currentRevision
+                    && Long.toString(serial).equals(answer.arg1()) && now < until;
+        }
+    }
     private String statusMessage = "";
     private boolean statusError = false;
 
@@ -243,8 +262,10 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private CbiOperatorMenu(Workstation computer, boolean monitorOnly) {
+        panel = new SharedPanel(computer);
         this.computer = computer;
         this.monitorOnly = monitorOnly;
+        display = computer == null || monitorOnly ? null : computer.shared(Display.class, Display::new);
     }
 
     /** Opens a monitor session with train reporting but no interlocking controls. */
@@ -293,6 +314,7 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     void notifyDisconnect() {
+        pendingSeal = null;
         if (connected != null && !monitorOnly) connected.clientDisconnected(clientSessionId);
         connected = null;
     }
@@ -315,10 +337,12 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
     private void setScreen(String name, CbiScreenLayout screen) {
         if (screen == null || screen.pages().isEmpty())
             throw new IllegalArgumentException("画面没有可用图幅，请核对测绘范围");
+        var nextControls = screen.controlPorts();
         if (connected != null && !monitorOnly) connected.clientDisconnected(clientSessionId);
+        pendingSeal = null;
         activeScreen = screen;
         selectedScreenName = name;
-        controls = screen.controlPorts();
+        controls = nextControls;
         revision++;
     }
 
@@ -336,11 +360,8 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
             if (subscribed != null
                     && stationPc != null
                     && stationPc.connected()
-                    && stationPc.linkedEndpoints().contains(subscribed.device())
-                    && level.hasChunkAt(subscribed.device())
-                    && level.getBlockEntity(subscribed.device())
-                            instanceof InterlockingHostEndpoint endpoint) {
-                var host = endpoint.currentInstallation();
+                    && stationPc.linkedEndpoints().contains(subscribed.device())) {
+                var host = WireIndex.resolve(level, subscribed.device());
                 if (host != null
                         && host.hostId().equals(subscribed.host())
                         && host.managedAreas().contains(subscribed.area())) {
@@ -352,9 +373,9 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
             return;
         }
         for (BlockPos pos : computer.linkedEndpoints()) {
-            if (!level.hasChunkAt(pos)) continue;
-            if (level.getBlockEntity(pos) instanceof InterlockingHostEndpoint host) {
-                hostMap.put(host.hostId(), host.currentInstallation());
+            var host = WireIndex.resolve(level, pos);
+            if (host != null) {
+                hostMap.put(host.hostId(), host);
                 hostPositions.put(host.hostId(), pos.immutable());
             }
         }
@@ -371,64 +392,54 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
     }
 
     private List<String> listScreens() {
-        var names = new LinkedHashSet<String>();
         if (computer == null) return List.of();
-        try {
-            if (computer.volume() != null)
-                names.addAll(CbiScreenCodec.listVolume(computer.volume()));
-        } catch (IOException ignored) {
-        }
-        try {
-            if (computer.usb() != null) {
-                for (String n : CbiScreenCodec.listVolume(computer.usb())) {
-                    names.add("usb:" + n);
-                }
+        var names = new ArrayList<String>();
+        var errors = new ArrayList<String>();
+        for (boolean usb : new boolean[]{false, true}) {
+            try {
+                var drive = usb ? computer.usb() : computer.volume();
+                if (drive == null) continue;
+                for (String path : drive.paths())
+                    if (VolumeFile.screen(path)) names.add(new VolumeFile(usb, drive.id(), path).token());
+            } catch (IOException | RuntimeException ex) {
+                errors.add((usb ? "U 盘" : "本机盘") + "目录读取失败 " + ex.getMessage());
             }
-        } catch (IOException ignored) {
         }
+        directoryError = String.join("，", errors);
         return List.copyOf(names);
     }
 
     private CbiScreenLayout loadScreen(String name) throws IOException {
-        if (computer == null || name == null || name.isBlank()) return null;
-        if (name.startsWith("usb:")) {
-            if (computer.usb() == null) throw new IOException("未插入 U 盘");
-            return CbiScreenCodec.readFromVolume(computer.usb(), name.substring(4));
-        }
-        return CbiScreenCodec.readFromVolume(computer.volume(), name);
+        var selected = VolumeFile.parse(name);
+        var drive = selected.require(selected.usb() ? computer.usb() : computer.volume(), ".cbi_screen");
+        return CbiScreenCodec.decode(drive.read(selected.path()));
     }
 
     void handle(ServerPlayer player, Command cmd) {
+        if (display != null) {
+            if (display.host != null && !display.host.equals(selectedHostId)) {
+                selectedHostId = display.host;
+                revision++;
+                pendingSeal = null;
+            }
+            if (display.screen != null && display.screen != activeScreen) setScreen(display.name, display.screen);
+        }
         discoverHosts(player);
+        if (cmd.op() != Op.REFRESH && cmd.op() != Op.SEAL_CONFIRM && cmd.op() != Op.SEAL_CANCEL)
+            pendingSeal = null;
         if (cmd.op() != Op.REFRESH) {
             statusIndex++;
             statusMessage = "";
             statusError = false;
         }
         long now = player.level().getGameTime();
-        if (now >= nextFilePoll || cmd.revision() == 0 || cmd.op() == Op.LOAD_SCREEN) {
-            files = listScreens();
-            if (lastAutoLoadFailedFile != null && !files.contains(lastAutoLoadFailedFile)) {
-                lastAutoLoadFailedFile = null;
-            }
-            nextFilePoll = now + 40;
-        }
+        if (cmd.op() != Op.REFRESH && connected != null && !monitorOnly)
+            connected.discardRouteResult(clientSessionId);
+        if (cmd.op() == Op.REFRESH && cmd.arg1().equals("screens") && computer != null)
+            requestedFiles = listScreens();
         try {
             switch (cmd.op()) {
-                case REFRESH -> {
-                    if (activeScreen == null && files.size() == 1) {
-                        String candidate = files.getFirst();
-                        if (!candidate.equals(lastAutoLoadFailedFile)) {
-                            try {
-                                setScreen(candidate, loadScreen(candidate));
-                                lastAutoLoadFailedFile = null;
-                            } catch (Exception ex) {
-                                lastAutoLoadFailedFile = candidate;
-                                throw ex;
-                            }
-                        }
-                    }
-                }
+                case REFRESH -> {}
                 case SELECT_HOST -> {
                     UUID next = UUID.fromString(cmd.arg1());
                     if (!hostMap.containsKey(next)) {
@@ -441,12 +452,13 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
                     }
                 }
                 case LOAD_SCREEN -> {
-                    lastAutoLoadFailedFile = null;
+                    if (!listScreens().contains(cmd.arg1()))
+                        throw new IOException(directoryError.isEmpty() ? "磁盘或文件已变更，请重新选择" : directoryError);
                     var loaded = loadScreen(cmd.arg1());
                     if (loaded == null) {
                         fail("画面文件不存在");
                     } else {
-                        setScreen(cmd.arg1(), loaded);
+                        setScreen(VolumeFile.parse(cmd.arg1()).label(), loaded);
                         statusMessage = "已加载画面 " + loaded.title();
                     }
                 }
@@ -477,6 +489,10 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
                                     .filter(it -> it.area().equals(fields[0]))
                                     .findFirst()
                                     .orElseThrow(() -> new IllegalArgumentException("请重新导出本站画面"));
+                    var service = StationFeed.advice();
+                    if (subscribed == null
+                            && service.managed(player.serverLevel(), selectedHostId, diagram.area()))
+                        throw new IllegalArgumentException("本站已接入调度中心，请在车务终端登记车次");
                     var w = diagram.window(fields[1]);
                     if (w == null) throw new IllegalArgumentException("本站没有该车次窗");
                     var live = connected.telemetrySnapshot();
@@ -509,23 +525,35 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
                     statusMessage =
                             fields[3].isEmpty() ? "已撤销车次" : "已登记  " + w.name() + "  " + fields[3];
                 }
-                case PRESS -> handleAction(player, cmd, ActionKind.PRESS);
-                case LATCH -> handleAction(player, cmd, ActionKind.LATCH);
-                case COMBO -> handleAction(player, cmd, ActionKind.COMBO);
+                case PRESS, LATCH, COMBO -> handleAction(player, cmd, null);
+                case SEAL_CONFIRM, SEAL_CANCEL -> {
+                    var request = pendingSeal;
+                    if (request == null || connected == null
+                            || !request.matches(cmd, player.getUUID(), connected.hostId(), revision, now)) {
+                        fail("破封操作已失效，请重新选择");
+                    } else if (cmd.op() == Op.SEAL_CANCEL) {
+                        pendingSeal = null;
+                    } else if (!CbiSeals.correct(cmd.arg2())) {
+                        fail("密码有误，请重新输入");
+                    } else {
+                        pendingSeal = null;
+                        handleAction(player, request.command(), request);
+                    }
+                }
             }
         } catch (Exception ex) {
             fail(ex.getMessage() == null ? "操表请求失败" : ex.getMessage());
         }
+        if (display != null) {
+            display.host = selectedHostId;
+            display.screen = activeScreen;
+            display.name = selectedScreenName;
+        }
         sendSync(player, cmd.menu(), cmd.revision());
     }
 
-    private enum ActionKind {
-        PRESS,
-        LATCH,
-        COMBO
-    }
-
-    private void handleAction(ServerPlayer player, Command cmd, ActionKind kind) {
+    private void handleAction(ServerPlayer player, Command cmd, SealRequest confirmed) {
+        var kind = cmd.op();
         if (player.isSpectator()) {
             fail("旁观者不能操作联锁设备");
             return;
@@ -540,25 +568,43 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
         }
         var first = resolveControl(cmd.arg1());
         long now = player.level().getGameTime();
-        if (first.role().maintained() != (kind == ActionKind.LATCH)
-                || CbiScreenLayout.isPrefixRole(first.role()) != (kind == ActionKind.COMBO)
-                || first instanceof StandardPorts.SectionPort
-                || (first instanceof StandardPorts.PointPort && kind == ActionKind.PRESS)) {
+        if (first.role().maintained() != (kind == Op.LATCH)
+                || CbiScreenLayout.isPrefixRole(first.role()) != (kind == Op.COMBO)
+                || first instanceof StandardPorts.SectionPort && first.role() == StandardPorts.Role.SGA
+                || (first instanceof StandardPorts.PointPort && kind == Op.PRESS)) {
             throw new IllegalArgumentException("操作方式与按钮不符");
         }
-        ActionResult result =
-                switch (kind) {
-                    case PRESS -> connected.pressPort(clientSessionId, first, now, cmd.flag());
-                    case LATCH -> connected.setLatchPort(clientSessionId, first, cmd.flag());
-                    case COMBO -> {
-                        var target = resolveControl(cmd.arg2());
-                        if (!CbiScreenLayout.validPair(first, target)) {
-                            throw new IllegalArgumentException("组合按钮不匹配");
-                        }
-                        yield connected.pressComboPorts(
-                                clientSessionId, first, target, now, cmd.flag());
-                    }
-                };
+        var target = kind == Op.COMBO ? resolveControl(cmd.arg2()) : null;
+        if (target != null && !CbiScreenLayout.validPair(first, target))
+            throw new IllegalArgumentException("组合按钮不匹配");
+        var contact = target == null ? first : target;
+        var binding = StandardPorts.PortBindingDescriptor.resolve(bindings, contact).binding();
+        boolean sealed = StandardPorts.PortBindingDescriptor.isSealConfirmPort(first)
+                || StandardPorts.PortBindingDescriptor.isSealConfirmPort(contact)
+                || binding.requiresSealConfirm();
+        if (sealed) {
+            boolean original = kind == Op.LATCH && connected.latched(binding);
+            if (kind == Op.LATCH && original == cmd.flag()) {
+                fail("按钮位置已改变，请重新核对");
+                return;
+            }
+            if (confirmed == null) {
+                var label = CbiSeals.label(first, target, cmd.flag(), connected.telemetrySnapshot());
+                pendingSeal = new SealRequest(++sealSerial, player.getUUID(), connected.hostId(),
+                        cmd, now + 600, label, contact, original);
+                return;
+            }
+            if (!confirmed.contact().equals(contact) || original != confirmed.original())
+                throw new IllegalArgumentException("按钮状态已变化");
+            CbiSeals.get(player.serverLevel()).record(computer.diskId(), connected.hostId(),
+                    first, contact, confirmed.label());
+        }
+        ActionResult result = switch (kind) {
+            case PRESS -> connected.pressPort(clientSessionId, first, now, confirmed != null);
+            case LATCH -> connected.setLatchPort(clientSessionId, first, cmd.flag());
+            case COMBO -> connected.pressComboPorts(clientSessionId, first, target, now, confirmed != null);
+            default -> throw new IllegalArgumentException("无效操作");
+        };
         statusMessage = result.message();
         statusError = !result.accepted();
     }
@@ -579,6 +625,22 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
 
     private void sendSync(ServerPlayer player, int menuId, long ack) {
         var tag = new CompoundTag();
+        if (pendingSeal != null && (pendingSeal.command().revision() != revision
+                || player.level().getGameTime() >= pendingSeal.until())) pendingSeal = null;
+        if (pendingSeal != null) {
+            tag.putLong("SealRequest", pendingSeal.serial());
+            tag.putString("SealLabel", pendingSeal.label());
+        }
+        if (!monitorOnly && computer != null && connected != null && computer.diskId() != null)
+            tag.put("SealCounts", CbiSeals.get(player.serverLevel()).rows(computer.diskId(), connected.hostId()));
+        if (!monitorOnly && connected != null) {
+            var result = connected.pollRouteResult(clientSessionId);
+            if (result != null) {
+                statusIndex++;
+                statusMessage = result.message();
+                statusError = !result.accepted();
+            }
+        }
         tag.putLong("StatusIndex", statusIndex);
         tag.putString("Status", statusMessage);
         tag.putBoolean("StatusError", statusError);
@@ -608,9 +670,13 @@ public final class CbiOperatorMenu implements PlayerUIMenuType.PlayerUIHolder {
         if (selectedHostId != null)
             tag.putUUID("SelectedHost", subscribed == null ? selectedHostId : subscribed.site());
 
-        var screensList = new ListTag();
-        for (String name : files) screensList.add(StringTag.valueOf(name));
-        tag.put("ScreenFiles", screensList);
+        if (requestedFiles != null) {
+            var screensList = new ListTag();
+            for (String name : requestedFiles) screensList.add(StringTag.valueOf(name));
+            tag.put("ScreenFiles", screensList);
+            tag.putString("DirectoryError", directoryError);
+            requestedFiles = null;
+        }
         tag.putString("SelectedScreen", selectedScreenName);
 
         tag.putLong("Revision", revision);

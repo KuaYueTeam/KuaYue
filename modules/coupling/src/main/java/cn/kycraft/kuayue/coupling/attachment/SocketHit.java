@@ -1,7 +1,6 @@
 package cn.kycraft.kuayue.coupling.attachment;
 
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
-import cn.kycraft.kuayue.coupling.network.CouplingInteractionValidator;
 import cn.kycraft.lattice.create.interaction.CarriagePartPicker;
 
 import com.simibubi.create.content.trains.entity.*;
@@ -135,18 +134,11 @@ public record SocketHit(
     }
 
     public boolean canUse(ServerPlayer player) {
-        return player.mayBuild()
-                && player.isAlive()
+        return player.isAlive()
                 && !player.isSpectator()
                 && level == player.level()
                 && player.getEyePosition().distanceTo(outlet(1))
-                        <= player.blockInteractionRange() + 1
-                && (entity == null
-                        ? level.mayInteract(player, fitting.pos())
-                        : CouplingInteractionValidator.hasOperationPermission(
-                                CouplingInteractionValidator.PlayerContext.from(player),
-                                CouplingInteractionValidator.TrainSnapshot.from(
-                                        entity.getCarriage().train)));
+                        <= player.blockInteractionRange() + 1;
     }
 
     public boolean fits(SocketHit other) {
@@ -200,8 +192,15 @@ public record SocketHit(
     }
 
     public static void use(Player player, UUID requested) {
-        var aimed = pick(player, 1);
+        if (requested == null
+                || !(player instanceof ServerPlayer serverPlayer)
+                || !serverPlayer.isAlive()
+                || serverPlayer.isSpectator()
+                || !PortInteraction.accepts(serverPlayer.getMainHandItem())) {
+            return;
+        }
+        var aimed = pick(serverPlayer, 1);
         if (aimed != null && aimed.port().id().equals(requested))
-            PortInteraction.operate(player, aimed);
+            PortInteraction.operate(serverPlayer, aimed);
     }
 }

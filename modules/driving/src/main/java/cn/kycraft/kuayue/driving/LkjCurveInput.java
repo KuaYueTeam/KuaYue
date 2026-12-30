@@ -73,7 +73,12 @@ public record LkjCurveInput(LkjCurve.Status status, Configuration configuration,
 
     /** Current-context values remain dynamic; no evaluated correction or grade is frozen in init. */
     public record Runtime(double lineSpeedKph, double correction, boolean includeResponse,
-                          double additionalDistanceMeters, List<TargetPoint> targets, LkjGradeProfile gradeProfile) {
+                          double additionalDistanceMeters, List<TargetPoint> targets, LkjGradeProfile gradeProfile,
+                          List<Double> samples) {
+        public Runtime(double lineSpeedKph, double correction, boolean includeResponse,
+                       double additionalDistanceMeters, List<TargetPoint> targets, LkjGradeProfile gradeProfile) {
+            this(lineSpeedKph, correction, includeResponse, additionalDistanceMeters, targets, gradeProfile, List.of());
+        }
         public Runtime(double lineSpeedKph, double correction, boolean includeResponse,
                        double additionalDistanceMeters, List<TargetPoint> targets) {
             this(lineSpeedKph, correction, includeResponse, additionalDistanceMeters, targets, null);
@@ -82,7 +87,15 @@ public record LkjCurveInput(LkjCurve.Status status, Configuration configuration,
             LkjCurve.speed(lineSpeedKph);
             LkjCurve.nonnegative(correction);
             LkjCurve.nonnegative(additionalDistanceMeters);
+            samples = List.copyOf(samples);
+            if (!samples.isEmpty()) {
+                if (samples.size() != LkjCurve.POINT_COUNT || !targets.isEmpty() || gradeProfile != null)
+                    throw new IllegalArgumentException("invalid sampled envelope");
+                samples.forEach(LkjCurve::speed);
+            }
             targets = List.copyOf(targets);
+            if (gradeProfile != null && gradeProfile.segments().size() > LkjGradeProfile.MAX_SEGMENTS)
+                throw new IllegalArgumentException("too many grade segments");
             if (targets.size() > LkjCurve.MAX_TARGETS) throw new IllegalArgumentException("too many targets");
             var ids = new HashSet<String>();
             for (var target : targets) {
@@ -116,6 +129,15 @@ public record LkjCurveInput(LkjCurve.Status status, Configuration configuration,
                     route.brakeMode(), braking.deceleration(), vehicle.resistance(), vehicle.resistanceSpeed(),
                     braking.responseTime() instanceof LkjVehicleData.PolynomialResponse response ? response : null,
                     braking.responseSpeed());
+            if (targets.size() > LkjCurve.MAX_TARGETS || route.gradeProfile() != null
+                    && route.gradeProfile().segments().size() > LkjGradeProfile.MAX_SEGMENTS) {
+                var samples = LkjCurve.calculate(vehicle, route).points().stream()
+                        .map(LkjCurve.Point::allowedSpeedKph).toList();
+                return new LkjCurveInput(LkjCurve.Status.READY, configuration,
+                        new Runtime(route.lineSpeedKph(), braking.correction().applyAsDouble(route.context()),
+                                route.context().includeResponse(), route.context().additionalDistanceMeters(),
+                                List.of(), null, samples));
+            }
             var runtime = new Runtime(route.lineSpeedKph(), braking.correction().applyAsDouble(route.context()),
                     route.context().includeResponse(), route.context().additionalDistanceMeters(), targets, route.gradeProfile());
             return new LkjCurveInput(LkjCurve.Status.READY, configuration, runtime);
@@ -184,6 +206,11 @@ public record LkjCurveInput(LkjCurve.Status status, Configuration configuration,
         b.writeDouble(p.correction());
         b.writeBoolean(p.includeResponse());
         b.writeDouble(p.additionalDistanceMeters());
+        if (!p.samples().isEmpty()) {
+            b.writeVarInt(-1);
+            p.samples().forEach(b::writeDouble);
+            return;
+        }
         b.writeVarInt(p.targets().size());
         for (var target : p.targets()) {
             b.writeUtf(target.id(), 64);
@@ -207,7 +234,13 @@ public record LkjCurveInput(LkjCurve.Status status, Configuration configuration,
         double line = b.readDouble(), correction = b.readDouble();
         boolean response = b.readBoolean();
         double additional = b.readDouble();
-        int count = count(b, LkjCurve.MAX_TARGETS);
+        int count = b.readVarInt();
+        if (count == -1) {
+            var samples = new ArrayList<Double>(LkjCurve.POINT_COUNT);
+            for (int i = 0; i < LkjCurve.POINT_COUNT; i++) samples.add(b.readDouble());
+            return new Runtime(line, correction, response, additional, List.of(), null, samples);
+        }
+        if (count < 0 || count > LkjCurve.MAX_TARGETS) throw new IllegalArgumentException("curve input count");
         var targets = new ArrayList<TargetPoint>(count);
         for (int i = 0; i < count; i++) {
             String id = b.readUtf(64);

@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import cn.kycraft.kuayue.interlocking.signal.passing.PassingSignalBlockEntity;
 
 import com.simibubi.create.AllItems;
@@ -18,6 +20,7 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 
@@ -65,7 +68,8 @@ public final class BoundaryEditor {
         }
     }
 
-    static Consumer<View> receive = v -> {};
+    static final ModuleService<Consumer<View>> receive =
+            new ModuleService<>("测绘切点");
 
     public static void register(RegisterPayloadHandlersEvent event) {
         var registrar = event.registrar("1");
@@ -114,7 +118,7 @@ public final class BoundaryEditor {
                                         b.readUtf(),
                                         b.readInt(),
                                         b.readNullable(RegistryFriendlyByteBuf::readUUID)));
-        registrar.playToClient(View.TYPE, view, (m, c) -> receive.accept(m));
+        registrar.playToClient(View.TYPE, view, (m, c) -> receive.require().accept(m));
         registrar.playToServer(
                 Request.TYPE,
                 request,
@@ -223,6 +227,13 @@ public final class BoundaryEditor {
             var s = sessions.get(p);
             if (s != null && !s.valid(p)) close(p);
         }
+    }
+
+    /** Reconcile changes only after Create has finished iterating and migrating its points. */
+    @SubscribeEvent
+    public static void maintainBoundaries(ServerTickEvent.Post event) {
+        for (var level : event.getServer().getAllLevels())
+            BoundaryLinks.get(level).tick(level);
     }
 
     @SubscribeEvent

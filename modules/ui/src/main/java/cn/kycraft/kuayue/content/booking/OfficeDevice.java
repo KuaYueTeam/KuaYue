@@ -1,7 +1,7 @@
 package cn.kycraft.kuayue.content.booking;
 
+import net.minecraft.resources.ResourceLocation;
 import cn.kycraft.kuayue.storage.*;
-import cn.kycraft.kuayue.storage.Workstation.Software;
 import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.*;
@@ -33,9 +33,13 @@ final class OfficeDevice extends BlockEntity
     private static final String LINKS_KEY = "Links";
     private static final String HOST_KEY = "Host";
 
+    final ComputerDesk desk = new ComputerDesk();
     final SimpleContainer slots;
-    final EnumSet<Software> installed = EnumSet.noneOf(Software.class);
-    private final EnumMap<Software, UUID> selectedRacks = new EnumMap<>(Software.class);
+    private static final ResourceLocation STPC = SoftwareReg.builtin("stpc");
+    private static final ResourceLocation DMIS = SoftwareReg.builtin("dmis");
+    final Set<ResourceLocation> installed = new LinkedHashSet<>();
+    private final Map<ResourceLocation, Workstation.Session> sessions = new HashMap<>();
+    private final Map<ResourceLocation, UUID> selectedRacks = new HashMap<>();
 
     List<ServerRacks.Rack> connectedRacks() {
         if (!computer() || !connected() || !(level instanceof ServerLevel world))
@@ -54,7 +58,30 @@ final class OfficeDevice extends BlockEntity
         slots.addListener(c -> { revision++; setChanged(); });
     }
 
-    boolean computer() { return getBlockState().is(TicketOfficeComputer.BLOCK.get()); }
+    private boolean dismantled;
+
+    @Override public void onLoad() {
+        super.onLoad();
+        publishComputer();
+    }
+
+    @Override public void setChanged() {
+        super.setChanged();
+        publishComputer();
+    }
+
+    private void publishComputer() {
+        if (!dismantled && !isRemoved() && level instanceof ServerLevel server && computer())
+            StationLinks.get(server).put(worldPosition, new StationLinks.Node(disk, linkRole(),
+                    linkedEndpoints, installed.contains(STPC) ? selectedRacks.get(STPC) : null,
+                    installed.contains(DMIS), 0));
+    }
+
+    @Override public void offerInstall(ServerPlayer player, ResourceLocation id) {
+        ComputerNetwork.show(player, this, "install", id.toString());
+    }
+
+    @Override public boolean computer() { return getBlockState().is(TicketOfficeComputer.BLOCK.get()); }
     boolean reader() { return getBlockState().is(ComputerHardware.READER.get()); }
     boolean nearby(ServerPlayer p) {
         return connected() && p.isAlive() && p.level() == level && p.distanceToSqr(worldPosition.getCenter()) <= 36;
@@ -134,6 +161,10 @@ final class OfficeDevice extends BlockEntity
     }
 
     void unlinkAll() {
+        if (computer() && level instanceof ServerLevel server) {
+            dismantled = true;
+            StationLinks.get(server).remove(worldPosition);
+        }
         var linked = linkedPositions();
         DeviceLinks.unlinkAll(level, worldPosition, linked);
         if (level instanceof ServerLevel world) {
@@ -226,15 +257,15 @@ final class OfficeDevice extends BlockEntity
         return usb;
     }
 
-    void copyFromUsb(String path) throws IOException {
+    void copyFromUsb(String path, boolean replace) throws IOException {
         var usb = requireUsb();
-        UsbDrives.copyFile(usb, volume().excludingRoots("系统"), path);
+        UsbDrives.copyFile(usb, volume().excludingRoots("系统"), path, replace);
         setChanged();
     }
 
-    void copyToUsb(String path) throws IOException {
+    void copyToUsb(String path, boolean replace) throws IOException {
         var usb = requireUsb();
-        UsbDrives.copyFile(volume().excludingRoots("系统"), usb, path);
+        UsbDrives.copyFile(volume().excludingRoots("系统"), usb, path, replace);
         setChanged();
     }
 
@@ -291,12 +322,32 @@ final class OfficeDevice extends BlockEntity
         tray.setItem(2, result);
     }
 
-    @Override public Workstation connect(Software app) {
+    @Override public void open(ServerPlayer player, ResourceLocation software, Workstation host) {
+        ComputerNetwork.show(player, this, "open", "");
+        if (desk.foreground().isEmpty()) ComputerNetwork.launch(player, this, software.toString());
+    }
+
+    void closeProgram() {
+        if (!desk.foreground().isEmpty() && !desk.foreground().equals("SCANNER")) {
+            var app = SoftwareReg.parse(desk.foreground());
+            if (!app.retainSession()) sessions.remove(app.id());
+        }
+        desk.foreground("");
+    }
+
+    @Override public Workstation connect(ResourceLocation app) {
         if (!computer() || !installed.contains(app)) return null;
         var pc = this;
 
         var files = volume().excludingRoots("系统", "测绘图纸");
         return new Workstation() {
+            public <T> T shared(Class<T> type, java.util.function.Supplier<T> create) {
+                return sessions.computeIfAbsent(app, k -> new Workstation.Session()).get(type, create);
+            }
+            public void menuChanged(ServerPlayer player) {
+                if (app.toString().equals(pc.desk.foreground()))
+                    pc.desk.menu(player.getUUID(), player.containerMenu.containerId);
+            }
             public UUID diskId() { return pc.disk; }
             public BlockPos position() { return pc.worldPosition; }
             public UUID selectedRack() { return pc.selectedRacks.get(app); }
@@ -326,10 +377,8 @@ final class OfficeDevice extends BlockEntity
                 return files;
             }
 
-            private String source = selected;
-
             public byte[] scan() throws IOException {
-                return scanBytes(source);
+                return scanBytes(pc.selected);
             }
 
             public List<String> scans() throws IOException {
@@ -340,12 +389,11 @@ final class OfficeDevice extends BlockEntity
             }
 
             public String selectedScan() {
-                return source;
+                return pc.selected;
             }
 
             public void selectScan(String path) throws IOException {
                 pc.select(path);
-                source = path;
             }
 
             public Reader reader() {
@@ -358,7 +406,9 @@ final class OfficeDevice extends BlockEntity
             }
 
             public List<BlockPos> linkedEndpoints() {
-                return DeviceLinks.connectedPositions(pc.level, pc.worldPosition, pc);
+                var links = new LinkedHashSet<>(DeviceLinks.connectedPositions(pc.level, pc.worldPosition, pc));
+                if (pc.level instanceof ServerLevel server) links.addAll(StationLinks.get(server).peers(pc.worldPosition));
+                return List.copyOf(links);
             }
 
             public void printSheets(int count, Supplier<List<ItemStack>> job) {
@@ -385,9 +435,9 @@ final class OfficeDevice extends BlockEntity
     private void writeDisk(CompoundTag tag) {
         tag.putUUID("Disk", disk);
         var targets = new CompoundTag();
-        selectedRacks.forEach((app, id) -> targets.putUUID(app.key(), id));
+        selectedRacks.forEach((app, id) -> targets.putUUID(SoftwareReg.key(app), id));
         if (!targets.isEmpty()) tag.put("ApplicationRacks", targets);
-        for (var program : installed) tag.putBoolean(program.key(), true);
+        for (var program : installed) tag.putBoolean(SoftwareReg.key(program), true);
         tag.putString("Selected", selected);
     }
 
@@ -395,13 +445,14 @@ final class OfficeDevice extends BlockEntity
         if (tag.hasUUID("Disk")) disk = tag.getUUID("Disk");
         selectedRacks.clear();
         var targets = tag.getCompound("ApplicationRacks");
-        for (var program : Software.values()) {
-            if (targets.hasUUID(program.key())) selectedRacks.put(program, targets.getUUID(program.key()));
+        for (var entry : SoftwareReg.entries()) {
+            var program = entry.id();
+            if (targets.hasUUID(SoftwareReg.key(program))) selectedRacks.put(program, targets.getUUID(SoftwareReg.key(program)));
         }
         // Only STPC needs a persistent background connection from older disks.
-        if (tag.hasUUID("ServerRack")) selectedRacks.putIfAbsent(Software.STPC, tag.getUUID("ServerRack"));
+        if (tag.hasUUID("ServerRack")) selectedRacks.putIfAbsent(STPC, tag.getUUID("ServerRack"));
         installed.clear();
-        for (var program : Software.values()) if (tag.getBoolean(program.key())) installed.add(program);
+        for (var entry : SoftwareReg.entries()) if (tag.getBoolean(SoftwareReg.key(entry.id()))) installed.add(entry.id());
         selected = tag.getString("Selected");
     }
 

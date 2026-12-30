@@ -141,6 +141,10 @@ public final class SavedIntervalRoutes {
     }
 
     static Resolution resolve(List<SurveyDocument> documents) {
+        return resolve(documents, false);
+    }
+
+    static Resolution resolve(List<SurveyDocument> documents, boolean includeLocal) {
         var builder = new SavedIntervalRoutes(documents);
         for (var station : builder.stations) {
             var last = station.source().path().getLast();
@@ -148,8 +152,28 @@ public final class SavedIntervalRoutes {
         }
         var result = new ArrayList<>(builder.stations);
         result.addAll(builder.resolved.values());
+        if (includeLocal) builder.appendLocalIntervals(result);
         builder.successors.replaceAll((id, set) -> Set.copyOf(set));
         return new Resolution(List.copyOf(result), Map.copyOf(builder.successors));
+    }
+
+    // Local notice charts may use an adopted interval before either station has been built.
+    // They deliberately have no successor edges. Never reinsert a refused route from raw paper.
+    private void appendLocalIntervals(List<Part> parts) {
+        var ids = new HashSet<UUID>();
+        for (var part : parts) ids.add(part.source().id());
+        for (var doc : documents) {
+            if (doc.stationId() != null) continue;
+            for (var route : doc.routes()) {
+                if (route.adopted == null || route.pending() || route.editing() || route.path().isEmpty()
+                        || conflictingRouteIds.contains(route.id()) || ids.contains(route.id())) continue;
+                if (rejectedByDimension.getOrDefault(doc.dimension(), List.of()).stream()
+                        .anyMatch(r -> r.appliesTo(doc.id()) && r.blocksPath(doc.map(), route.path(), route.service())))
+                    continue;
+                ids.add(route.id());
+                parts.add(new Part(doc, route));
+            }
+        }
     }
 
     private void follow(Part origin, Port from, Set<String> visited, List<Section> chain) {
@@ -348,6 +372,10 @@ public final class SavedIntervalRoutes {
             merged.id=kept.id();merged.adopted=kept.adopted.copy();
             route=merged;
         }
+        // Two separately monotone sets of marks can contradict each other after joining.
+        var mileage = RouteMileage.measure(route.path(), route.mileage);
+        if (mileage.conflict()) throw new IllegalArgumentException(section.document().name() + " · "
+                + route.service.direction().title + " · " + mileage.problem());
         UUID id=route.id();
         copy.id=UUID.nameUUIDFromBytes((section.document().id()+"/"+id).getBytes(StandardCharsets.UTF_8));
         copy.routes.removeIf(r -> r.id().equals(id));copy.routes.add(route);

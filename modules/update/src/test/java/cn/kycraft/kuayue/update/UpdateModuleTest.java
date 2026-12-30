@@ -7,9 +7,10 @@ import cn.kycraft.kuayue.coupling.conductor.AllConductorTypes;
 import cn.kycraft.kuayue.coupling.conductor.Conductable;
 import cn.kycraft.kuayue.coupling.conductor.ConductorLocation;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
-import cn.kycraft.kuayue.parts.core.panel.signage.TrainPanelSignageBlockEntity;
+import cn.kycraft.kuayue.parts.core.panel.signage.PanelSignage;
 import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
+import cn.kycraft.kuayue.spi.signage.SignageDocument;
 import cn.kycraft.kuayue.spi.signage.SignageTypes;
 import cn.kycraft.kuayue.update.blueprint.BlueprintItemStackUpgrader;
 import cn.kycraft.kuayue.update.blueprint.BlueprintTableUpgrader;
@@ -220,6 +221,34 @@ class UpdateModuleTest {
     }
 
     @Test
+    void readsLegacyPanelHintsWithoutWritingThemBack() {
+        EditablePanelToSignageUpgrader upgrader = new EditablePanelToSignageUpgrader();
+        Map<String, ResourceLocation> hints = Map.of(
+                "laquered", SignageTypes.LAQUERED_BOARD,
+                "type", SignageTypes.CARRIAGE_TYPE,
+                "speed", SignageTypes.SPEED_SIGN,
+                "num", SignageTypes.CARRIAGE_NUMBER
+        );
+        hints.forEach((hint, expected) -> {
+            CompoundTag legacy = new CompoundTag();
+            legacy.putString("edit_type", hint);
+            legacy.putString("content", "04");
+            SignageDocument document = upgrader.readDocument(legacy);
+            assertNotNull(document);
+            assertEquals(expected, document.typeId());
+            CompoundTag migrated = upgrader.upgrade(legacy);
+            assertEquals(hint, legacy.getString("edit_type"));
+            assertFalse(migrated.contains("edit_type"));
+            assertEquals(document.data(), migrated.getCompound(PanelSignage.TAG_DATA));
+        });
+        CompoundTag empty = new CompoundTag();
+        empty.putString("edit_type", "none");
+        empty.putString("content", "stale");
+        assertNull(upgrader.readDocument(empty));
+        assertNull(upgrader.readDocument(new CompoundTag()));
+    }
+
+    @Test
     void upgradesLegacyEditablePanelAndTrainPartBlockEntities() {
         // 1. EditablePanelEntity (Laquered board) with out-of-range 1.0 color & offset
         CompoundTag legacyLaquered = new CompoundTag();
@@ -236,8 +265,8 @@ class UpdateModuleTest {
         CompoundTag upgradedBoard = dispatcher.upgrade(legacyLaquered);
 
         assertEquals(SignageTypes.LAQUERED_BOARD.toString(),
-                upgradedBoard.getString(TrainPanelSignageBlockEntity.TAG_SIGNAGE_TYPE));
-        CompoundTag boardData = upgradedBoard.getCompound(TrainPanelSignageBlockEntity.TAG_DATA);
+                upgradedBoard.getString(PanelSignage.TAG_SIGNAGE_TYPE));
+        CompoundTag boardData = upgradedBoard.getCompound(PanelSignage.TAG_DATA);
         assertTrue(LaqueredBoardData.isValidTag(boardData));
         assertEquals("广州", boardData.getString("left_top"));
         assertEquals("Z36", boardData.getString("train_number"));
@@ -255,8 +284,8 @@ class UpdateModuleTest {
         EditablePanelToSignageUpgrader signageUpgrader = new EditablePanelToSignageUpgrader();
         CompoundTag upgradedType = signageUpgrader.upgrade(legacyType, "TYPE");
         assertEquals(SignageTypes.CARRIAGE_TYPE.toString(),
-                upgradedType.getString(TrainPanelSignageBlockEntity.TAG_SIGNAGE_TYPE));
-        assertTrue(CarriageTypeSignData.isValidTag(upgradedType.getCompound(TrainPanelSignageBlockEntity.TAG_DATA)));
+                upgradedType.getString(PanelSignage.TAG_SIGNAGE_TYPE));
+        assertTrue(CarriageTypeSignData.isValidTag(upgradedType.getCompound(PanelSignage.TAG_DATA)));
 
         // 3. Pantograph & CompanyTrain BlockEntity normalization
         CompoundTag legacyPanto = new CompoundTag();

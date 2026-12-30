@@ -8,7 +8,11 @@ import java.util.*;
 public final class DeskRoutes {
     public record Via(int row, int entrance, int exit) {}
 
-    public record Route(int id, String name, List<Via> stops, boolean network) {
+    public record Route(int id, String name, List<Via> stops, boolean network, UUID path) {
+        public Route(int id, String name, List<Via> stops, boolean network) {
+            this(id, name, stops, network, null);
+        }
+
         public Route(int id, String name, List<Via> stops) {
             this(id, name, stops, false);
         }
@@ -30,8 +34,7 @@ public final class DeskRoutes {
                         || c.exit < 1
                         || c.row < 0
                         || c.row >= 512
-                        || !network && (c.row >= ROWS.size() || first(c.row) != first(previous.row))
-                        || i > 0 && (c.row == previous.row || up != (c.row < previous.row)))
+                        || i > 0 && (c.row == previous.row || !network && up != (c.row < previous.row)))
                     throw new IllegalArgumentException("请检查经由站顺序");
                 previous = c;
             }
@@ -50,31 +53,6 @@ public final class DeskRoutes {
 
     public final List<Route> paths = new ArrayList<>();
     public final Map<String, Assignment> assigned = new TreeMap<>();
-
-    public static DeskRoutes example() {
-        DeskRoutes r = new DeskRoutes();
-        int[][] ends = {
-            {6, 18}, {18, 6}, {0, 4}, {4, 0}, {0, 5}, {5, 0}, {0, 3}, {3, 0}, {3, 5}, {5, 3}
-        };
-        for (var pair : ends) {
-            boolean up = pair[0] > pair[1];
-            List<Via> stops = new ArrayList<>();
-            for (int i = pair[0]; ; i += up ? -1 : 1) {
-                stops.add(new Via(i, up ? 3 : 1, up ? 1 : 3));
-                if (i == pair[1]) break;
-            }
-            String name =
-                    (up ? "上行" : "下行")
-                            + (pair[0] >= MAIN ? "客货车" : "货车")
-                            + "("
-                            + ROWS.get(pair[0])
-                            + "-"
-                            + ROWS.get(pair[1])
-                            + ")";
-            r.paths.add(new Route(r.paths.size() + 1, name, stops));
-        }
-        return r;
-    }
 
     public Route byId(int id) {
         return paths.stream()
@@ -138,9 +116,9 @@ public final class DeskRoutes {
         t.terminal = terminal;
         for (var v : path.stops) {
             if (!t.calls.isEmpty()) {
-                int prior = t.end().row;
-                for (int i = Math.min(prior, v.row); i < Math.max(prior, v.row); i++)
-                    time += plan.times[i];
+                t.end().path = path.path;
+                time += plan.network.resolve(plan, t.end().row, v.row, path.path).stream()
+                        .mapToInt(plan::minutes).sum();
             }
             t.add(v.row, time, plan.online());
             Call c = t.end();
@@ -148,6 +126,7 @@ public final class DeskRoutes {
             c.entrance = v.entrance;
             c.exit = v.exit;
         }
+        plan.network.bind(plan, t);
         return t;
     }
 }

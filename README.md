@@ -46,7 +46,7 @@
 | NeoForge | 21.1.181+（开发基线 21.1.268） |
 | 机械动力 Create | 6.0.10+（开发基线 6.0.10-280） |
 | Lattice | 1.0.0+ |
-| LDLib2 | 2.2.1+ |
+| LDLib2 | 2.2.19+ |
 | Ponder / Flywheel / Registrate | 1.0.82 / 1.0.6 / MC1.21-1.3.0+67 |
 | Java | 21 |
 

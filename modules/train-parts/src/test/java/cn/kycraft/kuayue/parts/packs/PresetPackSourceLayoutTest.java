@@ -58,6 +58,7 @@ class PresetPackSourceLayoutTest {
             Map.entry("kuayue:m1", CARRIAGE_TAB),
             Map.entry("kuayue:meter_freight", FREIGHT_TAB),
             Map.entry("kuayue:dfh2", LOCO_TAB),
+            Map.entry("kuayue:dfh3", LOCO_TAB),
             Map.entry("kuayue:dfh21", LOCO_TAB),
             Map.entry("kuayue:gc220ii", LOCO_TAB),
             Map.entry("kuayue:df11", LOCO_TAB),
@@ -69,10 +70,6 @@ class PresetPackSourceLayoutTest {
             Map.entry("kuayue:jy_maintenance", LOCO_TAB),
             Map.entry("kuayue:ss3", LOCO_TAB),
             Map.entry("kuayue:ss8", LOCO_TAB)
-    );
-    private static final Set<String> KNOWN_UPSTREAM_MODEL_GAPS = Set.of(
-            "block/df11g/door/frame_door_cabin_df11g_left",
-            "block/df11g/door/frame_door_cabin_df11g_right"
     );
     private static final Set<String> PACK_IDS = Set.of(
             RUNNING_GEAR,
@@ -229,7 +226,7 @@ class PresetPackSourceLayoutTest {
                         ));
             }
         }
-        assertEquals(38, parcelCount);
+        assertEquals(39, parcelCount);
         assertFalse(Files.exists(PACKS.getParent().resolve("tracks")));
         assertFalse(Files.exists(Path.of("src/main/resources/kuayue-packs")));
     }
@@ -556,7 +553,6 @@ class PresetPackSourceLayoutTest {
         String location = reference.getAsString();
         if (!location.startsWith("kuayue:")) return;
         String modelPath = location.substring("kuayue:".length());
-        if (KNOWN_UPSTREAM_MODEL_GAPS.contains(modelPath)) return;
         assertTrue(
                 availableModels.contains(modelPath),
                 () -> source + " references unavailable model " + location

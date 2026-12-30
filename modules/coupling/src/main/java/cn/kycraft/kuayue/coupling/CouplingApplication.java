@@ -4,6 +4,7 @@ import cn.kycraft.kuayue.coupling.client.CouplingClientSetup;
 import cn.kycraft.kuayue.coupling.conductor.AllConductorTypes;
 import cn.kycraft.kuayue.coupling.conductor.ConductorHelper;
 import cn.kycraft.kuayue.coupling.conductor.DefaultConductorProvider;
+import cn.kycraft.kuayue.coupling.conductor.TrainCollisionPhysics;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.event.CouplingServerEvents;
 import cn.kycraft.kuayue.coupling.event.TrainCrashEvent;
@@ -17,6 +18,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import net.createmod.catnip.data.Pair;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.loading.FMLEnvironment;
@@ -54,12 +56,12 @@ public class CouplingApplication {
                 }
                 float trainSpeed = (float) train.speed;
                 float otherSpeed = (float) other.speed;
-                float combinedSpeed = Math.abs(trainSpeed) + Math.abs(otherSpeed);
-                // High-speed collision: let Create's native crash() derail both trains instead of looping crash sounds.
-                if (combinedSpeed > ConductorHelper.MAX_SAFE_COLLISION_SPEED) {
+                double closingSpeed = TrainCollisionPhysics.relativeCollisionSpeed(train, other);
+                // High-speed relative collision: let Create's native crash() derail both trains.
+                if (closingSpeed > ConductorHelper.MAX_SAFE_COLLISION_SPEED) {
                     return false;
                 }
-                float deltaSpeed = Math.max(Math.abs(trainSpeed - otherSpeed), combinedSpeed);
+                float deltaSpeed = (float) Math.max(0.0, closingSpeed);
                 float reverseCoefficient = deltaSpeed <= 0.0001f
                         ? 1.0f
                         : Math.max(0f, Math.min(ConductorHelper.MAX_SAFE_COLLISION_SPEED / deltaSpeed, 1f));
@@ -87,8 +89,29 @@ public class CouplingApplication {
             }
 
             @Override
+            public void onTrainWrite(Train train, CompoundTag tag, HolderLookup.Provider registries) {
+                ScheduleHandler.get().saveScheduleHolder(train, tag, registries);
+            }
+
+            @Override
             public void onTrainRead(Train train, CompoundTag tag) {
                 ScheduleHandler.get().readScheduleHolder(train, tag);
+            }
+
+            @Override
+            public void onTrainRead(Train train, CompoundTag tag, HolderLookup.Provider registries) {
+                ScheduleHandler.get().readScheduleHolder(train, tag, registries);
+            }
+
+            @Override
+            public void onScheduleAssigned(Train train, int carriageIndex) {
+                ScheduleHandler.get().onScheduleAssigned(train, carriageIndex);
+            }
+
+            @Override
+            public void onDisassembled(Train train) {
+                ScheduleHandler.get().clearTrain(train);
+                TrainExtensionSystem.getInstance().clearForTrain(train);
             }
         });
         LOGGER.info("KuaYue coupling module initialized.");

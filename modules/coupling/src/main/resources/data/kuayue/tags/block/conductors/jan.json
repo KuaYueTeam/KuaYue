@@ -12,6 +12,7 @@
     { "id": "kuayue:gc220ii_cowcatcher", "required": false },
     { "id": "kuayue:dfh2_cowcatcher_end1", "required": false },
     { "id": "kuayue:dfh2_cowcatcher_end2", "required": false },
+    { "id": "kuayue:dfh3_cowcatcher", "required": false },
     { "id": "kuayue:freight_c70_end_face", "required": false },
     { "id": "kuayue:freight_nx70_end_face", "required": false },
     { "id": "kuayue:22_coupler", "required": false },

@@ -189,6 +189,24 @@ public final class CarriagePorts implements CarriageDeviceSystem {
                 && !a.port.coupled(b.port)) a.port.toggle(b.port);
     }
 
+    /** Returns whether this carriage has at least one mounted fitting for {@code line}. */
+    public boolean hasLine(TrainLine line) {
+        if (line == null) return false;
+        for (var mount : ports.values()) {
+            if (line.equals(mount.port.line())) return true;
+        }
+        return false;
+    }
+
+    /** Returns whether this carriage has at least one open/exposed mounted fitting for {@code line}. */
+    public boolean hasOpenLine(TrainLine line) {
+        if (line == null) return false;
+        for (var mount : ports.values()) {
+            if (line.equals(mount.port.line()) && mount.port.open()) return true;
+        }
+        return false;
+    }
+
     public boolean passesTo(CarriagePorts next, TrainLine line) {
         for (var local : ports.values()) {
             if (local.leading || !line.equals(local.port.line())) continue;
@@ -200,6 +218,13 @@ public final class CarriagePorts implements CarriageDeviceSystem {
         return false;
     }
 
+    /**
+     * Checks reachability along {@code line} between carriage indices {@code start} and {@code end}.
+     *
+     * <p>Same-carriage same-line queries ({@code start == end}) are reflexively {@code true}
+     * (zero hops) even when the carriage has no external end fittings installed. Use
+     * {@link #hasLine(TrainLine)} to test whether end fittings are physically installed.
+     */
     public static boolean reachable(List<CarriagePorts> cars, int start, int end, TrainLine line) {
         return reachable(cars, start, line, end, line);
     }
@@ -209,6 +234,16 @@ public final class CarriagePorts implements CarriageDeviceSystem {
     /**
      * Follow the actual hoses in either direction. A cross-connection may join the two pipes of a
      * car via a neighbour, even when the source and destination are the same car.
+     *
+     * <p><b>Same-carriage semantics:</b>
+     * <ul>
+     *   <li>When {@code start == end} and {@code source.equals(destination)}, this method returns
+     *       {@code true} reflexively (zero hops), independent of whether external end fittings are
+     *       mounted on the carriage. Use {@link #hasLine(TrainLine)} to query physical installation.</li>
+     *   <li>When {@code start == end} and {@code !source.equals(destination)}, this returns
+     *       {@code true} only if {@code source} and {@code destination} are valve lines joined by an
+     *       actual cross-connected hose path through neighbouring carriages.</li>
+     * </ul>
      */
     public static boolean reachable(
             List<CarriagePorts> cars, int start, TrainLine source, int end, TrainLine destination) {

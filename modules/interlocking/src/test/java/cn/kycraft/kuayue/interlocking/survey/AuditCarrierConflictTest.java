@@ -140,20 +140,18 @@ public class AuditCarrierConflictTest {
         return got == null ? Map.of() : got;
     }
 
-    private static void setAreaDir(
+    private static void setDirection(
             DesignTrial trial,
             cn.kycraft.kuayue.interlocking.design.Station64DTest.CompiledRuntime sim,
-            String area,
+            InterlockingProject project,
             LogicGraph.Value down,
             LogicGraph.Value up) {
-        if (trial != null) {
-            trial.set(area, "下行", down);
-            trial.set(area, "上行", up);
-        }
-        if (sim != null) {
-            sim.input(area, "下行", down);
-            sim.input(area, "上行", up);
-        }
+        project.plan.signals.forEach((id, gate) -> {
+            if (!gate.entry()) return;
+            var receive = gate.forward() ? down : up;
+            trial.set(id, "接收方向", receive);
+            sim.input(id, "接收方向", receive);
+        });
     }
 
     private static void assertDoubleTrackCase(RouteService.Direction dir, boolean reversedDraw) {
@@ -185,8 +183,19 @@ public class AuditCarrierConflictTest {
         var trial = new DesignTrial(p);
         int t = 0;
 
-        // Forward running (area.下行=ON, area.上行=OFF): 101=L, 100=dark -> band: L
-        setAreaDir(trial, sim, w.area(), ON, OFF);
+        // An area setting cannot replace missing FJ contacts.
+        trial.set(w.area(), "下行", ON);
+        trial.set(w.area(), "上行", OFF);
+        sim.input(w.area(), "下行", ON);
+        sim.input(w.area(), "上行", OFF);
+        trial.set(w.to(), "显示 L", ON);
+        sim.input(w.to(), "显示 L", ON);
+        assertEquals("无码", stepTrial(trial, p, track).get(band));
+        assertEquals("无码", stepRuntime(sim, track, t).get(band));
+        t += 5;
+
+        // Forward running: 101=L, 100=dark -> band: L
+        setDirection(trial, sim, p, ON, OFF);
         resetSignals(trial, sim, w.to(), opp.to());
         trial.set(w.to(), "显示 L", ON);
         trial.set(w.to(), "开放", ON);
@@ -198,7 +207,7 @@ public class AuditCarrierConflictTest {
         assertEquals("无码", stepRuntime(sim, track, t).get(otherBand));
         t += 5;
 
-        // Forward running (area.下行=ON, area.上行=OFF): 101=L, 100=H -> band: L (NOT HU!)
+        // Forward running: 101=L, 100=H -> band: L (NOT HU!)
         trial.set(opp.to(), "显示 H", ON);
         sim.input(opp.to(), "显示 H", ON);
         assertEquals("L", stepTrial(trial, p, track).get(band));
@@ -207,8 +216,8 @@ public class AuditCarrierConflictTest {
         assertEquals("无码", stepRuntime(sim, track, t).get(otherBand));
         t += 5;
 
-        // Reverse running (area.下行=OFF, area.上行=ON): 101=H, 100=L -> band: L (NOT HU!)
-        setAreaDir(trial, sim, w.area(), OFF, ON);
+        // Reverse running: 101=H, 100=L -> band: L (NOT HU!)
+        setDirection(trial, sim, p, OFF, ON);
         resetSignals(trial, sim, w.to(), opp.to());
         trial.set(w.to(), "显示 H", ON);
         trial.set(opp.to(), "显示 L", ON);
@@ -223,13 +232,13 @@ public class AuditCarrierConflictTest {
         t += 5;
 
         // Unestablished direction (OFF/OFF): must not emit L or HU.
-        setAreaDir(trial, sim, w.area(), OFF, OFF);
+        setDirection(trial, sim, p, OFF, OFF);
         assertEquals("无码", stepTrial(trial, p, track).get(band));
         assertEquals("无码", stepRuntime(sim, track, t).get(band));
         t += 5;
 
         // Conflicting direction (ON/ON): must not emit L or HU.
-        setAreaDir(trial, sim, w.area(), ON, ON);
+        setDirection(trial, sim, p, ON, ON);
         assertEquals("无码", stepTrial(trial, p, track).get(band));
         assertEquals("无码", stepRuntime(sim, track, t).get(band));
     }
@@ -263,7 +272,7 @@ public class AuditCarrierConflictTest {
 
         var sim = compileRuntime(p);
         var trial = new DesignTrial(p);
-        setAreaDir(trial, sim, w.area(), ON, OFF);
+        setDirection(trial, sim, p, ON, OFF);
         resetSignals(trial, sim, w.to(), opp.to());
         trial.set(w.to(), "显示 L", ON);
         trial.set(w.to(), "开放", ON);
@@ -312,15 +321,15 @@ public class AuditCarrierConflictTest {
         var trial = new DesignTrial(p);
 
         resetSignals(trial, sim, w0.to(), opp.to());
-        setAreaDir(trial, sim, w0.area(), ON, OFF);
+        setDirection(trial, sim, p, ON, OFF);
         assertEquals("L", stepTrial(trial, p, track).get("下行"));
         assertEquals("L", stepRuntime(sim, track, 0).get("下行"));
 
-        setAreaDir(trial, sim, w0.area(), OFF, OFF);
+        setDirection(trial, sim, p, OFF, OFF);
         assertEquals("无码", stepTrial(trial, p, track).get("下行"));
         assertEquals("无码", stepRuntime(sim, track, 5).get("下行"));
 
-        setAreaDir(trial, sim, w0.area(), ON, ON);
+        setDirection(trial, sim, p, ON, ON);
         assertEquals("无码", stepTrial(trial, p, track).get("下行"));
         assertEquals("无码", stepRuntime(sim, track, 10).get("下行"));
     }
@@ -569,5 +578,33 @@ public class AuditCarrierConflictTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> cn.kycraft.kuayue.interlocking.design.RelayEquipmentPrintTest.compileForPrint(noMarksProject));
+    }
+
+    @Test
+    void marksOnIsolatedLineDoNotBlankOtherBlockCarriers() {
+        var sheet = blockCorridor(DOWN, false).getFirst();
+        var isolated = SurveyFixtures.rail("isolated", 0, 50, "L", "R", 300, 350);
+        var rails = new ArrayList<>(sheet.map.rails);
+        rails.add(isolated);
+        sheet.map = new SurveyRails(rails, sheet.map.gates, sheet.map.insulators, sheet.map.turns);
+        var line = UUID.randomUUID();
+        sheet.lines.add(new Line(line, "独立线"));
+        var bad = new Route(new RouteService(line, BOTH, 0));
+        bad.mileage.add(SurveyFixtures.mark(isolated.point(25), 10_000));
+        bad.mileage.add(SurveyFixtures.mark(isolated.point(25), 50_000));
+        sheet.routes.add(bad);
+        assertTrue(RouteMileage.orientAll(List.of(sheet)).result(sheet, bad).conflict());
+        var p = new InterlockingProject(List.of(sheet), new InterlockingProject.Edits());
+        var blocks = p.plan.ways.values().stream().filter(w -> w.block()).toList();
+        assertEquals(6, blocks.size());
+        assertTrue(blocks.stream().allMatch(w -> !p.station.blockBand(w).isEmpty()));
+        assertTrue(Station6502.signalProblems(p).isEmpty(), () -> Station6502.signalProblems(p).toString());
+        var main = sheet.map.rails.getFirst();
+        bad.mileage.clear();
+        bad.mileage.add(SurveyFixtures.mark(main.point(120), 10_000));
+        bad.mileage.add(SurveyFixtures.mark(main.point(120), 50_000));
+        var affected = new InterlockingProject(List.of(sheet), new InterlockingProject.Edits());
+        assertTrue(Station6502.signalProblems(affected).stream()
+                .anyMatch(s -> s.contains(RouteMileage.CONFLICT_SAME_POS)));
     }
 }

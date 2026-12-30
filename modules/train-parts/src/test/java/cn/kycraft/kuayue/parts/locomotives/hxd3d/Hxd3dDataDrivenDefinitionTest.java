@@ -106,6 +106,37 @@ class Hxd3dDataDrivenDefinitionTest {
         assertTrue(missing.isEmpty(), () -> "Missing HXD3D resources: " + missing);
     }
 
+    @Test
+    void pantographRendersItsOwnFivePartsInBothPositionsAndAllFacings() throws IOException {
+        String path = "block/hxd3d/pantograph/";
+        JsonObject variants = readJson(ROOT.resolve("blockstates/hxd3d_pantograph.json")).getAsJsonObject("variants");
+        for (boolean open : List.of(false, true)) {
+            String pose = path + (open ? "raised" : "lowered");
+            for (boolean recessed : List.of(false, true)) {
+                int rotation = 0;
+                for (String facing : List.of("south", "west", "north", "east")) {
+                    String key = "open=" + open + ",recessed=" + recessed + ",facing=" + facing;
+                    JsonObject variant = variants.getAsJsonObject(key);
+                    String suffix = recessed ? "" : "_on_block";
+                    assertEquals("kuayue:" + pose + suffix, variant.get("model").getAsString());
+                    assertEquals(rotation, variant.has("y") ? variant.get("y").getAsInt() : 0);
+                    rotation += 90;
+                }
+            }
+            JsonObject full = readJson(ROOT.resolve("models/" + pose + "_on_block.json"));
+            assertEquals("kuayue:" + pose, full.get("parent").getAsString());
+            assertEquals(0.5f, full.getAsJsonObject("transform").getAsJsonArray("translation").get(1).getAsFloat());
+            JsonObject model = readJson(ROOT.resolve("models/" + pose + ".json"));
+            assertEquals("neoforge:composite", model.get("loader").getAsString());
+            JsonObject children = model.getAsJsonObject("children");
+            for (String part : List.of("base", "large_arm", "pull_rod", "small_arm", "bow_head")) {
+                String parent = path + "hxd3d_panto_" + part;
+                assertEquals("kuayue:" + parent, children.getAsJsonObject(part).get("parent").getAsString());
+                assertTrue(Files.isRegularFile(ROOT.resolve("models/" + parent + ".json")));
+            }
+        }
+    }
+
     private static JsonObject readJson(Path path) throws IOException {
         assertTrue(Files.isRegularFile(path), () -> "Missing file " + path);
         return DataJson.GSON.fromJson(Files.readString(path), JsonObject.class);

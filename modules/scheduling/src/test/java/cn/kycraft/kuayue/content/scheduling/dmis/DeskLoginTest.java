@@ -2,7 +2,7 @@ package cn.kycraft.kuayue.content.scheduling.dmis;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import cn.kycraft.kuayue.interlocking.dispatch.StationFeed;
+import cn.kycraft.kuayue.dispatch.StationFeed;
 import cn.kycraft.kuayue.storage.*;
 
 import net.minecraft.core.BlockPos;
@@ -17,12 +17,23 @@ import java.util.function.Supplier;
 
 class DeskLoginTest {
     static final class MutableComputer implements Workstation {
-        final UUID disk = UUID.randomUUID();
+        private final Workstation.Session session = new Workstation.Session();
+
+        public <T> T shared(Class<T> type, Supplier<T> create) {
+            return session.get(type, create);
+        }
+
+        final UUID disk;
         final BlockPos pos;
         List<ServerRacks.Rack> racks;
         UUID selected;
 
         MutableComputer(BlockPos pos, List<ServerRacks.Rack> racks, UUID selected) {
+            this(pos, racks, selected, UUID.randomUUID());
+        }
+
+        MutableComputer(BlockPos pos, List<ServerRacks.Rack> racks, UUID selected, UUID disk) {
+            this.disk = disk;
             this.pos = pos;
             this.racks = racks;
             this.selected = selected;
@@ -125,6 +136,24 @@ class DeskLoginTest {
         public void printSheets(int count, Supplier<List<ItemStack>> job) {
             throw new UnsupportedOperationException();
         }
+    }
+
+    @Test
+    void journalAndInboxPagesBelongToTheComputerEvenOnTheSameCentre() {
+        var rack = new ServerRacks().place(new BlockPos(0, 64, 0), UUID.randomUUID(), null);
+        var a = new MutableComputer(new BlockPos(2, 64, 0), List.of(rack), rack.id());
+        var b = new MutableComputer(new BlockPos(4, 64, 0), List.of(rack), rack.id());
+        var first = DeskConnection.Pages.on(a);
+        first.category = "阶段计划";
+        first.mailPage = 2;
+        first.journalPage = 3;
+        assertSame(first, DeskConnection.Pages.on(a));
+        var other = DeskConnection.Pages.on(b);
+        assertEquals("", other.category);
+        assertEquals(0, other.mailPage);
+        assertEquals(0, other.journalPage);
+        other.journalPage = 8;
+        assertEquals(3, DeskConnection.Pages.on(a).journalPage);
     }
 
     @Test
@@ -352,8 +381,10 @@ class DeskLoginTest {
             assertTrue(WiredStations.needsChoice(pendingPc));
             assertSame(rackB, WiredStations.resolveRack(pendingTerminal, pendingPc, rackB.id(), racks));
             var migrated = stations.open(racks, rackB, pendingPc, List.of(pendingBoard), 2000L);
+            assertSame(pendingTerminal, migrated);
             assertEquals(rackB.id(), migrated.cabinet);
-            assertTrue(migrated.waiting.isEmpty());
+            assertEquals(1, migrated.waiting.size());
+            assertSame(pending, migrated.waiting.get("ev-2"));
 
             // Also verify manual removal of an orphaned terminal from DMIS Maint on another rack.
             var orphanPc = new MutableComputer(new BlockPos(8, 64, 2), List.of(rackB), rackB.id());

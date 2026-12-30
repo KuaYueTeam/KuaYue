@@ -709,14 +709,14 @@ public final class CombinationModel {
             Map<String, CombinationTemplate> lib,
             Map<String, Instance> all,
             Map<String, Group> groups) {
-        var next = DesignFiles.decodeEdits(DesignFiles.edits(edits));
+        var next = edits.copy();
         next.templates.clear();
         next.templates.putAll(lib);
         next.instances.clear();
         next.instances.putAll(all);
         next.groups.clear();
         next.groups.putAll(groups);
-        new InterlockingProject(p.sheets, DesignFiles.decodeEdits(DesignFiles.edits(next)));
+        new InterlockingProject(p.available, next.copy());
         edits.templates.clear();
         edits.templates.putAll(lib);
         edits.instances.clear();

@@ -1,20 +1,22 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitSegment;
+import cn.kycraft.kuayue.interlocking.signal.line.InterstationTerminal;
 import cn.kycraft.kuayue.interlocking.survey.SurveyFixtures;
 
-import com.google.gson.JsonParser;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 class RelayExchangeTest {
@@ -190,6 +192,32 @@ class RelayExchangeTest {
         return plant;
     }
 
+    /** Restore live terminal contacts in a shared dimension before the first exchange. */
+    static void restoreField(RelayPlant... plants) {
+        var network = new FieldControl();
+        var proposals = new ArrayList<FieldControl.Proposal>();
+        for (var plant : plants) {
+            var devices = new HashMap<String, Object>();
+            for (var key : plant.bindings.keySet()) {
+                var site = plant.plan.sites.get(key);
+                if (site.device().kind() == InterlockingPlan.Kind.TERMINAL) {
+                    var terminal = new InterstationTerminal();
+                    terminal.setId(UUID.fromString(key));
+                    devices.put(key, terminal);
+                } else {
+                    assertEquals(InterlockingPlan.Kind.TRACK, site.device().kind());
+                    devices.put(key, new TrackCircuitSegment(UUID.randomUUID()));
+                }
+            }
+            proposals.add(plant.field.proposal(devices, plant.bindings.keySet()));
+        }
+        network.reconcile(proposals);
+        for (var plant : plants) {
+            assertTrue(plant.field.control.granted(), () -> plant.field.control.conflict().toString());
+            assertTrue(plant.field.missing.isEmpty());
+        }
+    }
+
     private static void stepPlants(long tick, List<RelayPlant> plants) {
         for (var p : plants) p.prepare(tick);
         RelayExchange.transfer(plants);
@@ -338,35 +366,32 @@ class RelayExchangeTest {
         assertEquals(rig.project().edits.externalBindings, decodedEdits.externalBindings);
 
         // Reject old AuthoringCodec v3 and missing externalBindings in v5.
-        var editsJson =
-                JsonParser.parseString(new String(editsBytes, StandardCharsets.UTF_8))
-                        .getAsJsonObject();
-        editsJson.addProperty("version", 3);
-        assertThrows(
+        var sourceEdits = RailwayNbt.read(editsBytes);
+        sourceEdits.putInt("SchemaVersion", 3);
+        assertThrows(IllegalArgumentException.class, () -> AuthoringCodec.edits(RailwayNbt.write(sourceEdits)));
+        sourceEdits.putInt("SchemaVersion", 5);
+        sourceEdits.getCompound("Data").remove("externalBindings");
+        var missingBindings = assertThrows(
                 IllegalArgumentException.class,
-                () -> AuthoringCodec.edits(editsJson.toString().getBytes(StandardCharsets.UTF_8)));
-        editsJson.addProperty("version", 5);
-        editsJson.getAsJsonObject("data").remove("externalBindings");
-        assertThrows(
-                NullPointerException.class,
-                () -> AuthoringCodec.edits(editsJson.toString().getBytes(StandardCharsets.UTF_8)));
+                () -> AuthoringCodec.edits(RailwayNbt.write(sourceEdits)));
+        assertTrue(missingBindings.getMessage().contains("externalBindings"));
 
         var source = DesignFiles.encode(rig.project());
-        assertEquals(3, source.getInt("Version"));
-        source.putInt("Version", 2);
+        assertEquals(3, source.getInt("SchemaVersion"));
+        source.putInt("SchemaVersion", 2);
         assertThrows(IllegalArgumentException.class, () -> DesignFiles.decode(source));
 
-        // RelayPlanCodec v6 round-trip (compact binary NBT).
+        // RelayPlanCodec v9 round-trip (compact binary NBT).
         var plan = new RelayPlan(rig.project());
         var tag = RelayPlanCodec.encode(plan);
-        assertEquals(6, tag.getInt("Version"));
+        assertEquals(9, tag.getInt("SchemaVersion"));
         var restored = RelayPlanCodec.decode(tag);
         assertEquals(plan.externalReads, restored.externalReads);
         assertEquals(plan.externalWrites, restored.externalWrites);
 
-        for (int version : List.of(2, 4, 5)) {
+        for (int version : List.of(2, 4, 5, 6, 7, 8)) {
             var oldVersion = tag.copy();
-            oldVersion.putInt("Version", version);
+            oldVersion.putInt("SchemaVersion", version);
             assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(oldVersion));
         }
         var oldSource = tag.copy();
@@ -429,6 +454,55 @@ class RelayExchangeTest {
         mutate.accept(def);
         copy.putByteArray("Definition", RelayPlanCodec.writeDefinitionTag(def));
         assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(copy));
+    }
+
+    @Test
+    void failedTrackInputDropsTheTrackRelayAndBothProofInputs() {
+        var rig = stationRig(ChannelKey.device(DIM, "A@1", "64d_pos"),
+                ChannelKey.device(DIM, "B@1", "64d_pos"), false, false, false, false);
+        String key = rig.cmdTrack();
+        var project = rig.project();
+        var observed = project.graph(rig.localState());
+        observed.nodes.stream().filter(n -> n.op == Op.READ && n.target.equals(key))
+                .findFirst().orElseThrow().port = "占用已知";
+        project.edits.graphs.put(rig.localState().id(), observed);
+        project.rebuild();
+        var plant = installedPlant("A", new RelayPlan(project), key);
+        var field = new FieldControl();
+        var segment = new TrackCircuitSegment(UUID.randomUUID());
+        field.reconcile(List.of(plant.field.proposal(Map.of(key, segment), plant.bindings.keySet())));
+        segment.markAbnormal();
+        plant.prepare(0);
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "占用")));
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "空闲")));
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "接收有效")));
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "有效")));
+        plant.finishTick(0);
+        assertEquals(Value.OFF, plant.sim.memory.getOrDefault(rig.localState().id(), Value.OFF));
+        segment.onEarlyGlobalTick();
+        plant.prepare(1);
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "占用")));
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "空闲")));
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "接收有效")));
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "有效")));
+        plant.finishTick(1);
+        assertEquals(Value.ON, plant.sim.memory.get(rig.localState().id()));
+
+        field.reconcile(List.of(plant.field.proposal(Map.of(), plant.bindings.keySet())));
+        plant.prepare(2);
+        assertTrue(plant.field.missing.contains(key));
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "占用")));
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "接收有效")));
+
+        plant.finishTick(2);
+        assertEquals(Value.OFF, plant.sim.memory.get(rig.localState().id()));
+
+        var trial = new DesignTrial(rig.project());
+        trial.occupation(key, Value.UNKNOWN);
+        assertEquals(Value.ON, trial.snapshot().get(key, "占用"));
+        assertEquals(Value.OFF, trial.snapshot().get(key, "空闲"));
+        assertEquals(Value.OFF, trial.snapshot().get(key, "接收有效"));
+        assertEquals(Value.OFF, trial.snapshot().get(key, "占用已知"));
     }
 
     @Test
@@ -590,5 +664,21 @@ class RelayExchangeTest {
         stepPlants(3, List.of(plantA, plantB));
         assertEquals(Value.OFF, plantA.sim.memory.get(rigA.rxLatch().id()));
         assertEquals(Value.OFF, plantB.sim.memory.get(rigB.rxLatch().id()));
+    }
+
+    @Test
+    void physicalPortsRejectSelfAndDoublePairingAndLoseTheirPeerOnDisconnect() {
+        var exchange = new RelayExchange();
+        var a = UUID.randomUUID();
+        var b = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> exchange.pair(a,a));
+        assertNull(exchange.peer(a));
+        exchange.pair(a,b);
+        assertThrows(IllegalArgumentException.class, () -> exchange.pair(a,UUID.randomUUID()));
+        assertEquals(b, exchange.peer(a));
+        assertEquals(a, exchange.peer(b));
+        exchange.unpair(b);
+        assertNull(exchange.peer(a));
+        assertNull(exchange.peer(b));
     }
 }

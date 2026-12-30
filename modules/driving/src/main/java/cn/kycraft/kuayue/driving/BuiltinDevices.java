@@ -7,12 +7,14 @@ public final class BuiltinDevices {
     private BuiltinDevices() {}
 
     public static final DeviceType LKJ_DISPLAY =
-            type("lkj_display", "LKJ2000 显示器", DeviceType.Role.INSTRUMENT, 1, LkjInstrument::new);
+            DeviceType.register(new DeviceType(ResourceLocation.parse("kuayue:lkj_display"),
+                    "LKJ2000 显示器", DeviceType.Role.INSTRUMENT, 1, LkjInstrument::new, true));
     public static final DeviceType CIR =
             DeviceType.register(new DeviceType(ResourceLocation.parse("kuayue:cir_radio"), "CIR",
-                    DeviceType.Role.INSTRUMENT, 1, CirInstrument::new, true));
+                    DeviceType.Role.INSTRUMENT, 1, CirInstrument::new, true).onPowerLoss(CirInstrument::disconnected));
     public static final DeviceType HOST =
-            type("lkj_host_board", "LKJ2000 监控主机", DeviceType.Role.EQUIPMENT, 2, HostDevice::new);
+            type("lkj_host_board", "LKJ2000 监控主机", DeviceType.Role.EQUIPMENT, 2, HostDevice::new)
+                    .onPowerLoss(LkjHostStorage::disconnected);
     public static final DeviceType CREATE =
             collector("create_collector_board", "Create 采集箱", MonitorEquipmentBlock.Kind.CREATE);
     public static final DeviceType LATTICE =

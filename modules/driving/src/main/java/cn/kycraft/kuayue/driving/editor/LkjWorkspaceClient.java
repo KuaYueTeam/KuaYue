@@ -10,7 +10,28 @@ public final class LkjWorkspaceClient {
     public LkjWorkspace.Snapshot view;
     public LkjData.Project project = LkjData.Project.empty("");
     private final Consumer<LkjWorkspace.Request> sender;
-    private long sequence;
+    private long completed = -1;
+    private boolean dismissed;
+    private java.util.function.LongConsumer close = ignored -> {};
+
+    private static long key() {
+        return cn.kycraft.lattice.core.ui.SharedAttachment.requestKey();
+    }
+
+    /** Retry key for the last operation, shared by all viewers. It has no ordering semantics. */
+    public long completed() { return completed; }
+
+    /** A result closed by one operator remains closed for everyone. */
+    public boolean dismissed() { return dismissed; }
+
+    /** Connect the shared result dialog to the current menu. */
+    public void onDismiss(java.util.function.LongConsumer close) { this.close = close; }
+
+    /** Close the displayed result once even if another operator is also closing it. */
+    public void dismiss() {
+        if (view != null && !dismissed) close.accept(view.sequence());
+    }
+
     private Runnable changed = () -> {};
 
     public LkjWorkspaceClient(Consumer<LkjWorkspace.Request> sender) {
@@ -33,10 +54,27 @@ public final class LkjWorkspaceClient {
             throw new IllegalArgumentException("Record operations require a captured target");
         var request =
                 new LkjWorkspace.Request(
-                        sequence + 1, view.revision(), operation, route, values, null, null);
-        sequence = request.sequence();
+                        key(), view.revision(), operation, route, values, null, null);
         sender.accept(request);
-        return sequence;
+        return request.requestId();
+    }
+
+    /** Submit both numbers against the same project revision that opened the dialog. */
+    public long renumber(UUID normal, long revision, String number, String reverse) {
+        if (view == null) return -1;
+        var request = new LkjWorkspace.Request(key(), revision, LkjWorkspace.Operation.RENUMBER,
+                normal, List.of(number, reverse), null, null);
+        sender.accept(request);
+        return request.requestId();
+    }
+
+    /** Refresh the pair selected when the user opened the survey dialog. */
+    public long refreshSurvey(UUID normal, long revision, String up, String down) {
+        if (view == null) return -1;
+        var request = new LkjWorkspace.Request(key(), revision, LkjWorkspace.Operation.IMPORT,
+                normal, List.of(up, down, ""), null, null);
+        sender.accept(request);
+        return request.requestId();
     }
 
     public record Target(UUID route, LkjProjectEdits.Kind kind, String identity, long revision) {}
@@ -54,39 +92,43 @@ public final class LkjWorkspaceClient {
             throw new IllegalArgumentException("Invalid record operation");
         var request =
                 new LkjWorkspace.Request(
-                        sequence + 1,
+                        key(),
                         target.revision(),
                         operation,
                         target.route(),
                         List.of(),
                         new LkjWorkspace.RecordChange(target.kind(), target.identity(), fields),
                         null);
-        sequence = request.sequence();
         sender.accept(request);
-        return sequence;
+        return request.requestId();
     }
 
     public long branch(UUID route, long revision, LkjWorkspace.BranchChange change) {
         if (view == null) return -1;
         var request =
                 new LkjWorkspace.Request(
-                        sequence + 1,
+                        key(),
                         revision,
                         LkjWorkspace.Operation.BRANCH,
                         route,
                         List.of(),
                         null,
                         change);
-        sequence = request.sequence();
         sender.accept(request);
-        return sequence;
+        return request.requestId();
     }
 
     public void accept(LkjWorkspace.Snapshot snapshot) {
+        accept(snapshot, -1, false);
+    }
+
+    /** Apply one server-ordered result, with identical contents on all connected screens. */
+    public void accept(LkjWorkspace.Snapshot snapshot, long completed, boolean dismissed) {
         if (view != null && snapshot.sequence() < view.sequence()) return;
+        this.completed = completed;
+        this.dismissed = dismissed;
         view = snapshot;
         project = snapshot.project();
-        sequence = Math.max(sequence, snapshot.sequence());
         changed.run();
     }
 }

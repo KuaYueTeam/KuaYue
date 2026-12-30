@@ -24,11 +24,16 @@ import java.util.function.Supplier;
 @Context
 public final class TrainPanelProxyBlockEntityFactories {
     public static final String BE_TYPE = "train_panel_proxy_be";
-    private static final Map<Block, BlockEntityType<?>> CLIP_TYPES = new ConcurrentHashMap<>();
+    private static final Map<Block, BlockEntityType<?>> PANEL_TYPES = new ConcurrentHashMap<>();
 
     static @Nullable BlockEntity createEntity(BlockPos pos, BlockState state) {
-        var type = CLIP_TYPES.get(state.getBlock());
+        BlockEntityType<?> type = PANEL_TYPES.get(state.getBlock());
         return type == null ? null : type.create(pos, state);
+    }
+
+    /** Returns whether a data-driven panel proxy owns this block entity type. */
+    public static boolean isPanelProxy(BlockEntityType<?> type) {
+        return PANEL_TYPES.containsValue(type);
     }
 
     @PostConstruct
@@ -60,7 +65,7 @@ public final class TrainPanelProxyBlockEntityFactories {
         registration.onRegistered(type -> {
             for (Block block : validBlocks.get()) {
                 settings.selection().validate(block.defaultBlockState());
-                if (block instanceof TrainPanelClipHost) CLIP_TYPES.put(block, type);
+                PANEL_TYPES.put(block, type);
             }
             BlockEntityProxyDefinitions.register(
                     type,

@@ -228,13 +228,11 @@ public final class RouteMileage {
     public static Oriented orientAll(List<SurveyDocument> source) {
         var docs = source.stream().map(SurveyDocument::copy).toList();
         var results = new LinkedHashMap<RouteKey, Result>();
-        var docById = new HashMap<UUID, SurveyDocument>();
         record Entry(SurveyDocument doc, Route route, RouteKey key) {}
         var entries = new ArrayList<Entry>();
         var byKey = new HashMap<RouteKey, Entry>();
 
         for (var doc : docs) {
-            if (doc.id != null) docById.put(doc.id, doc);
             for (var route : doc.routes) {
                 var key = new RouteKey(doc.id, route.id);
                 var result = orient(route, doc.map);
@@ -249,7 +247,7 @@ public final class RouteMileage {
         boolean changed = true;
         while (changed) {
             changed = false;
-            var claims = new HashMap<RouteKey, Set<Boolean>>();
+            var claims = new ArrayList<Claim>();
             for (var a : entries) {
                 if (a.route.service.direction() != RouteService.Direction.BOTH) continue;
                 var resA = results.get(a.key);
@@ -262,12 +260,10 @@ public final class RouteMileage {
 
                 // Direct boundary contact and physical overlap on same dimension & line.
                 for (var b : entries) {
-                    if (b == a || b.route.service.direction() != RouteService.Direction.BOTH)
-                        continue;
-                    if (!a.doc.dimension.equals(b.doc.dimension)
-                            || !a.route.service.line().equals(b.route.service.line())) continue;
+                    if (b == a || !a.route.service.equals(b.route.service)
+                            || !a.doc.dimension.equals(b.doc.dimension)) continue;
                     var resB = results.get(b.key);
-                    if (resB.oriented() || resB.conflict() || resB.path().isEmpty()) continue;
+                    if (resB.conflict() || resB.path().isEmpty()) continue;
                     var pathB = resB.path();
                     var startB = pointOf(b.doc.map, pathB, true);
                     var endB = pointOf(b.doc.map, pathB, false);
@@ -275,26 +271,45 @@ public final class RouteMileage {
                     boolean endPosB = pathB.getLast().to() > pathB.getLast().from();
 
                     Boolean flip = null;
-                    if (PaperNetwork.matches(endA, startB) && endPosA == startPosB) flip = false;
-                    else if (PaperNetwork.matches(endA, endB) && endPosA != endPosB) flip = true;
-                    else if (PaperNetwork.matches(startA, endB) && endPosB == startPosA) flip = false;
-                    else if (PaperNetwork.matches(startA, startB) && startPosA != startPosB) flip = true;
+                    if (continues(a.doc.map, endA, endPosA, b.doc.map, startB, startPosB)) flip = false;
+                    else if (continues(a.doc.map, endA, endPosA, b.doc.map, endB, !endPosB)) flip = true;
+                    else if (continues(a.doc.map, startA, startPosA, b.doc.map, endB, endPosB)) flip = false;
+                    else if (continues(a.doc.map, startA, startPosA, b.doc.map, startB, !startPosB)) flip = true;
                     else {
                         int overlapDir = overlapHeading(pathA, pathB);
                         if (overlapDir > 0) flip = false;
                         else if (overlapDir < 0) flip = true;
                     }
-                    if (flip != null) claims.computeIfAbsent(b.key, k -> new HashSet<>()).add(flip);
+                    if (flip != null) claims.add(new Claim(a.key, b.key, flip));
                 }
 
                 // Propagate across unannotated interval sheets in the same dimension.
                 propagateThroughIntervals(
-                        docs, entries, results, claims, a.doc, a.route, endA, endPosA, true);
+                        docs, a.key, results, claims, a.doc, a.route, endA, endPosA, true);
                 propagateThroughIntervals(
-                        docs, entries, results, claims, a.doc, a.route, startA, !startPosA, false);
+                        docs, a.key, results, claims, a.doc, a.route, startA, !startPosA, false);
             }
 
-            for (var entry : claims.entrySet()) {
+            // Compare all calibrated neighbours before using any of them to orient other sheets.
+            // The absolute mileage can jump at a boundary. Only a reversal is contradictory.
+            var conflicts = new HashSet<RouteKey>();
+            for (var claim : claims) {
+                if (claim.flip && results.get(claim.target).oriented()) {
+                    conflicts.add(claim.source);
+                    conflicts.add(claim.target);
+                }
+            }
+            for (var key : conflicts) {
+                var prev = results.get(key);
+                results.put(key, new Result(Orientation.CONFLICT, prev.path(), prev.reversed(), CONFLICT_NEIGHBOR));
+            }
+            var suggestions = new HashMap<RouteKey, Set<Boolean>>();
+            for (var claim : claims) {
+                var target = results.get(claim.target);
+                if (!conflicts.contains(claim.source) && !target.oriented() && !target.conflict())
+                    suggestions.computeIfAbsent(claim.target, k -> new HashSet<>()).add(claim.flip);
+            }
+            for (var entry : suggestions.entrySet()) {
                 var key = entry.getKey();
                 var set = entry.getValue();
                 var target = byKey.get(key);
@@ -400,21 +415,35 @@ public final class RouteMileage {
         return false;
     }
 
-    private static <E> void propagateThroughIntervals(
+    private record Claim(RouteKey source, RouteKey target, boolean flip) {}
+
+    // Neighbouring sheets can use opposite local coordinates for the same physical boundary.
+    private static boolean continues(
+            SurveyRails a, Point p, boolean forward, SurveyRails b, Point q, boolean nextForward) {
+        if (!PaperNetwork.matches(p, q)) return false;
+        if (p.edge().equals(q.edge())) return forward == nextForward;
+        var left = a.pointAt(p.edge(), p.at());
+        var right = b.pointAt(q.edge(), q.at());
+        if (left == null || right == null) return false;
+        double dot = a.tangent(left).dot(b.tangent(right));
+        return forward == nextForward ? dot > 0 : dot < 0;
+    }
+
+    private static void propagateThroughIntervals(
             List<SurveyDocument> docs,
-            List<E> rawEntries,
+            RouteKey origin,
             Map<RouteKey, Result> results,
-            Map<RouteKey, Set<Boolean>> claims,
+            List<Claim> claims,
             SurveyDocument originDoc,
             Route originRoute,
             Point originPoint,
             boolean outgoingPositive,
             boolean fromEnd) {
         if (originPoint == null) return;
-        record Step(Point point, boolean positive) {}
+        record Step(SurveyRails map, Point point, boolean positive) {}
         var queue = new ArrayDeque<Step>();
         var visited = new HashSet<String>();
-        queue.add(new Step(originPoint, outgoingPositive));
+        queue.add(new Step(originDoc.map, originPoint, outgoingPositive));
         visited.add(originPoint.key() + "/" + outgoingPositive);
         while (!queue.isEmpty()) {
             var step = queue.removeFirst();
@@ -436,7 +465,8 @@ public final class RouteMileage {
                                     end,
                                     l ->
                                             l.edge().equals(start.edge())
-                                                    && (l.to() > l.from()) == step.positive,
+                                                    && continues(step.map, step.point, step.positive,
+                                                            doc.map, start, l.to() > l.from()),
                                     l -> true);
                     if (paths.size() != 1) continue;
                     var path = paths.getFirst();
@@ -446,37 +476,28 @@ public final class RouteMileage {
                             .anyMatch(at -> at > EPS && at < len - EPS)) continue;
                     var directedPath = fromEnd ? path : SurveyRails.reverse(path);
                     boolean nextPos = path.getLast().to() > path.getLast().from();
-                    // Check unoriented BOTH routes on this interval sheet or touching the far boundary.
                     for (var targetDoc : docs) {
                         if (!targetDoc.dimension.equals(originDoc.dimension)) continue;
                         for (var route : targetDoc.routes) {
-                            if (route.service.direction() != RouteService.Direction.BOTH
-                                    || !route.service.line().equals(originRoute.service.line()))
-                                continue;
+                            if (!route.service.equals(originRoute.service)) continue;
                             var key = new RouteKey(targetDoc.id, route.id);
+                            if (origin.equals(key)) continue;
                             var res = results.get(key);
-                            if (res.oriented() || res.conflict() || res.path().isEmpty()) continue;
+                            if (res.conflict() || res.path().isEmpty()) continue;
                             var pathB = res.path();
                             if (targetDoc == doc) {
                                 int dir = overlapHeading(directedPath, pathB);
                                 if (dir != 0)
-                                    claims.computeIfAbsent(key, k -> new HashSet<>()).add(dir < 0);
+                                    claims.add(new Claim(origin, key, dir < 0));
                             } else if (targetDoc != originDoc) {
                                 var startB = pointOf(targetDoc.map, pathB, true);
                                 var endB = pointOf(targetDoc.map, pathB, false);
                                 boolean startPosB = pathB.getFirst().to() > pathB.getFirst().from();
                                 boolean endPosB = pathB.getLast().to() > pathB.getLast().from();
-                                if (fromEnd) {
-                                    if (PaperNetwork.matches(end, startB) && nextPos == startPosB)
-                                        claims.computeIfAbsent(key, k -> new HashSet<>()).add(false);
-                                    else if (PaperNetwork.matches(end, endB) && nextPos != endPosB)
-                                        claims.computeIfAbsent(key, k -> new HashSet<>()).add(true);
-                                } else {
-                                    if (PaperNetwork.matches(end, endB) && nextPos != endPosB)
-                                        claims.computeIfAbsent(key, k -> new HashSet<>()).add(false);
-                                    else if (PaperNetwork.matches(end, startB) && nextPos == startPosB)
-                                        claims.computeIfAbsent(key, k -> new HashSet<>()).add(true);
-                                }
+                                if (continues(doc.map, end, nextPos, targetDoc.map, startB, startPosB))
+                                    claims.add(new Claim(origin, key, !fromEnd));
+                                else if (continues(doc.map, end, nextPos, targetDoc.map, endB, !endPosB))
+                                    claims.add(new Claim(origin, key, fromEnd));
                             }
                         }
                     }
@@ -489,7 +510,7 @@ public final class RouteMileage {
                                                             && d.dimension.equals(originDoc.dimension)
                                                             && d.map.entryAt(end));
                     String nextKey = end.key() + "/" + nextPos;
-                    if (!hitsStation && visited.add(nextKey)) queue.add(new Step(end, nextPos));
+                    if (!hitsStation && visited.add(nextKey)) queue.add(new Step(doc.map, end, nextPos));
                 }
             }
         }

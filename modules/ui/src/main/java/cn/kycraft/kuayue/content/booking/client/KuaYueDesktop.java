@@ -90,8 +90,9 @@ final class KuaYueDesktop {
     /** Keeps the restored position while a window fills the desktop work area. */
     static final class WindowBounds {
         private Viewport viewport;
-        private float restoredX;
-        private float restoredY;
+        // Fixed point coordinates in the 480 x 360 desktop, independent of the GUI scale.
+        private int x64, y64;
+        private boolean positioned;
         private boolean maximized;
         private int windowWidth;
 
@@ -102,23 +103,46 @@ final class KuaYueDesktop {
         void layout(Viewport viewport, float offsetX, float offsetY, int windowWidth, int windowHeight) {
             this.viewport = viewport;
             this.windowWidth = windowWidth;
-            restoredX = viewport.appX() + (WIDTH - windowWidth) * viewport.appScale() / 2 + offsetX * viewport.scale();
-            restoredY = viewport.appY() + (HEIGHT - windowHeight) * viewport.appScale() / 2 + offsetY * viewport.scale();
+            if (!positioned) remember(
+                    viewport.appX() + (WIDTH - windowWidth) * viewport.appScale() / 2 + offsetX * viewport.scale(),
+                    viewport.appY() + (HEIGHT - windowHeight) * viewport.appScale() / 2 + offsetY * viewport.scale());
+        }
+
+        void remember(float x, float y) {
+            x64 = Math.round((x - viewport.x()) * 64 / viewport.scale());
+            y64 = Math.round((y - viewport.y()) * 64 / viewport.scale());
+            positioned = true;
+        }
+
+        void capture(net.minecraft.nbt.CompoundTag tag) {
+            if (positioned) {
+                tag.putInt("X", x64);
+                tag.putInt("Y", y64);
+            }
+            tag.putBoolean("Max", maximized);
+        }
+
+        void follow(net.minecraft.nbt.CompoundTag tag) {
+            if (tag.contains("X") && tag.contains("Y")) {
+                x64 = tag.getInt("X");
+                y64 = tag.getInt("Y");
+                positioned = true;
+            }
+            maximized = tag.getBoolean("Max");
         }
 
         boolean ready() { return viewport != null; }
         boolean maximized() { return maximized; }
         void toggleMaximized() { maximized = !maximized; }
-        float x() { return maximized ? viewport.x() : restoredX; }
-        float y() { return maximized ? viewport.y() : restoredY; }
+        float x() { return maximized ? viewport.x() : viewport.x() + x64 * viewport.scale() / 64; }
+        float y() { return maximized ? viewport.y() : viewport.y() + y64 * viewport.scale() / 64; }
         float scaleX() { return maximized ? viewport.scale() : viewport.appScale(); }
         float scaleY() { return maximized ? viewport.maximizedScale() : viewport.appScale(); }
         float localX(double x) { return (float) ((x - x()) / scaleX()); }
         float localY(double y) { return (float) ((y - y()) / scaleY()); }
 
         void move(double x, double y) {
-            restoredX = viewport.clampAppX(x, 3, windowWidth - 6);
-            restoredY = viewport.clampAppY(y, 3);
+            remember(viewport.clampAppX(x, 3, windowWidth - 6), viewport.clampAppY(y, 3));
         }
     }
 
@@ -174,12 +198,6 @@ final class KuaYueDesktop {
         if (session.settings.enabled(KuaYueOsSettings.Feature.WALLPAPER)) {
             var wallpapers = KuaYueWallpapers.INSTANCE;
             wallpapers.paint(graphics, left, top, right - left, bottom - top - TASKBAR_HEIGHT);
-            var background = wallpapers.selected();
-            if (background.solid()) {
-                int color = background.color();
-                int brightness = (color >> 16 & 255) * 299 + (color >> 8 & 255) * 587 + (color & 255) * 114;
-                if (brightness >= 128_000) desktopText = TrsSkin.BLACK;
-            }
         } else TrsSkin.rect(graphics, left, top, right - left, bottom - top - TASKBAR_HEIGHT, TrsSkin.DESKTOP);
         var drag = session.shortcutDrag();
         for (int slot = 0; slot < SHORTCUT_SLOTS; slot++) {

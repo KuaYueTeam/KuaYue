@@ -30,8 +30,7 @@ import java.util.Set;
  *
  * <p>Bindings live beside the producing factory in {@code params.shape_bindings}. The adapter
  * expands partial state selectors against the actual state definition after the block object
- * exists, which keeps factory-owned properties such as {@code edit_type} out of vehicle resource
- * files.</p>
+ * exists, so vehicle resources can omit properties that do not affect the shape.</p>
  */
 public final class KuaYueShapeBindingSpec {
     static final String PARAMS_FIELD = "shape_bindings";

@@ -33,25 +33,10 @@ final class AirMeter extends TerminalMeter {
     void draw(GuiGraphics g, int mx, int my) {
         var s = menu.sample(type);
         if (s == null) return;
-        boolean emergency = s.value(PIPE_EMERGENCY.name()) > 0,
-                pumping = s.value(COMPRESSOR_RUNNING.name()) > 0;
+        boolean emergency = s.value(PIPE_EMERGENCY.name()) > 0;
         double force = s.value(APPLIED_BRAKE.name());
         double kn = s.value("brake_kn");
-        boolean enabled = s.value((brake ? DISTRIBUTOR : COMPRESSOR).name()) > 0;
-        boolean installed =
-                s.values().stream()
-                        .anyMatch(
-                                r ->
-                                        r.key().equals((brake ? DISTRIBUTOR : COMPRESSOR).name())
-                                                && r.drivers() > 0);
-        String state =
-                !installed
-                        ? (brake ? "未装制动机" : "未装空压机")
-                        : !enabled
-                                ? "切除"
-                                : brake
-                                        ? emergency ? "紧急制动" : force > .001 ? "制动" : "缓解"
-                                        : pumping ? "打风" : "待机";
+        String state = VehicleBus.describeAirState(s, brake);
         var front = s.ends().stream().filter(Terminal::front).toList();
         var rear = s.ends().stream().filter(p -> !p.front()).toList();
         int n = Math.max(front.size(), rear.size());

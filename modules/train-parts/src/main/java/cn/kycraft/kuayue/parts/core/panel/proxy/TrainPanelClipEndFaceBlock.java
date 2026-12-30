@@ -9,6 +9,7 @@ import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -21,6 +22,11 @@ import org.jetbrains.annotations.Nullable;
 public class TrainPanelClipEndFaceBlock extends EndFaceBlock implements TrainPanelClipHost {
     public TrainPanelClipEndFaceBlock(Properties properties, TrainPanelProperties.DoorType doorType) {
         super(properties, doorType);
+    }
+
+    @Override
+    public @Nullable BlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return TrainPanelClipHost.super.newBlockEntity(pos, state);
     }
 
     @Override

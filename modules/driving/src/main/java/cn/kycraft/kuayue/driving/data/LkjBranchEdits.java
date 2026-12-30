@@ -276,7 +276,7 @@ public final class LkjBranchEdits {
                 routes.set(i, value);
                 return new Project(
                         project.id(), project.name(), project.outputDirectory(), project.stations(),
-                        routes, project.journeys());
+                        routes, project.journeys(), project.surveyEdits());
             }
         throw new IllegalArgumentException("分支分区所属径路已失效");
     }

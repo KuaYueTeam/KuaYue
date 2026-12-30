@@ -1,0 +1,11 @@
+{
+    "values": [
+        "kuayue:smooth_quartz_panel_4",
+        "kuayue:smooth_quartz_panel_half",
+        "kuayue:smooth_quartz_angle_22_up",
+        {
+            "id": "kuayue:smooth_quartz_panel_2",
+            "required": false
+        }
+    ]
+}

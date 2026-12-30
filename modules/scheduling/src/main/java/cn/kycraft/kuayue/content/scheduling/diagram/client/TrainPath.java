@@ -61,7 +61,8 @@ final class TrainPath {
     TrainPath(List<Route> routes, int route, Request old) {
         this.routes = routes;
         if (old == null) {
-            direct(route, !line(route).available(false));
+            boolean preferUp = routes.get(route).primary() == Primary.DECREASING;
+            direct(route, line(route).available(preferUp) ? preferUp : !preferUp);
             return;
         }
         String previous = old.number();
@@ -84,6 +85,77 @@ final class TrainPath {
             }
             visits.add(v);
         }
+    }
+
+    // A path is one ordered edit. A station shared by two lines keeps its arrival
+    // platform, even when its exit belongs to another physical line.
+    private static final int COLUMNS = 9;
+
+    void capture(net.minecraft.nbt.CompoundTag tag) {
+        int[] data = new int[visits.size() * COLUMNS];
+        var text = new net.minecraft.nbt.ListTag();
+        int n = 0;
+        for (var stop : visits) {
+            var e = stop.exit;
+            data[n++] = e == null ? -1 : e.route;
+            data[n++] = e == null ? -1 : e.row;
+            data[n++] = e != null && e.up ? 1 : 0;
+            data[n++] = stop.track;
+            data[n++] = stop.run.seconds();
+            data[n++] = stop.acc.seconds();
+            data[n++] = stop.brake.seconds();
+            data[n++] = stop.dwell.seconds();
+            data[n++] = stop.speedInput == null ? -1 : stop.beforeSpeed;
+            text.add(net.minecraft.nbt.StringTag.valueOf(stop.number));
+            text.add(net.minecraft.nbt.StringTag.valueOf(stop.speedInput == null ? "" : stop.speedInput));
+        }
+        tag.putIntArray("form.visits", data);
+        tag.put("form.visitText", text);
+    }
+
+    boolean restore(net.minecraft.nbt.CompoundTag tag) {
+        int[] data = tag.getIntArray("form.visits");
+        var text = tag.getList("form.visitText", net.minecraft.nbt.Tag.TAG_STRING);
+        int size = data.length / COLUMNS;
+        if (size < 2 || data.length != size * COLUMNS || text.size() != size * 2) return false;
+        var next = new ArrayList<Visit>(size);
+        Exit incoming = null;
+        for (int i = 0; i < size; i++) {
+            int n = i * COLUMNS;
+            Exit e = null;
+            if (i + 1 < size) {
+                int route = data[n], row = data[n + 1];
+                if (route < 0 || route >= routes.size()) return false;
+                e = new Exit(route, row, data[n + 2] != 0);
+                var line = line(route);
+                if (!line.available(e.up) || row < 0 || row >= line.stations().size() || e.next() < 0
+                        || e.next() >= line.stations().size()) return false;
+                if (incoming != null && incoming.route == route
+                        && (incoming.next() != row || incoming.up != e.up)) return false;
+            } else if (data[n] != -1) return false;
+            var stop = incoming == null ? new Visit(line(e.route), e.row, e.up)
+                    : new Visit(line(incoming.route), incoming.next(), incoming.up);
+            if (e != null && !stop.station.id().equals(line(e.route).stations().get(e.row).id())) return false;
+            stop.exit = e;
+            stop.track = data[n + 3];
+            if (stop.track < 0 || stop.track >= stop.station.tracks().size()) return false;
+            for (int k = 4; k <= 8; k++)
+                if (data[n + k] < (k == 8 ? -1 : 0) || data[n + k] > Interval.MAX) return false;
+            stop.run.derive(data[n + 4]);
+            stop.acc.derive(data[n + 5]);
+            stop.brake.derive(data[n + 6]);
+            stop.dwell.derive(data[n + 7]);
+            stop.number = text.getString(i * 2);
+            if (data[n + 8] != -1) {
+                stop.beforeSpeed = data[n + 8];
+                stop.speedInput = text.getString(i * 2 + 1);
+            }
+            next.add(stop);
+            incoming = e;
+        }
+        visits.clear();
+        visits.addAll(next);
+        return true;
     }
 
     private Line line(int route) {

@@ -95,9 +95,13 @@ public final class SignalConfigurationCodec {
 
     public static SignalConfiguration read(CompoundTag tag, SignalConfiguration fallback) {
         if (tag == null) return fallback;
-        return CODEC.parse(NbtOps.INSTANCE, tag)
-                .resultOrPartial(msg -> LOGGER.warn("Corrupt signal configuration NBT, using fallback: {}", msg))
-                .orElse(fallback);
+        return decode(tag).orElse(fallback);
+    }
+
+    static java.util.Optional<SignalConfiguration> decode(Tag tag) {
+        var result = CODEC.parse(NbtOps.INSTANCE, tag);
+        result.error().ifPresent(e -> LOGGER.warn("Invalid signal installation: {}", e.message()));
+        return result.result();
     }
 
     private SignalConfigurationCodec() {}

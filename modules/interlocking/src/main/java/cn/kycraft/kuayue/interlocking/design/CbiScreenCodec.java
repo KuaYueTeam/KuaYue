@@ -1,5 +1,8 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.dispatch.DmisDiagram;
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.BlockWidget;
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.ButtonWidget;
 import cn.kycraft.kuayue.interlocking.design.CbiScreenLayout.Point2D;
@@ -13,17 +16,15 @@ import cn.kycraft.kuayue.interlocking.design.StandardPorts.StandardPortId;
 import cn.kycraft.kuayue.storage.WorkVolume;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 
-import com.google.gson.Gson;
 
 import net.minecraft.nbt.CompoundTag;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-/** Versioned compact JSON/NBT codec and VFS storage helper for {@link CbiScreenLayout}. */
+/** Versioned binary NBT codec and VFS storage helper for {@link CbiScreenLayout}. */
 public final class CbiScreenCodec {
-    private static final Gson JSON = new Gson();
+
     public static final String FORMAT_ID = "kuayue:cbi-screen";
 
     private CbiScreenCodec() {}
@@ -245,14 +246,17 @@ public final class CbiScreenCodec {
 
     record ScreenData(
             String format,
-            int version,
+            @com.google.gson.annotations.SerializedName("SchemaVersion") int version,
             String title,
             List<String> managedAreas,
-            boolean readOnly,
+            Boolean readOnly,
             List<PageData> pages,
             Map<String, String> metadata) {
         static ScreenData from(CbiScreenLayout layout) {
             Objects.requireNonNull(layout, "layout");
+            if (layout.version() != CbiScreenLayout.FORMAT_VERSION)
+                throw new IllegalArgumentException("不支持的画面版本 " + layout.version());
+            layout.controlPorts();
             return new ScreenData(
                     FORMAT_ID,
                     CbiScreenLayout.FORMAT_VERSION,
@@ -268,41 +272,37 @@ public final class CbiScreenCodec {
                 throw new IllegalArgumentException(
                         "Unsupported CBI screen format/version: " + format + " v" + version);
             }
-            return new CbiScreenLayout(
+            if (readOnly == null) throw new IllegalArgumentException("画面缺少只读标志");
+            var result = new CbiScreenLayout(
                     version,
                     title,
                     managedAreas == null ? Set.of() : new LinkedHashSet<>(managedAreas),
                     readOnly,
                     pages == null ? List.of() : pages.stream().map(PageData::toModel).toList(),
                     metadata == null ? Map.of() : metadata);
+            result.controlPorts();
+            return result;
         }
     }
 
     public static byte[] encode(CbiScreenLayout layout) {
-        return JSON.toJson(ScreenData.from(layout)).getBytes(StandardCharsets.UTF_8);
+        return RailwayNbt.write(encodeNbt(layout));
     }
 
     public static CbiScreenLayout decode(byte[] bytes) {
-        Objects.requireNonNull(bytes, "bytes");
-        var data = JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), ScreenData.class);
-        if (data == null) throw new IllegalArgumentException("Empty CBI screen payload");
-        return data.toModel();
+        return decodeNbt(RailwayNbt.read(bytes));
     }
 
     public static CompoundTag encodeNbt(CbiScreenLayout layout) {
-        var tag = new CompoundTag();
-        tag.putInt("Version", CbiScreenLayout.FORMAT_VERSION);
-        tag.putByteArray("Data", encode(layout));
-        return tag;
+        var root = RailwayNbt.fields(ScreenData.from(layout));
+        RailwayNbt.stamp(root, CbiScreenLayout.FORMAT_VERSION);
+        return root;
     }
 
     public static CbiScreenLayout decodeNbt(CompoundTag tag) {
-        Objects.requireNonNull(tag, "tag");
-        if (tag.getInt("Version") != CbiScreenLayout.FORMAT_VERSION) {
-            throw new IllegalArgumentException(
-                    "Unsupported CBI screen NBT version: " + tag.getInt("Version"));
-        }
-        return decode(tag.getByteArray("Data"));
+        if (!RailwayNbt.isVersion(tag, CbiScreenLayout.FORMAT_VERSION))
+            throw new IllegalArgumentException("CBI 画面版本或字段类型不符，请在联锁设计台重新导出画面");
+        return RailwayNbt.model(tag, ScreenData.class).toModel();
     }
 
     public static String path(String name) {

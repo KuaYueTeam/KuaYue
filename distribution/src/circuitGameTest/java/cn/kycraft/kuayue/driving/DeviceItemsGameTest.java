@@ -1,18 +1,17 @@
 package cn.kycraft.kuayue.driving;
 
+import cn.kycraft.kuayue.interlocking.signal.SignalConfigurationMenu;
+import cn.kycraft.kuayue.interlocking.signal.SignalModule;
 import cn.kycraft.lattice.content.equipment.DeviceStack;
 import cn.kycraft.lattice.registration.lattice.equipment.DeviceReg;
 
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
-import com.mojang.authlib.GameProfile;
+import static cn.kycraft.kuayue.GameTestPlayers.player;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.*;
 import net.minecraft.nbt.*;
-import net.minecraft.network.*;
-import net.minecraft.network.protocol.*;
 import net.minecraft.server.level.*;
-import net.minecraft.server.network.*;
 import net.minecraft.world.item.*;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -20,30 +19,6 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import java.util.*;
 
 public final class DeviceItemsGameTest {
-    private static ServerPlayer player(GameTestHelper h, String name, BlockPos pos) {
-        var l = h.getLevel();
-        var p =
-                new ServerPlayer(
-                        l.getServer(),
-                        l,
-                        new GameProfile(UUID.randomUUID(), name),
-                        ClientInformation.createDefault());
-        p.connection =
-                new ServerGamePacketListenerImpl(
-                        l.getServer(),
-                        new Connection(PacketFlow.SERVERBOUND),
-                        p,
-                        CommonListenerCookie.createInitial(p.getGameProfile(), false)) {
-                    @Override
-                    public void send(Packet<?> packet) {}
-
-                    @Override
-                    public void send(Packet<?> packet, PacketSendListener listener) {}
-                };
-        p.setPos(pos.getX() + .5, pos.getY() + 1, pos.getZ() + .5);
-        return p;
-    }
-
     @PrefixGameTestTemplate(false)
     @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
     public static void physicalBoardsPersistIdentityBytesAndSlotMoves(GameTestHelper h) {
@@ -60,6 +35,11 @@ public final class DeviceItemsGameTest {
         inventory.write(tag, h.getLevel().registryAccess());
         var loaded = new DeviceInventory(8, DeviceType.Role.EQUIPMENT);
         loaded.read(tag, h.getLevel().registryAccess());
+        h.assertTrue(EquipmentMenu.matches(loaded, 0, id), "Current board at slot zero");
+        h.assertTrue(!EquipmentMenu.matches(loaded, -1, id)
+                && !EquipmentMenu.matches(loaded, loaded.size(), null)
+                && !EquipmentMenu.matches(loaded, 0, UUID.randomUUID()),
+                "Out-of-date and invalid slot requests must be rejected before writing");
         var removed = loaded.remove(0);
         loaded.insert(6, removed);
         var moved = loaded.entries().stream().filter(e -> e.slot() == 6).findFirst().orElseThrow();
@@ -117,7 +97,7 @@ public final class DeviceItemsGameTest {
                         == CirSession.Page.MAIN,
                 "Observer must not issue device actions");
         p.closeContainer();
-        CabMenu.openMaintenance(p, pos, -1);
+        CabMenu.openInstruments(p, pos, -1);
         var menu = (CabMenu) ((ModularUIContainerMenu) p.containerMenu).uiHolder;
         CabMenu.tick(new PlayerTickEvent.Post(p));
         h.assertTrue(
@@ -222,8 +202,8 @@ public final class DeviceItemsGameTest {
         be.devices().insert(0, MonitorModule.CIR.toStack());
         var first = player(h, "FirstObserver", pos);
         var second = player(h, "SecondObserver", pos);
-        CabMenu.openMaintenance(first, pos, -1);
-        CabMenu.openMaintenance(second, pos, -1);
+        CabMenu.openInstruments(first, pos, -1);
+        CabMenu.openInstruments(second, pos, -1);
         var a = (CabMenu) ((ModularUIContainerMenu) first.containerMenu).uiHolder;
         var b = (CabMenu) ((ModularUIContainerMenu) second.containerMenu).uiHolder;
         CabMenu.tick(new PlayerTickEvent.Post(first));
@@ -244,12 +224,15 @@ public final class DeviceItemsGameTest {
                 CirInstrument.view(b.view.instruments().getFirst().data()).page()
                         == CirSession.Page.MAIN,
                 "Closing one observer leaves the shared instrument available");
+        var seen = b.view.instruments().getFirst();
         var persisted = be.saveWithoutMetadata(h.getLevel().registryAccess());
         be.loadWithComponents(persisted, h.getLevel().registryAccess());
+        var reloaded = (InstrumentRuntime) be.devices().stationaryRuntime(initial.id());
+        h.assertTrue(reloaded.epoch() > seen.epoch(), "Reload must invalidate old menu actions");
+        b.action(seen.id(), "settings", 0, seen.epoch(), 3);
         h.assertTrue(
-                ((InstrumentRuntime) be.devices().stationaryRuntime(initial.id())).epoch()
-                        > initial.epoch(),
-                "Reloading the same item preserves its live shared runtime");
+                CirInstrument.view(reloaded.snapshot(second)).page() == CirSession.Page.MAIN,
+                "A pre-reload menu action cannot change the restored CIR");
         second.closeContainer();
         System.out.println(
                 "DEVICE_ITEMS PASS shared stationary runtime, stale multi-player action, observer"
@@ -300,6 +283,146 @@ public final class DeviceItemsGameTest {
         System.out.println(
                 "DEVICE_ITEMS PASS cab, cabinet and collector enclosure drops preserve identity and"
                         + " data");
+        h.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void replacingBlockInvalidatesAllOpenEditors(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(1, 2, 1));
+        var first = player(h, "CabEditor", pos);
+        var second = player(h, "CabInstaller", pos);
+        var cab = CabModule.CAB.get().defaultBlockState();
+        level.setBlockAndUpdate(pos, cab);
+        CabMenu.openInstruments(first, pos, -1);
+        EquipmentMenu.open(second, pos);
+        var menu = (CabMenu) ((ModularUIContainerMenu) first.containerMenu).uiHolder;
+        var equipment = (EquipmentMenu) ((ModularUIContainerMenu) second.containerMenu).uiHolder;
+        h.assertTrue(menu.isStillValid(first) && equipment.isStillValid(second), "Menus open on original cab");
+        level.removeBlock(pos, false);
+        level.setBlockAndUpdate(pos, cab);
+        h.assertTrue(!menu.isStillValid(first) && !equipment.isStillValid(second), "Replacement is a new installation");
+        second.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, MonitorModule.CIR.toStack());
+        equipment.action("slot", 0, null, 1);
+        var replacement = (CabBlockEntity) level.getBlockEntity(pos);
+        h.assertTrue(replacement.devices().entries().isEmpty(), "Old packet cannot install on a new cab");
+        first.closeContainer();
+        second.closeContainer();
+        level.removeBlock(pos, false);
+        var signal = SignalModule.SHUNT_SIGNAL.getBlock().getEntry().defaultBlockState();
+        level.setBlockAndUpdate(pos, signal);
+        SignalConfigurationMenu.open(first, pos);
+        var editor = (SignalConfigurationMenu) ((ModularUIContainerMenu) first.containerMenu).uiHolder;
+        h.assertTrue(editor.isStillValid(first), "Signal editor opens");
+        level.removeBlock(pos, false);
+        level.setBlockAndUpdate(pos, signal);
+        h.assertTrue(!editor.isStillValid(first), "Old signal editor cannot operate replacement signal");
+        first.closeContainer();
+        h.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void installedAndDisconnectedRadioHaveDifferentLifetimes(GameTestHelper h) {
+        var level = h.getLevel();
+        var pos = h.absolutePos(new BlockPos(1, 2, 1));
+        var operator = player(h, "RadioUser", pos);
+        level.setBlockAndUpdate(pos, CabModule.CAB.get().defaultBlockState());
+        var cab = (CabBlockEntity) level.getBlockEntity(pos);
+        cab.devices().insert(0, MonitorModule.CIR.toStack());
+        var id = cab.devices().entries().getFirst().id();
+        var radio = (CirInstrument) cab.devices().stationaryRuntime(id);
+        for (var key : List.of("settings", "7", "9", "8")) radio.action(operator, key, 0);
+        var saved = cab.saveWithoutMetadata(level.registryAccess());
+        cab.loadWithComponents(saved, level.registryAccess());
+        radio = (CirInstrument) cab.devices().stationaryRuntime(id);
+        var restored = CirInstrument.view(radio.snapshot(operator));
+        h.assertTrue(restored.radio().power() && restored.values().getFirst().equals("98"), "Live session survives reload");
+        radio.action(operator, "confirm", 0);
+        h.assertTrue(CirInstrument.view(radio.snapshot(operator)).page() == CirSession.Page.PASSWORD,
+                "No bypass without a radio port");
+        radio.action(operator, "7", 0);
+        cab.devices().exchange(operator, 0);
+        var returned = operator.getInventory().items.stream().filter(i -> !i.isEmpty()).findFirst().orElseThrow();
+        h.assertTrue(DeviceStack.identity(returned).equals(id), "Radio identity retained");
+        var item = new CirInstrument(id, DeviceStack.state(returned));
+        var off = CirInstrument.view(item.snapshot(operator));
+        h.assertTrue(!off.radio().power() && off.values().getFirst().isEmpty()
+                && off.page() == CirSession.Page.MAIN, "Detached radio never carries password input");
+        item.action(operator, "master", 0);
+        for (var key : List.of("settings", "7", "1", "master", "master")) item.action(operator, key, 0);
+        h.assertTrue(CirInstrument.view(item.snapshot(operator)).values().getFirst().isEmpty(),
+                "Power cycle clears the pending entry");
+        item.close();
+        h.succeed();
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void rackItemDoesNotCarryLkjRuntimeToAnotherTrain(GameTestHelper h) {
+        var access = h.getLevel().registryAccess();
+        var inventory = new DeviceInventory(4, DeviceType.Role.EQUIPMENT);
+        var board = MonitorModule.HOST.toStack();
+        var state = new CompoundTag();
+        state.putInt("SchemaVersion", 1);
+        state.putString("DutySwitch", "HELPER");
+        state.putUUID("AuthorizedDisplay", UUID.randomUUID());
+        state.putBoolean("EverArmed", true);
+        state.put("Runtime", new CompoundTag());
+        state.put("Files", new CompoundTag());
+        DeviceStack.state(board, state);
+        inventory.insert(0, board);
+        var saved = new CompoundTag();
+        inventory.writeDisconnected(saved, access);
+        var packed = new DeviceInventory(4, DeviceType.Role.EQUIPMENT);
+        packed.read(saved, access);
+        var unpowered = packed.entries().getFirst().data();
+        h.assertTrue(!unpowered.contains("Runtime") && !unpowered.contains("AuthorizedDisplay")
+                && !unpowered.contains("EverArmed"), "An item cannot transfer active protection to another train");
+        h.assertTrue(unpowered.contains("Files") && "HELPER".equals(unpowered.getString("DutySwitch")),
+                "File area and physical selectors remain on the board");
+        h.assertTrue(inventory.entries().getFirst().data().contains("Runtime"), "Packing did not mutate live state");
+        h.assertTrue(DeviceStack.state(inventory.remove(0)).equals(unpowered), "Board and rack removal agree");
+        h.succeed();
+    }
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void installedQueriesDoNotEngageRealControls(GameTestHelper h) {
+        var pos = h.absolutePos(new BlockPos(1,2,1));
+        var seat = pos.south();
+        h.getLevel().setBlockAndUpdate(pos, CabModule.CAB.get().defaultBlockState());
+        h.getLevel().setBlockAndUpdate(seat, CabModule.SEAT.get().defaultBlockState());
+        var be = (CabBlockEntity)h.getLevel().getBlockEntity(pos);
+        be.devices().insert(2, MonitorModule.LKJ_DISPLAY.toStack());
+        var id = be.devices().entries().getFirst().id();
+        var p = player(h,"QueryReview",seat);
+        h.assertTrue(DriverSeatBlock.sit(h.getLevel(),seat,p,0),"seat");
+        CabMenu.open(p,pos,-1);
+        var menu=(CabMenu)((ModularUIContainerMenu)p.containerMenu).uiHolder;
+        h.assertTrue(menu.state()==be.state && menu.isStillValid(p),"not the installed console");
+        var expected = new LkjPanels.Page[]{LkjPanels.Page.CURRENT_NOTICE,LkjPanels.Page.CONDITIONS,LkjPanels.Page.NOTICES,LkjPanels.Page.STATUS,LkjPanels.Page.MAINTENANCE_QUERY,LkjPanels.Page.SETTINGS_QUERY,LkjPanels.Page.TESTS};
+        int req=0;
+        for(int n=1;n<=7;n++) {
+            for(var key : List.of("query",String.valueOf(n),"cancel")) {
+                var dev=(LkjInstrument)be.devices().stationaryRuntime(id);
+                menu.action(id,key,0,dev.epoch(),++req);
+                var s=be.state;
+                h.assertTrue(!s.engaged && s.power==0 && s.brakeI==0 && s.brakeD==0 && s.direction==1,"handle on query "+n+" "+key);
+                if(key.equals(String.valueOf(n))){
+                    var live=(LkjInstrument)be.devices().stationaryRuntime(id);
+                    var page=live.state().session.panels.view().page();
+                    h.assertTrue(page==expected[n-1],"wrong query page "+n+" actual="+page);
+                }
+            }
+        }
+        menu.action(null,"handle0",2,0,++req);
+        h.assertTrue(be.state.engaged && be.state.power==2,"positive control failed");
+        p.stopRiding();
+        menu.action(null,"handle0",5,0,++req);
+        h.assertTrue(be.state.power==2,"old menu after dismount");
+        p.closeContainer();
+        System.out.println("REVIEW3133 seats=1 LKJ query pages=7 handles unchanged, positive control=2, after dismount=2");
         h.succeed();
     }
 }

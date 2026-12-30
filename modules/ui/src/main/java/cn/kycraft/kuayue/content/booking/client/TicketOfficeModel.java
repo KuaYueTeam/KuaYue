@@ -4,6 +4,9 @@ import cn.kycraft.kuayue.time.RailwayClock;
 
 import java.time.DateTimeException;
 import java.time.LocalTime;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -120,6 +123,21 @@ final class TicketOfficeModel {
 
     record Train(String number, String from, String to, String depart, String arrive, String duration,
                  List<Fare> fares) {
+        /**
+         * The date is the passenger's boarding date at this segment's departure station,
+         * not the origin date of a multi-day service. At the scheduled departure instant
+         * sales close; malformed dates/times fail closed.
+         */
+        boolean canSell(String date, LocalDateTime now) {
+            try {
+                LocalDate day = LocalDate.parse(date, date.length() == 8
+                        ? DateTimeFormatter.BASIC_ISO_DATE : DateTimeFormatter.ISO_LOCAL_DATE);
+                return now.isBefore(day.atTime(LocalTime.parse(depart)));
+            } catch (DateTimeException | NullPointerException invalidDate) {
+                return false;
+            }
+        }
+
         String departureOn(String date) {
             return dated(date, depart, 0);
         }
@@ -344,11 +362,14 @@ final class TicketOfficeModel {
         return String.format(Locale.ROOT, "%04d%02d%02d", now.getYear(), now.getMonthValue(), now.getDayOfMonth());
     }
 
-    /** Ten selling days around today, the window's F1 list. */
+    /** Today's date through the existing 15-day advance horizon (inclusive). */
     static List<String> sellingDays() {
-        java.time.LocalDate now = RailwayClock.date().minusDays(2);
+        return sellingDays(RailwayClock.date());
+    }
+
+    static List<String> sellingDays(LocalDate now) {
         List<String> days = new ArrayList<>();
-        for (int i = 0; i < 18; i++) {
+        for (int i = 0; i <= 15; i++) {
             java.time.LocalDate day = now.plusDays(i);
             days.add(String.format(Locale.ROOT, "%04d%02d%02d", day.getYear(), day.getMonthValue(),
                     day.getDayOfMonth()));

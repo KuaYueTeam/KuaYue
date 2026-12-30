@@ -81,6 +81,7 @@ public final class BoundarySign extends Block {
         if (level instanceof ServerLevel server && !next.is(this)) {
             var links = BoundaryLinks.get(server);
             for (var link : links.index.targets(pos)) links.remove(pos, link.bindingId());
+            links.pending = true;
             BoundaryEditor.removed(server, pos);
         }
         super.onRemove(state, level, pos, next, moving);

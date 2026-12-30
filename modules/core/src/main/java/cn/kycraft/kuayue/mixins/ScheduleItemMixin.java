@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.mixins;
 
 import cn.kycraft.kuayue.spi.coupling.ScheduleTracker;
+import cn.kycraft.kuayue.spi.coupling.TrainCouplingHook;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
@@ -49,6 +50,7 @@ public abstract class ScheduleItemMixin {
         int index = train.carriages.indexOf(carriage);
         if (index >= 0 && train instanceof ScheduleTracker tracker) {
             tracker.kuayue$setScheduleOwnerIndex(index);
+            TrainCouplingHook.get().onScheduleAssigned(train, index);
         }
     }
 }

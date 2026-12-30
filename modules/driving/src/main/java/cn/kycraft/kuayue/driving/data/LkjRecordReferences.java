@@ -29,7 +29,7 @@ public final class LkjRecordReferences {
             return List.copyOf(options);
         }
         if (reference == ROUTE)
-            return project.routes().stream()
+            return LkjCompileScope.prepare(project).routes().stream()
                     .map(target -> new Option(target.id().toString(), ROUTE, ""))
                     .toList();
         if (reference == CONNECTION) {

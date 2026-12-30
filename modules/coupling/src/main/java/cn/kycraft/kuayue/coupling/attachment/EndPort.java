@@ -31,8 +31,10 @@ public final class EndPort {
         flow = Math.abs(receivedPV) < 1e-7 ? Flow.STILL : receivedPV > 0 ? Flow.IN : Flow.OUT;
     }
 
-    // Exactly one end owns the recoverable item, irrespective of carriage or train order.
+    // Exactly one end owns the recoverable item for the current link, irrespective of carriage order.
     private boolean installedCable;
+    // Unsettled cables owed from earlier broken/orphaned links when no drop point was available.
+    private int pendingRefundCables;
 
     public boolean exposed() {
         return line.electrical() ? lid || mate != null : open;
@@ -45,15 +47,42 @@ public final class EndPort {
     public void installCable(EndPort peer, boolean consumed) {
         if (!line.electrical() || !lid || mate != null)
             throw new IllegalStateException("插座未打开或已有线缆");
+        if (installedCable) {
+            pendingRefundCables++;
+            installedCable = false;
+        }
         toggle(peer);
         lid = peer.lid = true;
         installedCable = consumed;
     }
 
+    /** Returns whether this port currently holds a recoverable cable for its active connection. */
+    public boolean hasInstalledCable() {
+        return installedCable;
+    }
+
+    /** Returns the number of unsettled refundable cables owed from earlier detached connections. */
+    public int pendingRefundCables() {
+        return pendingRefundCables;
+    }
+
+    /** Consumes and returns the active connection's recoverable cable flag. */
     public boolean takeCable() {
         boolean paid = installedCable;
         installedCable = false;
         return paid;
+    }
+
+    /** Consumes and returns any pending unsettled refund cable count. */
+    public int takePendingRefundCables() {
+        int owed = pendingRefundCables;
+        pendingRefundCables = 0;
+        return owed;
+    }
+
+    /** Consumes and returns the total recoverable cables (active link + any pending unsettled refunds). */
+    public int drainRefundableCables() {
+        return (takeCable() ? 1 : 0) + takePendingRefundCables();
     }
 
     public EndPort(TrainLine line) {
@@ -90,9 +119,18 @@ public final class EndPort {
         }
     }
 
+    /**
+     * Breaks this port's mate reference. If an unsettled paid cable is still attached, its refund
+     * right is moved into {@link #pendingRefundCables()} so it is persisted and cannot be overwritten
+     * by a subsequent connection before settlement.
+     */
     public void detach() {
         flow = Flow.STILL;
         mate = null;
+        if (installedCable) {
+            installedCable = false;
+            pendingRefundCables++;
+        }
     }
 
     public boolean coupled(EndPort other) {
@@ -128,6 +166,7 @@ public final class EndPort {
         t.putBoolean("Open", open);
         if (lid) t.putBoolean("Lid", true);
         if (installedCable) t.putBoolean("Cable", true);
+        if (pendingRefundCables > 0) t.putInt("PendingCables", pendingRefundCables);
         return t;
     }
 
@@ -142,6 +181,8 @@ public final class EndPort {
                         !type.valve() || t.getBoolean("Open"));
         result.lid = type.electrical() && t.getBoolean("Lid");
         result.installedCable = type.electrical() && t.getBoolean("Cable");
+        result.pendingRefundCables =
+                type.electrical() ? Math.max(0, t.getInt("PendingCables")) : 0;
         return result;
     }
 }

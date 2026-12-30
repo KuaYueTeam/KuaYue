@@ -118,6 +118,15 @@ public final class SurveyRails {
             return directionName().isEmpty() ? label : label + " · " + directionName();
         }
 
+        /** Local geometrical correspondence across two drawings. No equipment identity is encoded. */
+        public UUID cutId() {
+            // Surveyed rail references are stable across clipping. Synthetic drawings without a
+            // rail reference may use different edge names on the two sides of the same endpoint.
+            String at = point.address().isEmpty() ? point.xyz().toString() : point.address();
+            return UUID.nameUUIDFromBytes(("cut/" + at + "/" + forward)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
         public boolean entry() {
             return kind == SignalKind.ENTRY;
         }
@@ -300,6 +309,10 @@ public final class SurveyRails {
     }
 
     public Rail rail(Point p) {
+        return matchingRails(p).findFirst().orElse(null);
+    }
+
+    private java.util.stream.Stream<Rail> matchingRails(Point p) {
         return rails.stream()
                 .filter(
                         r ->
@@ -308,9 +321,14 @@ public final class SurveyRails {
                                         && p.at <= r.hi + EPS
                                         && (p.address.isEmpty()
                                                 || r.point(p.at).key().equals(p.key()))
-                                        && r.xyz(p.at).distanceTo(p.xyz) < 0.12)
-                .findFirst()
-                .orElse(null);
+                                        && r.xyz(p.at).distanceTo(p.xyz) < 0.12);
+    }
+
+    // At a survey cut two distinct ends may have the same address. Never join them.
+    private Set<String> verticesAt(Point p) {
+        var ends = new LinkedHashSet<String>();
+        matchingRails(p).forEach(r -> ends.add(r.vertex(p.at)));
+        return ends;
     }
 
     public Point pointAt(String edge, double at) {
@@ -453,35 +471,27 @@ public final class SurveyRails {
      * Enumerate actual saved connections; unlike shortest(), this never picks a route by length.
      */
     List<List<Leg>> paths(Point start, Point end, Predicate<Leg> first, Predicate<Leg> last) {
-        var a = rail(start);
-        var b = rail(end);
-        if (a == null || b == null) return List.of();
+        var starts = verticesAt(start);
+        var ends = verticesAt(end);
+        if (starts.isEmpty() || ends.isEmpty()) return List.of();
         var adjacency = split(List.of(start, end));
         var found = new ArrayList<List<Leg>>();
-        enumerate(
-                adjacency,
-                a.vertex(start.at()),
-                b.vertex(end.at()),
-                null,
-                first,
-                last,
-                new HashSet<>(),
-                new ArrayList<>(),
-                found);
+        for (String from : starts)
+            enumerate(adjacency, from, ends, null, first, last, new HashSet<>(), new ArrayList<>(), found);
         return List.copyOf(found);
     }
 
     private void enumerate(
             Map<String, List<Step>> adjacency,
             String here,
-            String end,
+            Set<String> ends,
             Step prior,
             Predicate<Leg> first,
             Predicate<Leg> last,
             Set<String> visited,
             List<Leg> path,
             List<List<Leg>> found) {
-        if (here.equals(end) && !path.isEmpty()) {
+        if (ends.contains(here) && !path.isEmpty()) {
             if (last.test(path.getLast())) found.add(List.copyOf(path));
             if (found.size() > 256) throw new IllegalArgumentException("已测路径过多，请明确经过股道");
             return;
@@ -490,7 +500,7 @@ public final class SurveyRails {
         for (var step : adjacency.getOrDefault(here, List.of())) {
             if (!permits(prior, step) || prior == null && !first.test(step.leg())) continue;
             path.add(step.leg());
-            enumerate(adjacency, step.to(), end, step, first, last, visited, path, found);
+            enumerate(adjacency, step.to(), ends, step, first, last, visited, path, found);
             path.removeLast();
         }
         visited.remove(here);
@@ -551,21 +561,9 @@ public final class SurveyRails {
             Predicate<Leg> firstLeg,
             Predicate<Leg> lastLeg,
             boolean checkTies) {
-        if (pins.size() < 2 || pins.stream().anyMatch(p -> rail(p) == null))
+        var vertices = pins.stream().map(this::verticesAt).toList();
+        if (vertices.size() < 2 || vertices.stream().anyMatch(Set::isEmpty))
             return new PathResult(List.of(), false);
-        var vertices =
-                pins.stream()
-                        .map(
-                                p ->
-                                        rails.stream()
-                                                .filter(
-                                                        r ->
-                                                                r.edge.equals(p.edge)
-                                                                        && p.at >= r.lo - EPS
-                                                                        && p.at <= r.hi + EPS)
-                                                .map(r -> r.vertex(p.at))
-                                                .collect(java.util.stream.Collectors.toSet()))
-                        .toList();
         var adj = split(pins);
         record State(String vertex, Step last, int index) {}
         record Visit(State state, double cost) {}
@@ -786,6 +784,13 @@ public final class SurveyRails {
                 : r.xyz(Math.min(r.hi, p.at + .1))
                         .subtract(r.xyz(Math.max(r.lo, p.at - .1)))
                         .normalize();
+    }
+
+    /** Only the two exit signals delimit a completed station stock, independent of insulation. */
+    public boolean betweenExits(List<Leg> path) {
+        return !path.isEmpty()
+                && atExit(path.getFirst().edge(), path.getFirst().from())
+                && atExit(path.getLast().edge(), path.getLast().to());
     }
 
     boolean atExit(String edge, double at) {

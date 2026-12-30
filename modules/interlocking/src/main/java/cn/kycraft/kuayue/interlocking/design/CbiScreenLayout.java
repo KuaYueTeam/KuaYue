@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.dispatch.DmisDiagram;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.BlockPort;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.PointPort;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.PortBindingDescriptor;
@@ -31,7 +32,7 @@ import java.util.*;
  * the screen layout.
  */
 public final class CbiScreenLayout {
-    public static final int FORMAT_VERSION = 1;
+    public static final int FORMAT_VERSION = 2;
     public static final String VFS_DIR = "cbi_screens";
     public static final String FILE_EXT = ".cbi_screen";
     public static final int DEFAULT_CANVAS_WIDTH = 1200;
@@ -598,6 +599,12 @@ public final class CbiScreenLayout {
     // subset of optional local contacts advertised by this particular host.
     List<StandardPortId> controlPorts() {
         var result = new LinkedHashSet<>(referencedPorts());
+        for (var page : pages) for (var sec : page.sections()) {
+            if (sec.visible()) {
+                result.add(new SectionPort(sec.area(), sec.sectionId(), Role.BA));
+                result.add(sec.sgaPort());
+            }
+        }
         for (var page : pages) for (var block : page.blocks()) {
             if (block.visible()) for (var role : block.roles()) result.add(block.port(role));
         }
@@ -605,7 +612,7 @@ public final class CbiScreenLayout {
     }
 
     public static boolean isPrefixRole(Role role) {
-        return role == Role.ZRA || role == Role.ZQA || role == Role.ZDA || role == Role.ZFA;
+        return role == Role.QJA || role == Role.ZRA || role == Role.ZQA || role == Role.ZDA || role == Role.ZFA;
     }
 
     /** Accept only same-area function and target combinations recognized by the workstation. */
@@ -614,7 +621,8 @@ public final class CbiScreenLayout {
         return switch (prefix.role()) {
             case ZDA, ZFA -> target instanceof PointPort point && point.role() == Role.CA
                     && zone.forkIds().contains(point.forkId());
-            case ZRA -> target instanceof SignalPort || target instanceof SectionPort;
+            case QJA -> target instanceof SectionPort && target.role() == Role.SGA;
+            case ZRA -> target instanceof SignalPort;
             case ZQA -> target instanceof SignalPort;
             default -> false;
         };
@@ -878,7 +886,8 @@ public final class CbiScreenLayout {
                                 gate.withDirection(name) + " 闭塞",
                                 bx,
                                 blockRowY,
-                                List.of(Role.BSA, Role.FUA, Role.SGA, Role.FLA, Role.YGA),
+                                List.of(Role.BSA, Role.FUA, Role.SGA, Role.FLA, Role.YGA,
+                                        Role.YGFA, Role.ZFZA, Role.JFA, Role.FFA),
                                 true));
             }
         }
@@ -904,6 +913,7 @@ public final class CbiScreenLayout {
                 if (hasSignals) {
                     roles.add(Role.ZQA);
                     roles.add(Role.ZRA);
+                    roles.add(Role.QJA);
                 }
                 if (hasPoints) {
                     roles.add(Role.ZDA);
@@ -921,7 +931,7 @@ public final class CbiScreenLayout {
                 double step = Math.min(54.0, Math.max(36.0, (zoneSpanW - 20.0) / Math.max(1, roles.size())));
                 for (int ri = 0; ri < roles.size(); ri++) {
                     var role = roles.get(ri);
-                    var port = new ZonePort(area, zone.points(), role);
+                    var port = new ZonePort(area, zone.points(), role, zone.id());
                     buttons.add(
                             new ButtonWidget(
                                     pageId + ":btn:" + (widgetSeq++),
@@ -960,7 +970,7 @@ public final class CbiScreenLayout {
 
         return new ScreenPage(
                 pageId, doc.name(), canvasW, canvasH, sections, points, signals, buttons, blocks,
-                DmisDiagram.survey(plan,area,project,tracks).forStation(doc.stationId()));
+                StationDiagramSurvey.survey(plan,area,project,tracks).forStation(doc.stationId()));
     }
 
     public static void exportToVolume(WorkVolume volume, String fileName, CbiScreenLayout layout)

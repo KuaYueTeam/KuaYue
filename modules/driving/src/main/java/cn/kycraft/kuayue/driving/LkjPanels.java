@@ -102,7 +102,17 @@ public final class LkjPanels {
     private boolean startupFileError;
     private final ArrayList<String> values = new ArrayList<>();
     // Per-menu drafts; no invented machine calibration is installed in CabState.
-    private List<String> maintenance = Collections.nCopies(12, "");
+    private List<String> maintenance = LkjPerformance.defaults();
+    private String source = "基础车型估算";
+
+    void loadMaintenance(List<String> fields) {
+        maintenance = List.copyOf(fields.subList(0, LkjPerformance.SIZE));
+        source = fields.get(LkjPerformance.SIZE);
+        if (page == Page.MAINTENANCE || page == Page.MAINTENANCE_QUERY) {
+            values.clear();
+            values.addAll(maintenance);
+        }
+    }
     private List<String> clock = List.of("", "", "", "", "", "");
 
     final LkjNoticePanel notices = new LkjNoticePanel(this);
@@ -129,6 +139,10 @@ public final class LkjPanels {
         var fields = equipmentVisibleOn(page) && confirmation.visible()
                 ? List.of(maintenance.get(1), maintenance.get(2), maintenance.get(4))
                 : values;
+        if (page == Page.MAINTENANCE || page == Page.MAINTENANCE_QUERY) {
+            fields = new ArrayList<>(values);
+            fields.add(source);
+        }
         return new View(page, focus, fields, message, flags, notices.screen(), confirmation);
     }
 
@@ -277,11 +291,7 @@ public final class LkjPanels {
                         notice("日期或时间输入有误");
                     }
                 } else if (page == Page.MAINTENANCE) {
-                    if (values.stream().anyMatch(String::isEmpty)) notice("请完整输入检修参数（轮径以0.1mm为单位）");
-                    else {
-                        maintenance = List.copyOf(values);
-                        open(Page.NONE);
-                    }
+                    notice("未连接主机");
                 } else notice("未接入径路数据，不能确认进路号");
             } else edit(key, page == Page.ROUTE ? 3 : 6);
             return;
@@ -345,6 +355,10 @@ public final class LkjPanels {
     }
 
     private void edit(String key, int limit) {
+        if (page == Page.MAINTENANCE && focus == LkjPerformance.MODE && key.matches("[01]")) {
+            values.set(focus, key);
+            return;
+        }
         if (key.equals("up")) focus = Math.max(0, focus - 1);
         else if (key.equals("down") || key.equals("right"))
             focus = Math.min(values.size() - 1, focus + 1);

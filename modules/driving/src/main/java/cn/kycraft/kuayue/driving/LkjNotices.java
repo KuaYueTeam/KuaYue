@@ -97,8 +97,13 @@ public final class LkjNotices {
         return intervals;
     }
 
-    public static boolean covers(LkjData.Route r, IckglNotice n) {
-        return applies(n, r.lineDirection()) && !intervals(r, n).isEmpty();
+    /** Match the order to the physical track and direction, independently of file coordinates. */
+    public static boolean matches(LkjData.LoadedData data, LkjData.Route route,
+            IckglNotice notice, int travel) {
+        boolean reverse = data.reverse(route);
+        var line = reverse ? route.lineDirection().opposite() : route.lineDirection();
+        return applies(notice, line)
+                && notice.reverse() == (reverse ^ (travel != route.direction().sign()));
     }
 
     private void project(LkjRuntime rt) {
@@ -109,8 +114,7 @@ public final class LkjNotices {
                 var e = card.notices().get(i);
                 var n = e.notice();
                 if (!r.lineId().equals(e.line())
-                        || !applies(n, r.lineDirection())
-                        || n.reverse() != (p.direction() != r.direction().sign())) continue;
+                        || !matches(rt.data(), r, n, p.direction())) continue;
                 for (var interval : intervals(r, n)) {
                     double a = p.axis(interval[0]), b = p.axis(interval[1]);
                     double from = Math.max(p.start(), Math.min(a, b)),

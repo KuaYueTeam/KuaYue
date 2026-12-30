@@ -369,9 +369,7 @@ public final class PanelSurface implements AutoCloseable {
         LIVE.remove(this);
     }
 
-    /**
-     * LDLib 2.2.1 assumes the main window for scissor conversion; this canvas owns its conversion.
-     */
+    /** Convert scissor rectangles using the panel framebuffer's dimensions. */
     private static final class SurfaceGraphics extends GuiGraphics {
         private final float left, top, width, height;
         private final int pixelWidth, pixelHeight, sourceWidth, sourceHeight;

@@ -5,8 +5,8 @@ import net.minecraft.nbt.CompoundTag;
 import java.util.Set;
 
 /**
- * Shared single-field signage data model used by {@code EditType.SPEED} (e.g. "120 km/h")
- * and {@code EditType.NUM} (e.g. "1").
+ * Shared single-field signage data model used by speed signs (e.g. "120 km/h")
+ * and carriage numbers (e.g. "1").
  */
 public final class SimpleSignData {
 

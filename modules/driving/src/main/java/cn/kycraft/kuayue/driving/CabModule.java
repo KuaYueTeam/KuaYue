@@ -82,6 +82,7 @@ public final class CabModule {
         ENTITIES.register(bus);
         RIDERS.register(bus);
         bus.addListener(CabPackets::register);
+        bus.addListener(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu::packets);
         bus.addListener(EquipmentPackets::register);
         bus.addListener(
                 (BuildCreativeModeTabContentsEvent e) -> {
@@ -114,5 +115,6 @@ public final class CabModule {
         NeoForge.EVENT_BUS.addListener(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu::stopped);
         NeoForge.EVENT_BUS.addListener(CabMenu::tick);
         NeoForge.EVENT_BUS.addListener(CabMenu::closed);
+        NeoForge.EVENT_BUS.addListener(CabMenu::loggedOut);
     }
 }

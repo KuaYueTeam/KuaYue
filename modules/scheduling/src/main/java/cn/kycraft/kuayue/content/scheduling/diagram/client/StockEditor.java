@@ -19,6 +19,35 @@ final class StockEditor {
         select(Math.max(0, entries.indexOf(current)));
     }
 
+    void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        if (!restore) {
+            var items = new net.minecraft.nbt.ListTag();
+            for (var stock : entries) {
+                items.add(net.minecraft.nbt.StringTag.valueOf(stock.name()));
+                items.add(net.minecraft.nbt.StringTag.valueOf(Double.toString(stock.speed())));
+                items.add(net.minecraft.nbt.StringTag.valueOf(Double.toString(stock.acceleration())));
+                items.add(net.minecraft.nbt.StringTag.valueOf(Double.toString(stock.braking())));
+            }
+            view.put("stock.entries", items);
+            view.putInt("stock.selected", selected);
+            view.putInt("stock.first", first);
+            return;
+        }
+        var items = view.getList("stock.entries", net.minecraft.nbt.Tag.TAG_STRING);
+        if (items.size() % 4 != 0) return;
+        var next = new ArrayList<Stock>();
+        try {
+            for (int i = 0; i < items.size(); i += 4)
+                next.add(new Stock(items.getString(i), Double.parseDouble(items.getString(i + 1)),
+                        Double.parseDouble(items.getString(i + 2)), Double.parseDouble(items.getString(i + 3))));
+            new StockLibrary(next);
+        } catch (IllegalArgumentException invalid) { return; }
+        entries.clear();
+        entries.addAll(next);
+        first = view.getInt("stock.first");
+        select(view.getInt("stock.selected"));
+    }
+
     private void select(int row) {
         selected = entries.isEmpty() ? -1 : Math.clamp(row, 0, entries.size() - 1);
         first = Math.clamp(first, Math.max(0, selected - ROWS + 1), Math.max(0, selected));

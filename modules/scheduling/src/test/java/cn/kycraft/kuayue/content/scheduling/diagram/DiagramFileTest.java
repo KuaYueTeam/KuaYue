@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling.diagram;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.content.scheduling.diagram.Timetable.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -76,6 +78,29 @@ class DiagramFileTest {
     }
 
     @Test
+    void editingIsVisibleToOtherOperatorsBeforeDiskSave(@TempDir Path folder) throws Exception {
+        try (var volume = new PathWorkVolume(UUID.randomUUID(), folder)) {
+            var pc = new Computer(volume, DiagramAtlas.scan());
+            var file = new DiagramFile(pc);
+            file.join();
+            var job = new Job("2026-12-31", TrainPlannerTest.RULES, List.of());
+            byte[] body = DiagramFile.encode(new DiagramFile.Submission(0, job));
+            file.submit(0, body, true);
+            assertTrue(file.modified());
+            assertEquals(job, DiagramFile.decode(file.join()).saved().job());
+            assertFalse(volume.paths().contains(DiagramFile.PATH));
+            assertThrows(IOException.class, () -> file.submit(0, body, false));
+            file.submit(1, new byte[0], true);
+            assertFalse(file.modified());
+            assertNull(DiagramFile.decode(file.join()).saved());
+            file.submit(2, body, true);
+            file.submit(3, body, false);
+            assertFalse(file.modified());
+            assertEquals(job, DiagramFile.decode(new DiagramFile(pc).load()).saved().job());
+        }
+    }
+
+    @Test
     void removingLastServicePersistsAnEmptyDiagram(@TempDir Path folder) throws Exception {
         try (var volume = new PathWorkVolume(UUID.randomUUID(), folder)) {
             var pc = new Computer(volume, DiagramAtlas.scan());
@@ -119,14 +144,14 @@ class DiagramFileTest {
             var pc = new Computer(volume, DiagramAtlas.scan());
             var file = new DiagramFile(pc);
             file.load();
-            var train = TrainPlannerTest.train("K711", DAY - 720, TrainPlannerTest.THROUGH);
-            var freight = TrainPlannerTest.train("41001", DAY - 660, TrainPlannerTest.THROUGH);
+            var train = TrainPlannerTest.train("K711", DAY_SECONDS - 720, TrainPlannerTest.THROUGH);
+            var freight = TrainPlannerTest.train("41001", DAY_SECONDS - 660, TrainPlannerTest.THROUGH);
             var work =
                     new WorkWindow(
                             0,
                             1,
                             WorkWindow.Side.DOWN,
-                            DAY - 300,
+                            DAY_SECONDS - 300,
                             new Interval(7500),
                             0,
                             List.of(0),
@@ -144,8 +169,8 @@ class DiagramFileTest {
             assertEquals(
                     2, r.conflicts().stream().filter(c -> c.kind() == Conflict.Kind.WORK).count());
             assertTrue(r.conflicts().stream().anyMatch(c -> c.kind() == Conflict.Kind.DEPARTURE));
-            assertEquals(DAY - 720, r.runs().getFirst().calls().getFirst().departure());
-            assertEquals(DAY - 660, r.runs().getLast().calls().getFirst().departure());
+            assertEquals(DAY_SECONDS - 720, r.runs().getFirst().calls().getFirst().departure());
+            assertEquals(DAY_SECONDS - 660, r.runs().getLast().calls().getFirst().departure());
             assertEquals(r.runs(), TrainPlanner.plan(r.routes(), initial).runs());
             var moved = TrainPlannerTest.train("K711", 16 * 3600, TrainPlannerTest.THROUGH);
             var amended =
@@ -156,6 +181,39 @@ class DiagramFileTest {
                     amended.conflicts().stream()
                             .filter(c -> c.kind() == Conflict.Kind.WORK)
                             .count());
+        }
+    }
+
+    @Test
+    void changingPrimaryKeepsTrainsLimitsAndWorksThroughSharedEditAndOfflineReload(
+            @TempDir Path folder) throws Exception {
+        try (var volume = new PathWorkVolume(UUID.randomUUID(), folder)) {
+            var pc = new Computer(volume, DiagramAtlas.scan());
+            var file = new DiagramFile(pc);
+            var routes = DiagramFile.decode(file.load()).catalog();
+            var train = TrainPlannerTest.train("K1", 0, TrainPlannerTest.THROUGH).onRoute(1);
+            var window = new WorkWindow(0, 1, WorkWindow.Side.DOWN, 0, new Interval(3600), 0,
+                    List.of(0), null, 0);
+            var rules = new Rules(120, new Interval(60), new Interval(50), new Interval(10), Map.of(1, 85.0));
+            var job = new Job("2026-12-21", rules, List.of(train), List.of(window));
+            var selected = List.of(new Route("清平线.nbt", routes.getFirst().line(), Primary.DECREASING),
+                    new Route("清平线.nbt", routes.getLast().line(), Primary.BOTH));
+            assertEquals(job, job.reindex(routes, selected));
+            var request = DiagramFile.encode(DiagramFile.Submission.from(routes, selected, job));
+            var view = DiagramFile.decode(file.submit(0, request, true));
+            assertEquals(selected, view.catalog());
+            assertEquals(selected, DiagramFile.decode(file.join()).saved().routes());
+            assertThrows(IOException.class, () -> file.submit(0, request, true));
+            var wrong = new DiagramFile.Submission(List.of(0, 1), job, null, List.of(Primary.BOTH));
+            assertThrows(IOException.class, () -> file.submit(1, DiagramFile.encode(wrong), true));
+            var saved = DiagramFile.decode(file.submit(1, request, false)).saved();
+            var reopened = DiagramFile.decode(new DiagramFile(new Computer(volume, new byte[0])).load());
+            assertEquals(selected, reopened.catalog());
+            assertEquals(saved, reopened.saved());
+            assertEquals(job, saved.job());
+            assertEquals(7350, train.legs().getFirst().metres(saved.routes().getLast().line()));
+            assertTrue(saved.routes().getFirst().reverse(false));
+            assertFalse(saved.routes().getLast().reverse(false));
         }
     }
 
@@ -223,13 +281,7 @@ class DiagramFileTest {
             var line = SurveyLines.read(pc.scan()).getFirst();
             var train = TrainPlannerTest.train("K1", 0, TrainPlannerTest.THROUGH);
             var job = new Job("2026-12-21", TrainPlannerTest.RULES, List.of(train));
-            var previous =
-                    DiagramFile.encode(
-                            Map.of("source", pc.selectedScan(), "line", line, "job", job));
-            String text =
-                    new String(previous, java.nio.charset.StandardCharsets.UTF_8)
-                            .replace(",\"route\":0", "");
-            volume.write(DiagramFile.PATH, text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            volume.write(DiagramFile.PATH, DiagramFile.drawing(List.of(new Route(pc.selectedScan(),line)),job));
             var opened = DiagramFile.decode(file.load());
             assertEquals(1, opened.saved().routes().size());
             assertEquals(job, opened.saved().job());
@@ -288,29 +340,14 @@ class DiagramFileTest {
             assertEquals(
                     new Standard(420, 0, 0),
                     reopened.job().trains().getFirst().stops().get(1).standard());
-            var content =
-                    new String(
-                            volume.read(DiagramFile.PATH), java.nio.charset.StandardCharsets.UTF_8);
-            assertFalse(content.contains("averageKmh"));
-            var data = com.google.gson.JsonParser.parseString(content).getAsJsonObject();
-            var stops =
-                    data.getAsJsonObject("job")
-                            .getAsJsonArray("trains")
-                            .get(0)
-                            .getAsJsonObject()
-                            .getAsJsonArray("stops");
-            stops.get(1).getAsJsonObject().addProperty("averageKmh", 55);
-            stops.get(2).getAsJsonObject().remove("standard");
-            stops.get(2).getAsJsonObject().addProperty("averageKmh", 60);
-            volume.write(
-                    DiagramFile.PATH,
-                    data.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            var recovered = DiagramFile.decode(new DiagramFile(pc).load()).saved();
-            var loaded = recovered.job().trains().getFirst();
-            assertEquals(new Standard(420, 0, 0), loaded.stops().get(1).standard());
-            assertEquals(
-                    SectionSpeed.of(recovered.routes(), job.rules(), loaded, 1).seconds(60),
-                    loaded.stops().get(2).standard().through().railwaySeconds());
+            var data = RailwayNbt.read(volume.read(DiagramFile.PATH));
+            var stops = data.getCompound("Data").getCompound("job")
+                    .getList("trains",10).getCompound(0).getList("stops",10);
+            assertFalse(stops.getCompound(1).contains("averageKmh"));
+            assertTrue(stops.getCompound(1).contains("standard"));
+            data.putInt("SchemaVersion", -1);
+            volume.write(DiagramFile.PATH, RailwayNbt.write(data));
+            assertThrows(IOException.class, () -> new DiagramFile(pc).load());
         }
     }
 
@@ -375,14 +412,9 @@ class DiagramFileTest {
             app.load();
             app.save(library(StockLibrary.PASSENGER));
             var before = volume.read(DiagramFile.STOCK_PATH);
-            var bad =
-                    new String(
-                                    library(StockLibrary.PASSENGER),
-                                    java.nio.charset.StandardCharsets.UTF_8)
-                            .replace("120.0", "-1.0");
-            assertThrows(
-                    RuntimeException.class,
-                    () -> app.save(bad.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            var bad = RailwayNbt.read(library(StockLibrary.PASSENGER));
+            bad.getCompound("Data").getCompound("stocks").getList("entries",10).getCompound(0).putDouble("speed",-1);
+            assertThrows(IllegalArgumentException.class, () -> app.save(RailwayNbt.write(bad)));
             assertArrayEquals(before, volume.read(DiagramFile.STOCK_PATH));
         }
     }
@@ -403,6 +435,40 @@ class DiagramFileTest {
             var plan = reloaded.job().trains().getFirst();
             assertEquals(Set.of(0), plan.suspendedDays());
             assertEquals(request, plan.withDays(plan.days()));
+        }
+    }
+
+    @Test
+    void twoEditorsCannotSpliceUploadsOrReplaceTheWinnersDisk(@TempDir Path folder) throws Exception {
+        try (var volume = new PathWorkVolume(UUID.randomUUID(), folder)) {
+            var pc = new Computer(volume, DiagramAtlas.scan());
+            var file = new DiagramFile(pc);
+            file.join();
+            var job = new Job("2026-12-31", TrainPlannerTest.RULES, List.of());
+            byte[] body = DiagramFile.encode(new DiagramFile.Submission(0, job));
+            var a = new DiagramMenu.Upload();
+            var b = new DiagramMenu.Upload();
+            var head = new DiagramMenu.Write(1,0,false,true,false,java.util.Arrays.copyOf(body,10));
+            var tail = new DiagramMenu.Write(1,0,false,false,true,java.util.Arrays.copyOfRange(body,10,body.length));
+            assertNull(a.accept(file,head,false));
+            assertThrows(IOException.class, () -> b.accept(file,tail,false));
+            assertThrows(IOException.class, () -> a.accept(file,
+                    new DiagramMenu.Write(1,0,true,false,true,tail.data()),false));
+            assertThrows(IOException.class, () -> a.accept(file,tail,false));
+            assertThrows(IllegalArgumentException.class, () -> b.accept(file,tail,true));
+            assertNull(a.accept(file,head,false));
+            assertThrows(IOException.class, () -> a.accept(file,
+                    new DiagramMenu.Write(1,0,false,false,true,new byte[DiagramFile.MAX]),false));
+            assertEquals(0,file.revision());
+            assertFalse(volume.paths().contains(DiagramFile.PATH));
+            assertNull(a.accept(file,head,false));
+            assertNull(b.accept(file,head,false));
+            var winner = a.accept(file,tail,false);
+            assertEquals(job,DiagramFile.decode(winner).saved().job());
+            assertThrows(IOException.class, () -> b.accept(file,tail,false));
+            assertEquals(1,file.revision());
+            assertArrayEquals(winner,file.view());
+            assertEquals(job,DiagramFile.decode(new DiagramFile(pc).load()).saved().job());
         }
     }
 }

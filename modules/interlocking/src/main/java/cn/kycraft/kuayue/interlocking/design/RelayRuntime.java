@@ -25,23 +25,55 @@ final class RelayRuntime {
     final Map<String, OutputTypes.Command> outputs = new HashMap<>();
     final Map<String, DepartureDisplay.Selection> departures = new HashMap<>();
     final Map<String, Integer> selections = new HashMap<>();
-    final Map<String, Integer> points = new HashMap<>(), panel = new HashMap<>();
-    final Set<String> ringing = new HashSet<>();
+    final Map<String, Integer> points = new HashMap<>();
+
+    private static final class Panel {
+        final Map<String, Integer> lights = new HashMap<>();
+        final Set<String> bells = new HashSet<>();
+    }
+
+    private final Map<Integer, Panel> panels = new HashMap<>();
+
+    Map<String, Integer> panel(int island) {
+        var panel = panels.get(island);
+        return panel == null ? Map.of() : panel.lights;
+    }
+
+    Set<String> ringing(int island) {
+        var panel = panels.get(island);
+        return panel == null ? Set.of() : panel.bells;
+    }
+
+    void clearPanels() {
+        panels.clear();
+    }
     long due = 0, evaluations;
     String fault = "";
+    private final Set<Object> failedContacts = new HashSet<>();
+
+    private void failed(Object contact, RuntimeException cause) {
+        if (failedContacts.add(contact)) com.mojang.logging.LogUtils.getLogger()
+                .warn("6502 {} 接点 {} 读取异常，本次为未知", plan.sheets, contact, cause);
+    }
+
+    private void restored(Object contact) {
+        if (!failedContacts.isEmpty() && failedContacts.remove(contact))
+            com.mojang.logging.LogUtils.getLogger().info("6502 {} 接点 {} 已恢复", plan.sheets, contact);
+    }
     boolean persistentChanged;
 
     // Flat arrays indexed by RelayKernel IDs
     private final int[] ownerIsland;
     private final BitSet[] ownerIslands;
+    private final BitSet connectedIslands = new BitSet();
+    private boolean topologyDirty = true;
     private final byte[] inputVal;
-    private final boolean[] inputPresent;
+    private final boolean[] inputKnown;
     private final boolean[] explicitUnknownArr;
     private final byte[] coilMemory;
     private final LogicExecution.Pending[] coilPending;
-    private final boolean[] hasPending;
-    private final int[] pendingCoilList;
-    private int pendingCoilCount;
+    // One membership bit per winding, including removal and reinsertion between ticks.
+    private final BitSet pendingCoils = new BitSet();
 
     // Incremental dirty tracking
     private boolean fullEval = true;
@@ -82,6 +114,7 @@ final class RelayRuntime {
     private final int[] driveStamp;
     private final int[] activeDriveStamp;
     private final int[] bfsQueue;
+    private final boolean[] inTapQueue;
     private final int[] reachStamp;
     private final boolean[] reachCertain;
     private final int[] reachedList;
@@ -122,13 +155,10 @@ final class RelayRuntime {
         cachedZoneSnaps = new StationTelemetry.ZoneSnapshot[k.indZoneCount];
         inputVal = new byte[k.pageCount];
         Arrays.fill(inputVal, VAL_UNKNOWN);
-        inputPresent = new boolean[k.pageCount];
+        inputKnown = new boolean[k.pageCount];
         explicitUnknownArr = new boolean[k.pageCount];
         coilMemory = new byte[k.coilCount];
         coilPending = new LogicExecution.Pending[k.coilCount];
-        hasPending = new boolean[k.coilCount];
-        pendingCoilList = new int[k.coilCount];
-
         pendingDirtyPages = new int[Math.max(1, k.pageCount)];
         pendingDirtyCoils = new int[Math.max(1, k.coilCount)];
         nextDirtyPages = new int[Math.max(1, k.pageCount)];
@@ -156,12 +186,15 @@ final class RelayRuntime {
         driveStamp = new int[k.sourceCount];
         activeDriveStamp = new int[k.sourceCount];
         bfsQueue = new int[Math.max(1, k.tapCount)];
+        inTapQueue = new boolean[k.tapCount];
         reachStamp = new int[k.tapCount];
         reachCertain = new boolean[k.tapCount];
         reachedList = new int[Math.max(1, k.tapCount)];
     }
 
     void wake() {
+        topologyDirty = true;
+        extEvalStamp = -1;
         due = 0;
         fullEval = true;
         markAllIndicationsDirty();
@@ -184,12 +217,16 @@ final class RelayRuntime {
         }
     }
 
-    private void propagateIndicationsFromPage(int startPid) {
-        if (startPid < 0 || startPid >= k.revNodeCount) return;
+    private void propagateIndications(int[] changedCoils, int count) {
+        if (count == 0 || k.indTotalCount == 0) return;
         int mark = nextPropStamp();
         int qHead = 0, qTail = 0;
-        propStampArr[startPid] = mark;
-        propQueue[qTail++] = startPid;
+        for (int i = 0; i < count; i++) {
+            int page = k.coilPage[changedCoils[i]];
+            if (page < 0 || page >= k.revNodeCount || propStampArr[page] == mark) continue;
+            propStampArr[page] = mark;
+            propQueue[qTail++] = page;
+        }
         while (qHead < qTail) {
             int node = propQueue[qHead++];
             markNodeIndicationsDirty(node);
@@ -235,10 +272,10 @@ final class RelayRuntime {
         }
     }
 
-    private void notifyInputChanged(int pid, boolean wasPresent, boolean isPresent) {
+    private void notifyInputChanged(int pid, boolean wasKnown, boolean isKnown) {
         queueDirtyPage(pid);
         markNodeIndicationsDirty(pid);
-        if (wasPresent != isPresent) {
+        if (wasKnown != isKnown) {
             for (int i = k.observedByBaseHead[pid]; i < k.observedByBaseHead[pid + 1]; i++) {
                 int obs = k.observedByBaseList[i];
                 queueDirtyPage(obs);
@@ -257,13 +294,13 @@ final class RelayRuntime {
         Value oldEff = old == null ? UNKNOWN : old;
         if (pidObj != null) {
             int pid = pidObj;
-            boolean wasPresent = inputPresent[pid];
-            boolean isPresent = value != UNKNOWN;
-            inputPresent[pid] = isPresent;
+            boolean wasKnown = inputKnown[pid];
+            boolean isKnown = InterlockingProject.inputKnown(port, value);
+            inputKnown[pid] = isKnown;
             inputVal[pid] = fromValue(value);
             explicitUnknownArr[pid] = false;
-            if (oldEff != value || wasExplicit || wasPresent != isPresent) {
-                notifyInputChanged(pid, wasPresent, isPresent);
+            if (oldEff != value || wasExplicit || wasKnown != isKnown) {
+                notifyInputChanged(pid, wasKnown, isKnown);
             }
         } else if (oldEff != value || wasExplicit) {
             due = 0;
@@ -280,13 +317,13 @@ final class RelayRuntime {
         Integer pidObj = k.pageIds.get(key);
         if (pidObj != null) {
             int pid = pidObj;
-            boolean wasPresent = inputPresent[pid];
-            boolean isPresent = value != UNKNOWN;
-            inputPresent[pid] = isPresent;
+            boolean wasKnown = inputKnown[pid];
+            boolean isKnown = InterlockingProject.inputKnown(key.member(), value);
+            inputKnown[pid] = isKnown;
             inputVal[pid] = fromValue(value);
             explicitUnknownArr[pid] = value == UNKNOWN;
-            if (oldEff != value || changedExplicit || wasPresent != isPresent) {
-                notifyInputChanged(pid, wasPresent, isPresent);
+            if (oldEff != value || changedExplicit || wasKnown != isKnown) {
+                notifyInputChanged(pid, wasKnown, isKnown);
             }
         } else if (oldEff != value || changedExplicit) {
             due = 0;
@@ -304,11 +341,11 @@ final class RelayRuntime {
                 removed = true;
                 Integer pid = k.pageIds.get(p);
                 if (pid != null) {
-                    boolean wasPresent = inputPresent[pid];
+                    boolean wasKnown = inputKnown[pid];
                     inputVal[pid] = VAL_UNKNOWN;
-                    inputPresent[pid] = false;
+                    inputKnown[pid] = false;
                     explicitUnknownArr[pid] = false;
-                    notifyInputChanged(pid, wasPresent, false);
+                    notifyInputChanged(pid, wasKnown, false);
                 }
             }
         }
@@ -321,7 +358,7 @@ final class RelayRuntime {
                 Integer pid = k.pageIds.get(p);
                 if (pid != null) {
                     explicitUnknownArr[pid] = false;
-                    notifyInputChanged(pid, inputPresent[pid], inputPresent[pid]);
+                    notifyInputChanged(pid, inputKnown[pid], inputKnown[pid]);
                 }
             }
         }
@@ -370,9 +407,7 @@ final class RelayRuntime {
                 ownerIslands[oid] = (BitSet) bits.clone();
             }
         }
-        markAllIndicationsDirty();
-        due = 0;
-        extEvalStamp = -1;
+        wake();
     }
 
     void addOwnerIsland(String owner, int islandId) {
@@ -400,9 +435,15 @@ final class RelayRuntime {
                 ownerIslands[oid] = (BitSet) bits.clone();
             }
         }
-        markAllIndicationsDirty();
-        due = 0;
-        extEvalStamp = -1;
+        wake();
+    }
+
+    /** Interrupt continuous excitation on an actual fault. Release delays retain their deadline. */
+    void interruptPickup() {
+        if (pending.entrySet().removeIf(e -> e.getValue().target() == Value.ON)) {
+            persistentChanged = true;
+            wake();
+        }
     }
 
     void clearOwnerIslands(String owner) {
@@ -413,9 +454,7 @@ final class RelayRuntime {
             ownerIsland[oid] = -1;
             ownerIslands[oid] = null;
         }
-        markAllIndicationsDirty();
-        due = 0;
-        extEvalStamp = -1;
+        wake();
     }
 
     boolean hasOwnerIsland(String owner) {
@@ -452,7 +491,7 @@ final class RelayRuntime {
             if (pid != null && k.pageCoilIdx[pid] >= 0) {
                 int c = k.pageCoilIdx[pid];
                 coilPending[c] = null;
-                hasPending[c] = false;
+                pendingCoils.clear(c);
             }
         }
         if (changed) {
@@ -548,24 +587,33 @@ final class RelayRuntime {
                 extEvalStamp = frameStamp;
                 extEvalIsland = part;
             }
-            return toValue(eval(k.extWriteExpr[idx]));
+            var result = toValue(eval(k.extWriteExpr[idx]));
+            restored(write);
+            return result;
         } catch (IllegalStateException | IllegalArgumentException invalid) {
+            failed(write, invalid);
             return UNKNOWN;
         }
     }
 
     private void syncOwnerIslands() {
+        if (!topologyDirty) return;
+        connectedIslands.clear();
+        for (int part : islands) if (part >= 0) connectedIslands.set(part);
         Arrays.fill(ownerIsland, -1);
         Arrays.fill(ownerIslands, null);
         for (var entry : endpoints.entrySet()) {
             Integer oid = k.ownerIds.get(entry.getKey());
-            if (oid != null && entry.getValue() != null && entry.getValue() >= 0)
+            if (oid != null && entry.getValue() != null && entry.getValue() >= 0) {
                 ownerIsland[oid] = entry.getValue();
+                connectedIslands.set(entry.getValue());
+            }
         }
         for (var entry : multiEndpoints.entrySet()) {
             Integer oid = k.ownerIds.get(entry.getKey());
             var bits = entry.getValue();
             if (oid == null || bits == null || bits.isEmpty()) continue;
+            connectedIslands.or(bits);
             if (bits.cardinality() == 1) {
                 ownerIsland[oid] = bits.nextSetBit(0);
                 ownerIslands[oid] = null;
@@ -574,34 +622,32 @@ final class RelayRuntime {
                 ownerIslands[oid] = (BitSet) bits.clone();
             }
         }
+        topologyDirty = false;
     }
 
     private void syncMapsToArrays() {
         Arrays.fill(inputVal, VAL_UNKNOWN);
-        Arrays.fill(inputPresent, false);
+        Arrays.fill(inputKnown, false);
         Arrays.fill(explicitUnknownArr, false);
         for (var entry : inputs.entrySet()) {
             Integer pid = k.pageIds.get(entry.getKey());
             if (pid != null) {
                 inputVal[pid] = fromValue(entry.getValue());
-                inputPresent[pid] = true;
+                inputKnown[pid] =
+                        InterlockingProject.inputKnown(entry.getKey().member(), entry.getValue());
             }
         }
         for (var p : explicitUnknown) {
             Integer pid = k.pageIds.get(p);
             if (pid != null) explicitUnknownArr[pid] = true;
         }
-        pendingCoilCount = 0;
-        Arrays.fill(hasPending, false);
+        pendingCoils.clear();
         for (int c = 0; c < k.coilCount; c++) {
             var v = memory.get(k.coilPageIdStr[c]);
             coilMemory[c] = v == null ? k.coilInitial[c] : fromValue(v);
             var pend = pending.get(k.coilPageIdStr[c]);
             coilPending[c] = pend;
-            if (pend != null) {
-                hasPending[c] = true;
-                pendingCoilList[pendingCoilCount++] = c;
-            }
+            if (pend != null) pendingCoils.set(c);
         }
     }
 
@@ -678,15 +724,18 @@ final class RelayRuntime {
     private byte solveTapFlat(int start, int stamp) {
         int qHead = 0, qTail = 0;
         int reached = 0;
-        // reachStamp uses a distinct stamp space? Using a simple counter prevents nested collisions.
+        // A tap may become certain after an uncertain path has already reached it.
+        // Only one pending visit per tap, but propagate an upgrade even after dequeue.
         int rs = nextPropStamp();
         bfsQueue[qTail++] = start;
+        inTapQueue[start] = true;
         reachStamp[start] = rs;
         reachCertain[start] = true;
         reachedList[reached++] = start;
         byte result = VAL_OFF;
         while (qHead < qTail) {
-            int at = bfsQueue[qHead++];
+            int at = bfsQueue[qHead++ % bfsQueue.length];
+            inTapQueue[at] = false;
             boolean sure = reachCertain[at];
             for (int fi = k.feedHead[at]; fi < k.feedHead[at + 1]; fi++) {
                 byte v = drive(k.feedSource[fi]);
@@ -705,11 +754,12 @@ final class RelayRuntime {
                     reachStamp[to] = rs;
                     reachCertain[to] = certain;
                     reachedList[reached++] = to;
-                    bfsQueue[qTail++] = to;
                 } else if (!reachCertain[to] && certain) {
                     reachCertain[to] = true;
-                    bfsQueue[qTail++] = to;
-                }
+                    if (inTapQueue[to]) continue;
+                } else continue;
+                inTapQueue[to] = true;
+                bfsQueue[qTail++ % bfsQueue.length] = to;
             }
         }
         if (!sawCycle) {
@@ -787,15 +837,12 @@ final class RelayRuntime {
         switch (k.pageKind[pid]) {
             case KIND_STATE_COIL -> value = coilMemory[k.pageCoilIdx[pid]];
             case KIND_COMB_COIL -> value = eval(k.pageExprRoot[pid]);
-            case KIND_LOGIC -> {
-                value = eval(k.pageExprRoot[pid]);
-                if (value == VAL_UNKNOWN && k.pageDefaultOnIfUnknown[pid]) value = VAL_ON;
-            }
+            case KIND_LOGIC -> value = eval(k.pageExprRoot[pid]);
             case KIND_TAP -> {
                 int tapId = k.pageTapId[pid];
                 value = tapId >= 0 ? solveTap(tapId) : VAL_UNKNOWN;
             }
-            case KIND_OBSERVED -> value = inputPresent[k.pageObservedOf[pid]] ? VAL_ON : VAL_OFF;
+            case KIND_OBSERVED -> value = inputKnown[k.pageObservedOf[pid]] ? VAL_ON : VAL_OFF;
             default -> {
                 value = inputVal[pid];
                 if (value == VAL_UNKNOWN && !explicitUnknownArr[pid]) {
@@ -885,12 +932,9 @@ final class RelayRuntime {
         int rStart = k.outputRowStart[o];
         int rLen = k.outputRowLen[o];
         if (k.outputIsPoints[o]) {
-            int mask = 0;
-            for (int i = 0; i < 4; i++) {
-                byte v = eval(k.outputRowExpr[rStart + i]);
-                if (i == 2 && v == VAL_UNKNOWN && k.outputRowWired[rStart + i]) mask |= 1 << i;
-                else if (v == VAL_ON) mask |= 1 << i;
-            }
+            int mask = LogicExecution.pointMask(4,
+                    i -> toValue(eval(k.outputRowExpr[rStart + i])),
+                    i -> k.outputRowWired[rStart + i]);
             points.put(owner, mask);
         } else if (n.op().rules()) {
             var bands = n.select(i -> toValue(eval(k.outputRowExpr[rStart + i])));
@@ -925,12 +969,10 @@ final class RelayRuntime {
 
     private void evalPanel(int pe) {
         String owner = k.panelOwner[pe];
-        int part = islandById(k.panelOwnerId[pe]);
-        if (part < 0) {
-            ringing.remove(owner);
-            panel.remove(owner);
-            return;
-        }
+        // The same element can be wired to independent rack groups through different desks.
+        var display = panels.computeIfAbsent(curIsland, ignored -> new Panel());
+        var ringing = display.bells;
+        var panel = display.lights;
         if (readPage(k.panelBellPage[pe], 0) == VAL_ON) ringing.add(owner);
         else ringing.remove(owner);
         byte redVal = readPage(k.panelRedPage[pe], 0);
@@ -964,8 +1006,7 @@ final class RelayRuntime {
                 departures.clear();
                 points.clear();
                 codes.clear();
-                panel.clear();
-                ringing.clear();
+                clearPanels();
                 up.clear();
                 pendingDirtyPageCount = 0;
                 pendingDirtyCoilCount = 0;
@@ -1000,7 +1041,7 @@ final class RelayRuntime {
                 var changedCoils = new int[Math.max(1, k.coilCount)];
                 var changedVals = new byte[Math.max(1, k.coilCount)];
                 int changedCount = 0;
-                pendingCoilCount = 0;
+                pendingCoils.clear();
 
                 for (int part : activeIslands) {
                     beginFrame(part);
@@ -1033,11 +1074,8 @@ final class RelayRuntime {
                         if (!Objects.equals(prev, np)) memOrPendChanged = true;
                         coilPending[c] = np;
                         if (np != null) {
-                            hasPending[c] = true;
-                            pendingCoilList[pendingCoilCount++] = c;
+                            pendingCoils.set(c);
                             nextDue = Math.min(nextDue, np.due());
-                        } else {
-                            hasPending[c] = false;
                         }
                         byte nv = fromValue(result.value());
                         if (nv != old) {
@@ -1072,8 +1110,7 @@ final class RelayRuntime {
 
                 // Commit state changes and sync maps
                 pending.clear();
-                for (int i = 0; i < pendingCoilCount; i++) {
-                    int c = pendingCoilList[i];
+                for (int c = pendingCoils.nextSetBit(0); c >= 0; c = pendingCoils.nextSetBit(c + 1)) {
                     pending.put(k.coilPageIdStr[c], coilPending[c]);
                 }
                 for (int i = 0; i < changedCount; i++) {
@@ -1083,8 +1120,8 @@ final class RelayRuntime {
                     memory.put(k.coilPageIdStr[c], VALUES[nv]);
                     queueNextDirtyPage(k.coilPage[c]);
                     queueNextDirtyCoil(c);
-                    propagateIndicationsFromPage(k.coilPage[c]);
                 }
+                propagateIndications(changedCoils, changedCount);
             } else {
                 // Incremental tick: propagate from queued dirty pages/coils + due pending timers
                 int mark = nextPropStamp();
@@ -1116,8 +1153,7 @@ final class RelayRuntime {
                 }
 
                 // Any pending timer that is due <= now must be re-evaluated
-                for (int i = 0; i < pendingCoilCount; i++) {
-                    int c = pendingCoilList[i];
+                for (int c = pendingCoils.nextSetBit(0); c >= 0; c = pendingCoils.nextSetBit(c + 1)) {
                     var pend = coilPending[c];
                     if (pend != null && pend.due() <= now && dirtyCoilMark[c] != mark) {
                         dirtyCoilMark[c] = mark;
@@ -1231,13 +1267,10 @@ final class RelayRuntime {
                             coilPending[c] = np;
                             if (np != null) {
                                 pending.put(k.coilPageIdStr[c], np);
-                                if (!hasPending[c]) {
-                                    hasPending[c] = true;
-                                    pendingCoilList[pendingCoilCount++] = c;
-                                }
+                                pendingCoils.set(c);
                             } else {
                                 pending.remove(k.coilPageIdStr[c]);
-                                hasPending[c] = false;
+                                pendingCoils.clear(c);
                             }
                         }
                         byte nv = fromValue(result.value());
@@ -1274,18 +1307,8 @@ final class RelayRuntime {
                     }
                 }
 
-                // Compact active pending list & compute earliest due
-                int writeIdx = 0;
-                for (int i = 0; i < pendingCoilCount; i++) {
-                    int c = pendingCoilList[i];
-                    if (hasPending[c] && coilPending[c] != null) {
-                        pendingCoilList[writeIdx++] = c;
-                        nextDue = Math.min(nextDue, coilPending[c].due());
-                    } else {
-                        hasPending[c] = false;
-                    }
-                }
-                pendingCoilCount = writeIdx;
+                for (int c = pendingCoils.nextSetBit(0); c >= 0; c = pendingCoils.nextSetBit(c + 1))
+                    nextDue = Math.min(nextDue, coilPending[c].due());
 
                 for (int i = 0; i < changedCount; i++) {
                     int c = changedCoils[i];
@@ -1294,8 +1317,8 @@ final class RelayRuntime {
                     memory.put(k.coilPageIdStr[c], VALUES[nv]);
                     queueNextDirtyPage(k.coilPage[c]);
                     queueNextDirtyCoil(c);
-                    propagateIndicationsFromPage(k.coilPage[c]);
                 }
+                propagateIndications(changedCoils, changedCount);
             }
 
             // Move next-tick dirty seeds into pendingDirty for the following tick
@@ -1321,14 +1344,12 @@ final class RelayRuntime {
             departures.clear();
             points.clear();
             codes.clear();
-            panel.clear();
-            ringing.clear();
+            clearPanels();
             up.clear();
             if (!pending.isEmpty()) persistentChanged = true;
             pending.clear();
             Arrays.fill(coilPending, null);
-            Arrays.fill(hasPending, false);
-            pendingCoilCount = 0;
+            pendingCoils.clear();
             due = Long.MAX_VALUE;
             fullEval = true;
             markAllIndicationsDirty();
@@ -1367,38 +1388,34 @@ final class RelayRuntime {
                 beginFrame(isl);
                 lastFrameIsland[0] = isl;
             }
-            return readPage(pid, 0);
+            byte result = readPage(pid, 0);
+            restored(k.pages[pid]);
+            return result;
         } catch (IllegalStateException | IllegalArgumentException invalid) {
+            failed(k.pages[pid], invalid);
             return VAL_UNKNOWN;
         }
     }
 
     private BitSet computeAllowedMask(java.util.function.IntPredicate islandAllowed) {
         var mask = new BitSet();
-        for (int part : islands) if (part >= 0 && islandAllowed.test(part)) mask.set(part);
-        for (int oid = 0; oid < k.ownerCount; oid++) {
-            int ep = ownerIsland[oid];
-            if (ep >= 0 && islandAllowed.test(ep)) mask.set(ep);
-            else if (ep == -2 && ownerIslands[oid] != null) {
-                var bits = ownerIslands[oid];
-                for (int b = bits.nextSetBit(0); b >= 0; b = bits.nextSetBit(b + 1))
-                    if (islandAllowed.test(b)) mask.set(b);
-            }
-        }
+        for (int part = connectedIslands.nextSetBit(0); part >= 0;
+                part = connectedIslands.nextSetBit(part + 1))
+            if (islandAllowed.test(part)) mask.set(part);
         return mask;
     }
 
     /**
      * Incrementally samples {@link RelayPlan#indications()} for owners connected to islands
-     * permitted by {@code islandAllowed}. Disconnected owners report {@link Value#UNKNOWN} /
+     * permitted by {@code visible}. Disconnected owners report {@link Value#UNKNOWN} /
      * {@code online = false} and never fabricate open signal aspects from lamp commands.
      */
     StationTelemetry.StationTelemetrySnapshot sampleTelemetry(
-            java.util.function.IntPredicate islandAllowed) {
-        Objects.requireNonNull(islandAllowed, "islandAllowed");
+            java.util.function.IntPredicate visible) {
+        Objects.requireNonNull(visible, "visible");
         syncOwnerIslands();
         if (fullEval) syncMapsToArrays();
-        var allowedMask = computeAllowedMask(islandAllowed);
+        var allowedMask = computeAllowedMask(visible);
         boolean maskChanged = !hasTelemetryMask || !allowedMask.equals(lastTelemetryMask);
         if (!maskChanged && !indicationDirty && cachedTelemetry != null) {
             return cachedTelemetry;
@@ -1409,6 +1426,7 @@ final class RelayRuntime {
             hasTelemetryMask = true;
             if (k.indTotalCount > 0) dirtyIndications.set(0, k.indTotalCount);
         }
+        java.util.function.IntPredicate islandAllowed = allowedMask::get;
         var ind = plan.indications;
         int[] frameIsl = {Integer.MIN_VALUE};
         int baseSec = k.indSigCount;
@@ -1594,7 +1612,7 @@ final class RelayRuntime {
             cachedZoneSnaps[i] =
                     new StationTelemetry.ZoneSnapshot(
                             decl.area(),
-                            decl.forkIds(),
+                            decl.forkIds(), decl.zoneId(),
                             decl.name(),
                             toValue(yz),
                             toValue(al),

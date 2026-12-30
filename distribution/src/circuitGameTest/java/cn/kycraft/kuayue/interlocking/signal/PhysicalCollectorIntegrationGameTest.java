@@ -314,6 +314,7 @@ public final class PhysicalCollectorIntegrationGameTest {
                             (ServerSubLevel)
                                     SubLevelContainer.getContainer(level)
                                             .getSubLevel(cart[0].car().subLevelId());
+                    cn.kycraft.kuayue.driving.LkjPerformanceProbe.weigh(helper, body, collectorBlock.getBlockPos());
                     var local =
                             new org.joml.Vector3d(cart[0].car().localLead())
                                     .sub(cart[0].car().localTrail())
@@ -335,6 +336,7 @@ public final class PhysicalCollectorIntegrationGameTest {
             helper.assertTrue(cn.kycraft.lattice.create.compat.drive.LoconauticsDriveAdapter
                             .controls(cart[0]).isEmpty(),
                     "Derailment must still disable native driving control");
+            cn.kycraft.kuayue.driving.LkjPerformanceProbe.verify(helper, devices[0].hosts(locations[0].carriageId()).getFirst());
             System.out.println("PHYSICAL_COLLECTOR PASS loconautics " + probe[0].latest);
             completed[0] = true;
             cleanupLoconautics(level, cart[0], forced);

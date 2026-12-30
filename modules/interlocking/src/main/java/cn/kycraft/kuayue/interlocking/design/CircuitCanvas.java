@@ -449,14 +449,27 @@ final class CircuitCanvas extends UIElement {
         arrow(g, x, y);
     }
 
+    private static final DesignTrial.CircuitSample EMPTY = new DesignTrial.CircuitSample(Map.of(), Map.of());
+    private DesignTrial.Snapshot drawnFrame;
+    private long drawnRevision;
+    private DesignTrial.CircuitSample drawnSample;
+
+    private DesignTrial.CircuitSample sample() {
+        if (!ui.testing) return EMPTY;
+        var frame = ui.trial.snapshot();
+        if (drawnFrame != frame || drawnRevision != ui.revision()) {
+            drawnSample = ui.trial.sample(ui.project, owner, title, frame);
+            drawnFrame = frame;
+            drawnRevision = ui.revision();
+        }
+        return drawnSample;
+    }
+
     private void draw(GuiGraphics g) {
         var c = circuit();
         position(c);
         var font = Minecraft.getInstance().font;
-        var sample =
-                ui.testing
-                        ? ui.trial.sample(ui.project, owner, title)
-                        : new DesignTrial.CircuitSample(Map.of(), Map.of());
+        var sample = sample();
         var levels = sample.levels();
         g.pose().pushPose();
         g.pose().translate(dx, dy, 0);

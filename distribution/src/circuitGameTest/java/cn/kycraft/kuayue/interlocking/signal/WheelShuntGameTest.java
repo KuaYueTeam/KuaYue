@@ -4,6 +4,7 @@ package cn.kycraft.kuayue.interlocking.signal;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitOccupancyChangedEvent;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitRemovedEvent;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitSegment;
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrainSignalCollector;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulator;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulatorBlockEntity;
 
@@ -26,6 +27,7 @@ import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.storage.SubLevelRemovalReason;
 
 import cn.kycraft.lattice.Lattice;
+import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import cn.kycraft.lattice.create.content.train.event.RailContactOwner;
 import cn.kycraft.lattice.create.content.train.graph.RailwayManager;
 import cn.kycraft.lattice.create.content.train.signal.CustomSegmentUtil;
@@ -41,6 +43,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 import java.util.ArrayList;
@@ -364,8 +367,42 @@ public class WheelShuntGameTest {
                     helper.assertTrue(
                             train != null && !train.carriages.isEmpty(),
                             "Create station must assemble a train");
+                    var circuit = check(helper, joints, Set.of(RailContactOwner.create(train.id)));
+                    var manager = TrainDeviceManager.getManager(train);
+                    var car = train.carriages.getFirst();
+                    train.carriages.add(car);
+                    try {
+                        manager.remapConsistIfNeeded();
+                        helper.assertTrue(manager.carriages().isEmpty(), "duplicate ID must isolate control");
+                        helper.assertTrue(
+                                TrainSignalCollector.collectOccupiedSegments(train).contains(circuit.id()),
+                                "duplicate ID must not remove the physical shunt");
+                    } finally {
+                        train.carriages.removeLast();
+                        manager.remapConsistIfNeeded();
+                    }
+                    helper.assertTrue(!manager.carriages().isEmpty(), "identity repair must restore control");
+                    var graph = train.graph;
+                    var readings = new ArrayList<Boolean>();
+                    Consumer<ServerTickEvent.Post> observe = tick -> {
+                        if (circuit.getOwners().isEmpty())
+                            readings.add(circuit.isAbnormal() && circuit.hasOccupied());
+                    };
+                    NeoForge.EVENT_BUS.addListener(ServerTickEvent.Post.class, observe);
+                    train.graph = null;
+                    helper.runAfterDelay(3, () -> {
+                        train.graph = graph;
+                        NeoForge.EVENT_BUS.unregister(observe);
+                        helper.assertTrue(!readings.isEmpty() && !readings.contains(false),
+                                "missing graph must hold the circuit without a fictitious owner: " + readings);
+                    });
+                });
+        helper.runAtTickTime(
+                775,
+                () -> {
+                    var train = station[0].getStation().getPresentTrain();
                     check(helper, joints, Set.of(RailContactOwner.create(train.id)));
-                    System.out.println("CREATE_TRAIN shunted=true");
+                    System.out.println("CREATE_TRAIN shunted=true duplicateId=true missedTicksHeld=true recovered=true");
                     helper.assertTrue(
                             station[0].tryDisassembleTrain(null),
                             "station must disassemble the train");
@@ -437,7 +474,7 @@ public class WheelShuntGameTest {
                 level.getBlockEntity(body.getPlot().getCenterBlock().west(offset));
     }
 
-    private static TrackCircuitSegment check(
+    static TrackCircuitSegment check(
             GameTestHelper helper,
             TrackTargetingBehaviour<?>[] joints,
             Set<RailContactOwner> owners) {
@@ -456,7 +493,9 @@ public class WheelShuntGameTest {
                                         SignalModule.INSULATOR_SEGMENT_ID,
                                         common.iterator().next());
         helper.assertTrue(
-                circuit != null && circuit.getOwners().equals(owners),
+                circuit != null && !circuit.isAbnormal()
+                        && circuit.hasOccupied() == !owners.isEmpty()
+                        && circuit.getOwners().equals(owners),
                 "wrong circuit owners: "
                         + (circuit == null ? "missing circuit" : circuit.getOwners())
                         + ", expected "

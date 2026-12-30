@@ -5,7 +5,7 @@ import net.minecraft.nbt.CompoundTag;
 import java.util.Set;
 
 /**
- * Data model for carriage type signage ({@code EditType.TYPE}), e.g. 硬座车 / YINGZUOCHE / YZ / 25B / 345676.
+ * Data model for carriage type signage, e.g. 硬座车 / YINGZUOCHE / YZ / 25B / 345676.
  */
 public final class CarriageTypeSignData {
 

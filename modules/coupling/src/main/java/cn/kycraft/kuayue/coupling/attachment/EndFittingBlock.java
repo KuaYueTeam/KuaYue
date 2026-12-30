@@ -177,7 +177,7 @@ public final class EndFittingBlock extends Block implements EntityBlock, IWrench
     @Override
     protected InteractionResult useWithoutItem(
             BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
-        if (line.mechanical() || !player.mayBuild()) return InteractionResult.PASS;
+        if (line.mechanical()) return InteractionResult.PASS;
         if (!level.isClientSide)
             PortInteraction.operate(
                     player, SocketHit.fixed(level, pos, aimed(state, pos, hit.getLocation())));
@@ -243,9 +243,13 @@ public final class EndFittingBlock extends Block implements EntityBlock, IWrench
 
     public static void dropCable(Level level, BlockPos pos, EndPort... ports) {
         if (level.isClientSide) return;
-        for (var port : ports)
-            if (port != null && port.takeCable())
+        for (var port : ports) {
+            if (port == null) continue;
+            int cables = port.drainRefundableCables();
+            for (int i = 0; i < cables; i++) {
                 popResource(level, pos, new ItemStack(EndFittings.CABLE.get()));
+            }
+        }
     }
 
     @Override

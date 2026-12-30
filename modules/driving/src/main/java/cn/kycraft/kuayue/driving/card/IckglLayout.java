@@ -731,6 +731,32 @@ final class IckglLayout {
         }
     }
 
+    void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        if (!restore) {
+            var selected = new net.minecraft.nbt.ListTag();
+            var files = session.cardFiles();
+            for (var f : files) if (session.selectedCard(f.name()))
+                selected.add(net.minecraft.nbt.StringTag.valueOf(f.name()));
+            view.put("files", selected);
+            view.putString("card", selectedCard < files.size() ? files.get(selectedCard).name() : "");
+            var disk = session.diskFiles();
+            view.putString("disk", selectedDisk < disk.size() ? disk.get(selectedDisk).name() : "");
+        } else {
+            var selected = new java.util.HashSet<String>();
+            for (var f : view.getList("files", net.minecraft.nbt.Tag.TAG_STRING)) selected.add(f.getAsString());
+            session.clearCardSelection();
+            for (int i = 0; i < session.cardFiles().size(); i++) {
+                String name = session.cardFiles().get(i).name();
+                if (selected.contains(name)) session.toggleCard(name);
+                if (name.equals(view.getString("card"))) selectedCard = i;
+            }
+            for (int i = 0; i < session.diskFiles().size(); i++)
+                if (view.getString("disk").equals(session.diskFiles().get(i).name())) selectedDisk = i;
+        }
+        if (form != null) form.presentation(view, restore);
+        if (grid != null) grid.presentation(view, restore);
+    }
+
     void tick() {
         if (session.sheetsResult != null) {
             var result = session.sheetsResult;

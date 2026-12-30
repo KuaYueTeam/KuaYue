@@ -37,9 +37,13 @@ public final class LkjCardService {
 
     public static void deleteFile(MinecraftServer server, BoundItemSlot slot, String name)
             throws IOException {
-        var area = open(server, slot);
-        area.delete(name);
-        save(server, slot, area);
+        deleteFiles(server, slot, Set.of(name));
+    }
+
+    /** Validate the bound slot once and commit the complete selection together on the server thread. */
+    public static void deleteFiles(MinecraftServer server, BoundItemSlot slot, Set<String> names)
+            throws IOException {
+        LkjCardFile.delete(path(server, slot), names);
     }
 
     public static void erase(MinecraftServer server, BoundItemSlot slot) throws IOException {

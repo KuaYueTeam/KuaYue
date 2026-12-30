@@ -222,10 +222,16 @@ public final class CirSession {
         if (page == Page.LINES && discovered == null) discover();
         engineConflict = false;
         if (!power || !gsm() || !port.available()) return;
-        if (!loco.isEmpty() && !loco.equals(port.engine()))
+        if (!loco.equals(port.engine())) {
+            port.registerTrain("", 1);
+            port.registerEngine("");
             engineConflict = !port.registerEngine(loco);
-        if (registered && !train.isEmpty() && !train.equals(port.train()) && !engineConflict)
+        }
+        if (engineConflict) return;
+        if (registered && !train.isEmpty() && (!train.equals(port.train()) || port.role() != role)) {
+            port.registerTrain("", 1);
             conflict = !port.registerTrain(train, role);
+        }
     }
 
     private Radio radio() {
@@ -274,15 +280,28 @@ public final class CirSession {
                 inbox.display(page, recordType, focus));
     }
 
-    boolean received(RadioDispatch.Document doc) { return inbox.contains(doc.id()); }
+    Page navigationTarget() {
+        return entries(page).isEmpty() && page != Page.LINES && page != Page.RECORDS ? null : page;
+    }
+
+    String interactionContext() {
+        return page + "/" + focus + "/" + inbox.context();
+    }
+
+    boolean received(RadioDispatch.Document doc) { return retains(doc.id()); }
+
+    boolean retains(UUID id) { return inbox.contains(id); }
+
+    boolean matchesRegistration(RadioDispatch.Document doc) {
+        return power && gsm() && registered && !engineConflict && !conflict
+                && port != null && port.available() && port.channel() == doc.channel()
+                && train.equals(doc.train()) && train.equals(port.train())
+                && role == port.role() && loco.equals(port.engine())
+                && (doc.engine().isBlank() ? role == 1 : doc.engine().equalsIgnoreCase(loco));
+    }
 
     boolean receive(RadioDispatch.Document doc) {
-        if (!power
-                || !gsm()
-                || !registered
-                || !train.equals(doc.train())
-                || !doc.engine().isBlank() && !doc.engine().equalsIgnoreCase(loco)
-                || !inbox.store(doc)) return false;
+        if (!matchesRegistration(doc) || !inbox.store(doc)) return false;
         showNew = true;
         return true;
     }
@@ -365,7 +384,7 @@ public final class CirSession {
                 message = "请阅读完再签收";
                 return;
             }
-            if (signer.isBlank() || !RadioDispatch.sign(port, doc, signer)) {
+            if (signer.isBlank() || !matchesRegistration(doc) || !RadioDispatch.sign(port, doc, signer)) {
                 message = "签收失败，请核对车次和通信链路";
                 return;
             }
@@ -429,11 +448,32 @@ public final class CirSession {
         return page == Page.MAINTENANCE_2 ? 1 : page == Page.MAINTENANCE_3 ? 2 : 0;
     }
 
+    boolean changesFocus(int index) {
+        return (index != focus || adjust >= 0) && index >= 0
+                && index < (page == Page.DEPOT_ADDRESS ? 4 : entries(page).size());
+    }
+
     public void focus(int index) {
-        if (index >= 0 && index < (page == Page.DEPOT_ADDRESS ? 4 : entries(page).size())) {
+        if (changesFocus(index)) {
             focus = index;
             adjust = -1;
         }
+    }
+
+    /** Only physical power loss clears the operating session. Saving a loaded train does not. */
+    void powerOff() {
+        if (port != null) {
+            port.registerTrain("", 1);
+            port.registerEngine("");
+        }
+        power = registered = showNew = conflict = engineConflict = false;
+        train = "";
+        role = 1;
+        recordType = depotType = 0;
+        discovered = null;
+        maintenanceParent = Page.MAINTENANCE;
+        inbox.close();
+        open(Page.MAIN);
     }
 
     private void open(Page next) {
@@ -496,13 +536,11 @@ public final class CirSession {
 
     void key(String key, String signer) {
         if (key.equals("master")) {
-            power = !power;
-            if (!power) {
-                if (port != null) port.registerTrain("", 1);
-                registered = false;
-                train = "";
+            if (power) powerOff();
+            else {
+                power = true;
+                open(Page.MAIN);
             }
-            open(Page.MAIN);
             return;
         }
         if (!power) return;
@@ -628,13 +666,12 @@ public final class CirSession {
                 input = input.substring(0, input.length() - 1);
             else if (key.equals("confirm")) {
                 if (page == Page.PASSWORD) {
-                    if (port != null && !input.equals("123456")) {
+                    if (!input.equals("123456")) {
                         message = "密码输入错误";
                         input = "";
                         return;
                     }
                     open(Page.MAINTENANCE);
-                    if (port == null) message = "界面预览：未执行设备鉴权";
 
                 } else if (input.isEmpty()) message = "请输入号码";
                 else {
@@ -649,6 +686,12 @@ public final class CirSession {
                         if (port != null && port.available() && !port.registerEngine(engine)) {
                             message = "机车功能号注册失败，原号码保留";
                             return;
+                        }
+                        if (!engine.equals(loco) && port != null && !port.available()) {
+                            // Keep the requested trip locally. Withdraw both live aliases until the
+                            // new locomotive has actually registered on this channel.
+                            port.registerTrain("", 1);
+                            port.registerEngine("");
                         }
                         loco = engine;
                         open(maintenanceParent);

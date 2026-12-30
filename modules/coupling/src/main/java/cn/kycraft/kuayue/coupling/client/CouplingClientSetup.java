@@ -44,6 +44,10 @@ public final class CouplingClientSetup {
         if (mc.player
                 .getMainHandItem()
                 .is(cn.kycraft.kuayue.coupling.attachment.EndFittings.TESTER.get())) {
+            if (mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                    && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK
+                    && mc.player.level().getBlockState(hit.getBlockPos()).is(
+                            cn.kycraft.kuayue.coupling.diagnostics.VehicleMonitor.TESTER_TARGETS)) return;
             if (event.getHand() == InteractionHand.MAIN_HAND
                     && cn.kycraft.kuayue.coupling.diagnostics.VehicleMonitor.pick(mc.player)
                             != null) {

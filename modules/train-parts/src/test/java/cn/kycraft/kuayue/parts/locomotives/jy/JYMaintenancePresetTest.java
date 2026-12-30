@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.parts.locomotives.jy;
 
+import cn.kycraft.kuayue.parts.core.panel.signage.TrainPanelSignageBlockEntity;
 import cn.kycraft.lattice.rendering.models.mc.proxies.ProxyModelBlockEntity;
 import cn.kycraft.lattice.registration.minecraft.block.shape.BlockShapeBindings;
 import cn.kycraft.lattice.registration.minecraft.block.shape.ShapeSlot;
@@ -47,7 +48,9 @@ class JYMaintenancePresetTest {
             assertTrue(block.defaultBlockState().hasProperty(BlockStateProperties.HORIZONTAL_FACING), part);
             if (block instanceof EntityBlock entityBlock) {
                 var entity = entityBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
-                if (entity != null) {
+                if (block instanceof JYMaintenanceFloorBlock) {
+                    assertTrue(entity instanceof TrainPanelSignageBlockEntity, part);
+                } else if (entity != null) {
                     assertTrue(entity instanceof ProxyModelBlockEntity, part);
                     assertEquals("kuayue", ((ProxyModelBlockEntity) entity).model().getNamespace(), part);
                 }

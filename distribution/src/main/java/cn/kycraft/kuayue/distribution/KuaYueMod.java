@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.distribution;
 
 import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
 import cn.kycraft.kuayue.notice.NightlyNoticeNetwork;
 import cn.kycraft.kuayue.notice.NightlyNoticeServerEvents;
 import cn.kycraft.kuayue.packs.bootstrap.KuaYueContentRegistrationProvider;
@@ -32,6 +33,8 @@ public final class KuaYueMod {
         NeoForge.EVENT_BUS.addListener(
                 PlayerEvent.PlayerLoggedInEvent.class,
                 NightlyNoticeServerEvents::onPlayerLoggedIn);
+        modEventBus.addListener(RegisterPayloadHandlersEvent.class, SharedPanel::register);
+        NeoForge.EVENT_BUS.addListener(net.neoforged.neoforge.event.tick.PlayerTickEvent.Post.class, SharedPanel::tick);
         KuaYuePackBootstrap.initialize(FMLPaths.GAMEDIR.get(), modContainer, modEventBus);
         DataDrivenRegistrationProviders.install(
                 KuaYue.MODID, KuaYueContentRegistrationProvider::build);
@@ -44,6 +47,11 @@ public final class KuaYueMod {
         var context = ModApplicationContext.create(KuaYue.class);
         KuaYue.setContext(context);
         ModApplicationContext.init(context, modEventBus, modContainer);
+        // Required services for the complete distribution, after eager bean initialization.
+        cn.kycraft.kuayue.storage.Workstation.Programs.verify();
+        cn.kycraft.kuayue.dispatch.StationFeed.provider();
+        cn.kycraft.kuayue.dispatch.StationFeed.advice();
+        cn.kycraft.kuayue.spi.coupling.TrainCouplingHook.get();
         KuaYue.REGISTRY.register(modEventBus);
         if (net.neoforged.fml.loading.FMLEnvironment.dist
                 == net.neoforged.api.distmarker.Dist.CLIENT)

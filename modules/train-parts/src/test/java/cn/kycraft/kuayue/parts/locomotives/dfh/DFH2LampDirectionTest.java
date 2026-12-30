@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.parts.locomotives.dfh;
 
+import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix4f;
 import org.junit.jupiter.api.Test;
 
@@ -89,5 +90,41 @@ class DFH2LampDirectionTest {
             east.sample(host.translate(0.08f, 0, 0), 1, 0);
         }
         assertTrue(east.sample(host, 1, 0));
+    }
+
+    @Test
+    void contraptionDirectionSurvivesClientBlockEntityRebuildAtRest() {
+        DFH2LampPanelBlock.clearContraptionDirections();
+        ResourceLocation end1Id = ResourceLocation.fromNamespaceAndPath(
+                "lattice", "contraption_model/test-dfh3/0/1/-9");
+        ResourceLocation end2Id = ResourceLocation.fromNamespaceAndPath(
+                "lattice", "contraption_model/test-dfh3/0/1/9");
+
+        // Both symmetrical DFH3 heads start with initialLeading=true.
+        var end1 = DFH2LampPanelBlock.contraptionDirection(end1Id, true);
+        var end2 = DFH2LampPanelBlock.contraptionDirection(end2Id, true);
+        var host = new Matrix4f();
+
+        // Drive toward -Z (end1 leads, end2 trails).
+        for (int tick = 0; tick < 10; tick++) {
+            host.translation(0, 0, -tick * 0.36f);
+            end1.sample(host, 0, -1);
+            end2.sample(host, 0, 1);
+        }
+        assertTrue(end1.sample(host, 0, -1));
+        assertFalse(end2.sample(host, 0, 1));
+
+        // Simulate Create rebuilding client contraption BEs on door interaction while stopped.
+        var rebuiltEnd1 = DFH2LampPanelBlock.contraptionDirection(end1Id, true);
+        var rebuiltEnd2 = DFH2LampPanelBlock.contraptionDirection(end2Id, true);
+        for (int tick = 0; tick < 10; tick++) {
+            assertTrue(rebuiltEnd1.sample(host, 0, -1));
+            assertFalse(rebuiltEnd2.sample(host, 0, 1));
+        }
+
+        // A freshly assembled contraption gets a new UUID/identity and starts clean.
+        ResourceLocation reassembledEnd2 = ResourceLocation.fromNamespaceAndPath(
+                "lattice", "contraption_model/test-dfh3-new/0/1/9");
+        assertTrue(DFH2LampPanelBlock.contraptionDirection(reassembledEnd2, true).sample(host, 0, 1));
     }
 }

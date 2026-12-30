@@ -129,7 +129,7 @@ public final class SectionEdit {
 
     private Request revised(List<Stop> stops, int shift) {
         int departure = train.departure() + shift;
-        int days = Math.floorDiv(departure, DAY) - train.days().getFirst();
+        int days = Math.floorDiv(departure, DAY_SECONDS) - train.days().getFirst();
         var dates = train.days();
         var fixed = train.fixed();
         var suspended = train.suspendedDays();

@@ -85,5 +85,8 @@ public interface InterlockingHostEndpoint {
             long now,
             boolean confirmed);
 
+    default ActionResult pollRouteResult(UUID clientSourceId) { return null; }
+    default void discardRouteResult(UUID clientSourceId) {}
+
     default void clientDisconnected(UUID clientSourceId) {}
 }

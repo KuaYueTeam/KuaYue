@@ -9,6 +9,7 @@ import net.minecraft.nbt.CompoundTag;
 /** Survey-readable installation metadata on an independent signal TEP. */
 public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
     private SignalConfiguration configuration;
+    private net.minecraft.nbt.Tag invalidInstallation;
     private final SignalConfiguration.Preset preset;
     private String number = "";
     public final Filaments filaments = new Filaments();
@@ -19,7 +20,7 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
     }
 
     public void levels(java.util.Map<String, Integer> values) {
-        levels = java.util.Map.copyOf(values);
+        levels = installationValid() ? java.util.Map.copyOf(values) : java.util.Map.of();
     }
 
     protected ConfiguredSignal(SignalConfiguration.Preset preset) {
@@ -33,10 +34,21 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
 
     public void configuration(SignalConfiguration value) {
         var next = java.util.Objects.requireNonNull(value);
-        boolean changed = !next.equals(configuration);
+        boolean changed = !installationValid() || !next.sameInstallation(configuration);
+        invalidInstallation = null;
         configuration = next;
         filaments.retain(configuration);
         if (changed) levels = java.util.Map.of();
+    }
+
+    /** A corrupt installation is retained until the player explicitly refits this head. */
+    public boolean installationValid() {
+        return invalidInstallation == null;
+    }
+
+    void invalidateInstallation(net.minecraft.nbt.Tag raw) {
+        invalidInstallation = raw.copy();
+        levels = java.util.Map.of();
     }
 
     public String number() {
@@ -58,7 +70,8 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
     public void write(
             CompoundTag tag, HolderLookup.Provider registries, DimensionPalette dimensions) {
         super.write(tag, registries, dimensions);
-        tag.put("Installation", SignalConfigurationCodec.write(configuration));
+        tag.put("Installation", invalidInstallation == null
+                ? SignalConfigurationCodec.write(configuration) : invalidInstallation.copy());
         tag.put("Filaments", filaments.save());
         if (!number.isEmpty()) tag.putString("SignalNumber", number);
     }
@@ -70,10 +83,15 @@ public abstract class ConfiguredSignal extends SingleBlockEntityEdgePoint {
             boolean migration,
             DimensionPalette dimensions) {
         super.read(tag, registries, migration, dimensions);
-        if (tag.contains("Installation"))
-            configuration =
-                    SignalConfigurationCodec.read(
-                            tag.getCompound("Installation"), preset.configuration());
+        invalidInstallation = null;
+        configuration = preset.configuration();
+        if (tag.contains("Installation")) {
+            var raw = tag.get("Installation");
+            var parsed = SignalConfigurationCodec.decode(raw);
+            if (parsed.isPresent()) configuration = parsed.get();
+            else invalidInstallation = raw.copy();
+        }
+        levels = java.util.Map.of();
         filaments.load(tag.getCompound("Filaments"));
         number(tag.getString("SignalNumber"));
     }

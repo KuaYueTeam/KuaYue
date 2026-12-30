@@ -372,6 +372,21 @@ final class NoticeGrid {
         if (selected >= rowOffset + visible) rowOffset = selected - visible + 1;
     }
 
+    void presentation(net.minecraft.nbt.CompoundTag view, boolean restore) {
+        if (restore) {
+            column = Math.clamp(view.getInt("noticeColumn"), 0, WIDTHS.length - 1);
+            int end = Math.max(0, records.get().size() - 1);
+            selected = Math.clamp(view.getInt("notice"), 0, end);
+            rowOffset = Math.clamp(view.getInt("noticeRow"), 0, end);
+            horizontalOffset = Math.clamp(view.getInt("noticeX"), 0, 65535);
+        } else {
+            view.putInt("noticeColumn", column);
+            view.putInt("notice", selected);
+            view.putInt("noticeRow", rowOffset);
+            view.putInt("noticeX", horizontalOffset);
+        }
+    }
+
     int selected() {
         return selected;
     }

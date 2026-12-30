@@ -22,6 +22,8 @@ final class TrainWindows {
         var f = d.forms.window("车站甩挂车作业计划", 790, 495);
         var draft = new ArrayList<>(d.book.work);
         int[] sel = {-1};
+        f.table(draft, sel, 5, a -> List.of(a.train(), a.station(), a.kind(), a.text(), a.track()),
+                r -> new Work(r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)));
         var tracks = new ArrayList<>(d.trackNames());
         tracks.addFirst("随机股道");
         var numbers = d.book.trains.stream().map(t -> t.number).distinct().toList();
@@ -131,6 +133,8 @@ final class TrainWindows {
         var f = d.forms.window("牵引/挂机车", 686, 322);
         int[] sel = {-1};
         var list = new ArrayList<>(train.engines);
+        f.table(list, sel, 5, a -> List.of(a.number(), a.mode(), a.type(), a.from(), a.to()),
+                r -> new Engine(r.get(0), r.get(1), r.get(2), r.get(3), r.get(4)));
         var stops = train.calls.stream().map(c -> d.names().get(c.row)).toList();
         f.put("mode", "牵引机车");
         f.put("kind", "柴油机车");
@@ -276,6 +280,10 @@ final class TrainWindows {
         f.put("model", types.getFirst());
         f.put("count", "1");
         int[] selected = {-1};
+        f.table(list, selected, 7,
+                a -> List.of(a.station(), a.track(), a.kind(), a.model(), "" + a.count(), a.job(), a.direction()),
+                r -> new Stock(r.get(0), r.get(1), r.get(2), r.get(3), Forms.integer(r.get(4), 1, 9999),
+                        r.get(5), r.get(6)));
         Supplier<Stock> entry =
                 () ->
                         new Stock(
@@ -486,7 +494,7 @@ final class TrainWindows {
                     p.group("速报信息", 11, 30, 487, 183);
                     p.text("班别", 17, 48);
                     f.read(
-                            (d.book.online() ? d.book.date : "2004年11月7日")
+                            d.book.date
                                     + "第"
                                     + (d.book.shift == 0 ? "一" : "二")
                                     + "班",

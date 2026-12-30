@@ -26,6 +26,9 @@ final class StationMap extends UIElement {
     private String dragId = "";
     final Set<String> selectedDevices = new LinkedHashSet<>();
 
+    private DesignTrial.Snapshot frame;
+    private cn.kycraft.kuayue.interlocking.plan.InterlockingPlan geometry;
+    private InterlockingProject compared;
     private final Map<String, Vec3> positions = new LinkedHashMap<>();
 
     private record Hit(String id, int left, int top, int right, int bottom) {}
@@ -57,10 +60,17 @@ final class StationMap extends UIElement {
                 s ->
                         s.backgroundTexture(
                                 (g, mx, my, x, y, w, h, t) -> {
-                                    if ((int) w != W || (int) h != H) {
+                                    frame = editor.trial.snapshot();
+                                    var plan = editor.project == null ? null : editor.project.plan;
+                                    if ((int) w != W || (int) h != H || geometry != plan || compared != editor.update) {
+                                        boolean keep = (int) w == W && (int) h == H && compared == editor.update
+                                                && geometry != null && plan != null
+                                                && geometry.spans.equals(plan.spans) && geometry.devices.equals(plan.devices);
+                                        compared = editor.update;
+                                        geometry = plan;
                                         W = (int) w;
                                         H = (int) h;
-                                        reset();
+                                        if (!keep) reset();
                                     }
                                     g.pose().pushPose();
                                     g.pose().translate(x, y, 0);
@@ -130,6 +140,9 @@ final class StationMap extends UIElement {
 
     void reset() {
         down = false;
+        hitSpan = dragId = "";
+        selecting = false;
+        positions.clear();
         selectedDevices.clear();
         zoom = 1;
         dx = dy = 0;
@@ -137,7 +150,6 @@ final class StationMap extends UIElement {
         {
             var xs = new DoubleSummaryStatistics();
             var zs = new DoubleSummaryStatistics();
-            positions.clear();
             for (var span : spans())
                 if (!busId.isEmpty() || editor.desk.inArea(span.area()))
                     for (var p : span.line()) {
@@ -292,8 +304,8 @@ final class StationMap extends UIElement {
         for (var s : spans()) {
             if (busId.isEmpty() && !editor.desk.inArea(s.area())) continue;
             boolean selected = lit.contains(s.id()) || selectedDevices.contains(s.track());
-            boolean occupied = editor.testing && value(s.track(), "占用") == LogicGraph.Value.ON;
-            boolean unknown = editor.testing && value(s.track(), "接收有效") != LogicGraph.Value.ON;
+            boolean occupied = editor.testing && (value(s.track(), "接收有效") != LogicGraph.Value.ON
+                    || value(s.track(), "占用") != LogicGraph.Value.OFF);
             for (int i = 1; i < s.line().size(); i++) {
                 var a = s.line().get(i - 1);
                 var b = s.line().get(i);
@@ -306,10 +318,7 @@ final class StationMap extends UIElement {
                         occupied || selected ? 3 : 1.2f,
                         occupied
                                 ? TrialPanel.RED
-                                : unknown
-                                        ? 0xff575f6d
-                                        : editor.desk.color(
-                                                s.id(), selected ? 0xfff7c863 : 0xff8ca3b0));
+                                : editor.desk.color(s.id(), selected ? 0xfff7c863 : 0xff8ca3b0));
             }
         }
         for (var e : positions.entrySet()) {
@@ -485,7 +494,7 @@ final class StationMap extends UIElement {
     }
 
     private LogicGraph.Value value(String owner, String port) {
-        return editor.trial.get(owner, port);
+        return frame.get(owner, port);
     }
 
     private boolean on(String owner, String port) {
@@ -547,7 +556,7 @@ final class StationMap extends UIElement {
                 start += 9;
             }
             if (count > 0) {
-                var pick = editor.trial.departure(p, id);
+                var pick = frame.departure(p, id);
                 int fitted = RouteIndicator.mounted(count);
                 int lit = RouteIndicator.lit(count, pick.selected());
                 for (int i = 0; i < RouteIndicator.LENSES; i++)
@@ -631,7 +640,7 @@ final class StationMap extends UIElement {
 
     private void attributes(GuiGraphics g, String id) {
         var p = editor.project;
-        var values = editor.trial.attributes(p, id);
+        var values = frame.attributes(p, id);
         var font = Minecraft.getInstance().font;
         int rows = Math.max(1, Math.min(values.size(), (H - 28) / 12));
         int cols = Math.max(1, (values.size() + rows - 1) / rows);

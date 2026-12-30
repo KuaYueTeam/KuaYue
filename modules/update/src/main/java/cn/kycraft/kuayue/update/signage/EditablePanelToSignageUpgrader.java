@@ -1,9 +1,10 @@
 package cn.kycraft.kuayue.update.signage;
 
-import cn.kycraft.kuayue.parts.core.panel.signage.TrainPanelSignageBlockEntity;
+import cn.kycraft.kuayue.parts.core.panel.signage.PanelSignage;
 import cn.kycraft.kuayue.signage.data.CarriageTypeSignData;
 import cn.kycraft.kuayue.signage.data.LaqueredBoardData;
 import cn.kycraft.kuayue.signage.data.SimpleSignData;
+import cn.kycraft.kuayue.spi.signage.SignageDocument;
 import cn.kycraft.kuayue.spi.signage.SignageTypes;
 import cn.kycraft.kuayue.update.DataModelUpgrader;
 import net.minecraft.nbt.CompoundTag;
@@ -11,9 +12,11 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Locale;
+
 /**
  * Upgrades KuaYue 1.0 {@code EditablePanelEntity} NBT into KuaYue 2.0
- * {@link TrainPanelSignageBlockEntity} NBT ({@code signage_type} + normalized {@code data}).
+ * {@link PanelSignage} NBT ({@code signage_type} + normalized {@code data}).
  */
 public final class EditablePanelToSignageUpgrader
         implements DataModelUpgrader<CompoundTag, CompoundTag> {
@@ -27,7 +30,7 @@ public final class EditablePanelToSignageUpgrader
 
     @Override
     public String description() {
-        return "Upgrades KuaYue 1.0 EditablePanelEntity NBT into KuaYue 2.0 TrainPanelSignageBlockEntity format.";
+        return "Upgrades KuaYue 1.0 EditablePanelEntity NBT into KuaYue 2.0 PanelSignage format.";
     }
 
     @Override
@@ -40,19 +43,27 @@ public final class EditablePanelToSignageUpgrader
      * hint ({@code LAQUERED}, {@code TYPE}, {@code SPEED}, {@code NUM}).
      */
     public CompoundTag upgrade(CompoundTag legacyBeTag, @Nullable String editTypeHint) {
-        CompoundTag legacyData = legacyBeTag.contains("data", Tag.TAG_COMPOUND)
-                ? legacyBeTag.getCompound("data")
-                : legacyBeTag;
-
-        ResourceLocation signageType = resolveSignageType(legacyBeTag, legacyData, editTypeHint);
-        CompoundTag normalizedData = normalizeData(signageType, legacyData);
-
         CompoundTag result = legacyBeTag.copy();
-        if (signageType != null) {
-            result.putString(TrainPanelSignageBlockEntity.TAG_SIGNAGE_TYPE, signageType.toString());
+        SignageDocument document = readDocument(legacyBeTag, editTypeHint);
+        if (document != null) {
+            result.remove("edit_type");
+            result.putString(PanelSignage.TAG_SIGNAGE_TYPE, document.typeId().toString());
+            result.put(PanelSignage.TAG_DATA, document.data());
         }
-        result.put(TrainPanelSignageBlockEntity.TAG_DATA, normalizedData);
         return result;
+    }
+
+    /** Reads legacy panel data on world load and Create disassembly without changing the input tag. */
+    public @Nullable SignageDocument readDocument(CompoundTag tag) {
+        return readDocument(tag, null);
+    }
+
+    private static @Nullable SignageDocument readDocument(CompoundTag tag, @Nullable String hint) {
+        CompoundTag data = tag.contains(PanelSignage.TAG_DATA, Tag.TAG_COMPOUND)
+                ? tag.getCompound(PanelSignage.TAG_DATA)
+                : tag;
+        ResourceLocation type = resolveSignageType(tag, data, hint);
+        return type == null ? null : new SignageDocument(type, normalizeData(type, data));
     }
 
     private static @Nullable ResourceLocation resolveSignageType(
@@ -65,7 +76,7 @@ public final class EditablePanelToSignageUpgrader
             hint = beTag.getString("edit_type");
         }
         if (hint != null && !hint.isEmpty()) {
-            return switch (hint.toUpperCase()) {
+            return switch (hint.toUpperCase(Locale.ROOT)) {
                 case "LAQUERED", "LAQUERED_BOARD" -> SignageTypes.LAQUERED_BOARD;
                 case "TYPE", "CARRIAGE_TYPE" -> SignageTypes.CARRIAGE_TYPE;
                 case "SPEED", "SPEED_SIGN" -> SignageTypes.SPEED_SIGN;
@@ -82,7 +93,7 @@ public final class EditablePanelToSignageUpgrader
         }
         if (dataTag.contains("content")) {
             String content = dataTag.getString("content");
-            return content.toLowerCase().contains("km") ? SignageTypes.SPEED_SIGN : SignageTypes.CARRIAGE_NUMBER;
+            return content.toLowerCase(Locale.ROOT).contains("km") ? SignageTypes.SPEED_SIGN : SignageTypes.CARRIAGE_NUMBER;
         }
         return null;
     }

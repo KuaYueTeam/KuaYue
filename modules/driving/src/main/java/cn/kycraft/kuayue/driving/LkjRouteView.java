@@ -85,6 +85,16 @@ public record LkjRouteView(
         TURNOUT_EXIT
     }
 
+    static final int MAX_FEATURES = 2048;
+    private static final int NUMBER = cn.kycraft.kuayue.driving.data.LkjData.MAX_SIGNAL_NUMBER;
+
+    static String clip(String value, int maximum) {
+        if (value.length() <= maximum) return value;
+        int end = maximum - 1;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) end--;
+        return value.substring(0, end) + "…";
+    }
+
     public record Feature(Kind kind, double from, double to, double value, String label) {}
 
     public LkjRouteView {
@@ -184,7 +194,7 @@ public record LkjRouteView(
         b.writeBoolean(positioned);
         b.writeUtf(status, 256);
         b.writeUtf(signalType, 32);
-        b.writeUtf(signalNumber, 32);
+        b.writeUtf(signalNumber, NUMBER);
         b.writeDouble(kilometre);
         b.writeDouble(signalDistance);
         b.writeVarInt(branch);
@@ -192,19 +202,19 @@ public record LkjRouteView(
         b.writeInt(correction);
         b.writeDouble(trainLengthMeters);
         b.writeEnum(operatingState);
-        b.writeUtf(inputError, 256);
+        b.writeUtf(clip(inputError, 256), 256);
         b.writeBoolean(branchInputAllowed);
         b.writeBoolean(sidingInputAllowed);
         b.writeEnum(cabSignal);
         b.writeByte(brakes.packed());
-        if (features.size() > 2048) throw new IllegalArgumentException("display features");
+        if (features.size() > MAX_FEATURES) throw new IllegalArgumentException("display features");
         b.writeVarInt(features.size());
         for (var f : features) {
             b.writeEnum(f.kind);
             b.writeDouble(f.from);
             b.writeDouble(f.to);
             b.writeDouble(f.value);
-            b.writeUtf(f.label, 128);
+            b.writeUtf(clip(f.label, 128), 128);
         }
     }
 
@@ -213,7 +223,7 @@ public record LkjRouteView(
                 authority = b.readBoolean(),
                 shunting = b.readBoolean(),
                 positioned = b.readBoolean();
-        String status = b.readUtf(256), type = b.readUtf(32), number = b.readUtf(32);
+        String status = b.readUtf(256), type = b.readUtf(32), number = b.readUtf(NUMBER);
         double km = b.readDouble(), distance = b.readDouble();
         int branch = b.readVarInt(), siding = b.readVarInt(), correction = b.readInt();
         double trainLength = b.readDouble();
@@ -223,7 +233,7 @@ public record LkjRouteView(
         var signal = b.readEnum(LkjCabSignal.class);
         var lights = LkjBrakeLights.unpack(b.readUnsignedByte());
         int count = b.readVarInt();
-        if (count < 0 || count > 2048) throw new IllegalArgumentException("display features");
+        if (count < 0 || count > MAX_FEATURES) throw new IllegalArgumentException("display features");
         var features = new ArrayList<Feature>();
         for (int i = 0; i < count; i++)
             features.add(

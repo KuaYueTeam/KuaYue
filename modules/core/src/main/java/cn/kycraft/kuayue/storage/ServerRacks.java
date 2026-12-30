@@ -225,6 +225,11 @@ public final class ServerRacks extends SavedData {
         }
     }
 
+    private final ListTag quarantined = new ListTag();
+
+    /** Number of original records isolated during load, including both sides of a collision. */
+    public int conflicts() { return quarantined.size(); }
+
     public Rack at(BlockPos pos) {
         return placed.get(pos.asLong());
     }
@@ -304,6 +309,7 @@ public final class ServerRacks extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
+        RailwayNbt.stamp(tag);
         var list = new ListTag();
         for (var r : racks.values()) {
             var t = new CompoundTag();
@@ -336,13 +342,36 @@ public final class ServerRacks extends SavedData {
             list.add(t);
         }
         tag.put("Racks", list);
+        if (!quarantined.isEmpty()) tag.put("Quarantined", quarantined.copy());
         return tag;
     }
 
     static ServerRacks load(CompoundTag tag, HolderLookup.Provider provider) {
+        RailwayNbt.check(tag);
         var data = new ServerRacks();
-        for (Tag raw : tag.getList("Racks", Tag.TAG_COMPOUND)) {
+        data.quarantined.addAll(tag.getList("Quarantined", Tag.TAG_COMPOUND).copy());
+        var ids = new HashMap<UUID, Integer>();
+        var positions = new HashMap<Long, Integer>();
+        var list = tag.getList("Racks", Tag.TAG_COMPOUND);
+        for (Tag raw : list) {
             var t = (CompoundTag) raw;
+            if (t.hasUUID("Id")) ids.merge(t.getUUID("Id"), 1, Integer::sum);
+            if (t.contains("Base", Tag.TAG_LONG)) {
+                var pos = BlockPos.of(t.getLong("Base"));
+                positions.merge(pos.asLong(), 1, Integer::sum);
+                positions.merge(pos.above().asLong(), 1, Integer::sum);
+            }
+        }
+        for (Tag raw : list) {
+            var t = (CompoundTag) raw;
+            if (!t.hasUUID("Owner") || !t.hasUUID("Token") || !t.hasUUID("Id")
+                    || ids.get(t.getUUID("Id")) > 1
+                    || t.contains("Base") && (!t.contains("Base", Tag.TAG_LONG)
+                            || positions.get(t.getLong("Base")) > 1
+                            || positions.get(BlockPos.of(t.getLong("Base")).above().asLong()) > 1)) {
+                data.quarantined.add(t.copy());
+                continue;
+            }
             var r = data.new Rack(t.getUUID("Id"), t.getUUID("Owner"));
             r.token = t.getUUID("Token");
             r.name = t.getString("Name");
@@ -368,6 +397,8 @@ public final class ServerRacks extends SavedData {
             }
             data.racks.put(r.id, r);
         }
+        if (data.conflicts() > 0) com.mojang.logging.LogUtils.getLogger()
+                .warn("已隔离 {} 条身份或位置异常的服务器机柜记录，保留原数据", data.conflicts());
         return data;
     }
 }

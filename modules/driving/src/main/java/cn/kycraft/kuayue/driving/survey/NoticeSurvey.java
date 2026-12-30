@@ -30,15 +30,7 @@ public final class NoticeSurvey {
     private final Map<UUID, LkjSurveyImport.Candidate> paths = new LinkedHashMap<>();
 
     public NoticeSurvey(List<SurveyDocument> pages) {
-        var parts = new ArrayList<>(SurveySnapshots.resolved(pages));
-        // A loose interval drawing can have its own adopted, calibrated line.
-        var ids = new HashSet<UUID>();
-        for (var p : parts) ids.add(p.source().id());
-        for (var page : pages)
-            if (page.stationId() == null && page.map() != null) {
-                var area = SurveySnapshots.area(page);
-                for (var r : area.routes()) if (ids.add(r.id())) parts.add(new Part(area, r));
-            }
+        var parts = SurveySnapshots.forNotices(pages);
         var next = new LinkedHashMap<UUID, List<Part>>();
         var incoming = new HashSet<UUID>();
         for (var a : parts) {

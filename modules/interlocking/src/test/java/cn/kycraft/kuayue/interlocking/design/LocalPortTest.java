@@ -101,7 +101,7 @@ class LocalPortTest {
             assertEquals(raw.station.terminal(gate).head().id(), plan.axleBindings.getFirst().headId());
             assertFalse(plan.sites.values().stream()
                     .anyMatch(v -> farHead.point().xyz().equals(v.device().point())));
-            assertFalse(new String(encoded.getByteArray("Definition"), java.nio.charset.StandardCharsets.UTF_8)
+            assertFalse(DrawingFields.definition(encoded)
                     .contains(farHead.id().toString()));
             var source = DesignFiles.decode(encoded.getCompound("Source"));
             assertEquals(List.of(raw.station.terminal(gate).head()),
@@ -171,12 +171,13 @@ class LocalPortTest {
                 List.of(rig.docA().id()), source.sheets.stream().map(SurveyDocument::id).toList());
         assertFalse(source.sheets.getFirst().hasDeclarations());
         var definition =
-                new String(
-                        encoded.getByteArray("Definition"),
-                        java.nio.charset.StandardCharsets.UTF_8);
+                DrawingFields.definition(encoded);
         var edits =
-                new String(
-                        DesignFiles.edits(source.edits), java.nio.charset.StandardCharsets.UTF_8);
+                DrawingFields.edits(DesignFiles.edits(source.edits));
+        assertTrue(definition.contains(rig.a().station.terminal(rig.gateA()).id().toString()));
+        var injected = new net.minecraft.nbt.CompoundTag();
+        injected.putUUID("unexpected", rig.docB().stationId());
+        assertTrue(DrawingFields.values(injected).contains(rig.docB().stationId().toString()));
         var remote = rig.b().station.terminal(rig.gateB());
         for (var id :
                 List.of(
@@ -271,7 +272,8 @@ class LocalPortTest {
         assertSame(pair, trial.counters(heads.getLast()));
         assertNotEquals(pair.end(heads.getFirst()), pair.end(heads.getLast()));
         pair.pass(0, 120);
-        pair.confirm(trial.step());
+        var local = heads.stream().filter(ch -> ch.local().terminalId().equals(a)).findFirst().orElseThrow();
+        pair.confirm(trial.step(), pair.end(local));
         var fla =
                 cn.kycraft.kuayue.interlocking.plan.Td5Layout.elementId(
                         sheets.getFirst().id().toString(), "block/" + ga, "FLA");
@@ -293,8 +295,6 @@ class LocalPortTest {
         String local = p.station.terminal(gate).id().toString();
         var original = RelayExchangeTest.installedPlant("unit", new RelayPlan(p), local);
         var plant = RelayPlant.load(original.save());
-        plant.field.bound.put(local, new Object());
-        plant.field.missing.clear();
         for (var k : plant.plan.terminals) {
             plant.sim.endpoints.put(k, 0);
             p.schema(k)
@@ -313,13 +313,21 @@ class LocalPortTest {
         var r = buildPair(StationDesign.BlockEquipment.D64, false);
         var a = restore(r.a(), r.gateA());
         var b = restore(r.b(), r.gateB());
+        RelayExchangeTest.restoreField(a, b);
         var exchange = exchange(r);
         exchange.register(b);
         exchange.register(a);
+        var aIn = new Page(r.b2A(), "#linePosIn");
+        var bIn = new Page(r.b2B(), "#linePosIn");
+        boolean received = false;
         for (int i = 0; i < 32; i++) {
             a.sim.input(blockButton(r, true, "BSA"), "按下", i >= 3 && i < 7 ? ON : OFF);
             b.sim.input(blockButton(r, false, "BSA"), "按下", i >= 16 && i < 20 ? ON : OFF);
             exchange.transfer();
+            if (i < 16 && b.sim.inputs.get(bIn) == ON) {
+                assertEquals(OFF, a.sim.inputs.get(aIn), "甲站请求正脉冲不能回送到本端");
+                received = true;
+            }
             a.sim.tick(i);
             b.sim.tick(i);
             assertEquals("", a.sim.fault);
@@ -329,10 +337,37 @@ class LocalPortTest {
                 assertEquals(OFF, a.sim.memory.getOrDefault(new Page(r.b1A(), "@KTJ").id(), OFF));
             }
         }
+        assertTrue(received, "乙站应从配对端子收到请求正脉冲");
         assertEquals(ON, a.sim.memory.get(new Page(r.b1A(), "@KTJ").id()));
         b.unbind(r.b().station.terminal(r.gateB()).id().toString());
         exchange.transfer();
+        assertEquals(UNKNOWN, a.sim.inputs.getOrDefault(aIn, UNKNOWN));
+        assertEquals(UNKNOWN, b.sim.inputs.getOrDefault(bIn, UNKNOWN));
         a.sim.tick(33);
         assertEquals(OFF, a.sim.memory.get(new Page(r.b1A(), "@KTJ").id()));
+    }
+
+    @Test
+    void pairedTrialAcceptsNoAxlesAndDoesNotMutateOnFailedPairing() throws Exception {
+        var sheets = corridorSheets(false, 0);
+        var raw = Phase1MultiAreaTest.configured(sheets, List.of(sheets.get(0).id(), sheets.get(1).id()));
+        String ga = signalByNumber(raw, "SFA"), gb = signalByNumber(raw, "XB");
+        var profile = new StationDesign.Profile(StationDesign.LineLayout.SINGLE, StationDesign.Use.BOTH,
+                StationDesign.BlockEquipment.D64, StationDesign.Detection.NONE,
+                StationDesign.BlockMode.SEMI_AUTOMATIC, false, false);
+        raw.station.configure(ga, profile);
+        raw.station.configure(gb, profile);
+        raw.normalize();
+        var p = Station6502.generate(raw, Station6502Test.standardPacks()).project();
+        var a = p.station.terminal(ga).id();
+        var b = p.station.terminal(gb).id();
+        var trial = new DesignTrial(p);
+        trial.connectTrial(a, b);
+        assertEquals(b, trial.virtualPeer(a));
+        assertThrows(IllegalArgumentException.class, () -> trial.connectTrial(a, java.util.UUID.randomUUID()));
+        assertEquals(a, trial.virtualPeer(b));
+        trial.connectTrial(b, null);
+        assertNull(trial.virtualPeer(a));
+        assertNull(trial.virtualPeer(b));
     }
 }

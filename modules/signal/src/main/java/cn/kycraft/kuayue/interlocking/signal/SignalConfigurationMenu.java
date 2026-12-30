@@ -28,6 +28,7 @@ public final class SignalConfigurationMenu implements PlayerUIMenuType.PlayerUIH
     private final Player owner;
     private ResourceKey<Level> dimension;
     private BlockPos pos;
+    private SignalConfigurationBehaviour installation;
     public SignalConfiguration configuration;
     public SignalConfiguration.Preset preset;
     public String number = "";
@@ -47,6 +48,8 @@ public final class SignalConfigurationMenu implements PlayerUIMenuType.PlayerUIH
         var holder = new SignalConfigurationMenu(player);
         holder.dimension = player.level().dimension();
         holder.pos = pos.immutable();
+        if (!player.level().hasChunkAt(pos)) return;
+        holder.installation = holder.equipment();
         if (!holder.isStillValid(player)) return;
         player.openMenu(
                 new SimpleMenuProvider(
@@ -78,7 +81,7 @@ public final class SignalConfigurationMenu implements PlayerUIMenuType.PlayerUIH
                 && player.level().hasChunkAt(pos)
                 && player.level().mayInteract(player, pos)
                 && player.distanceToSqr(pos.getCenter()) <= 64
-                && equipment() != null;
+                && installation != null && equipment() == installation;
     }
 
     public void save(SignalConfiguration value) {
@@ -87,9 +90,9 @@ public final class SignalConfigurationMenu implements PlayerUIMenuType.PlayerUIH
 
     public void save(SignalConfiguration value, String signalNumber) {
         if (!(owner instanceof ServerPlayer p) || !isStillValid(p)) return;
-        if (value.division() && equipment().preset != SignalConfiguration.Preset.PASSING) return;
-        if (!equipment().preset.exit() && value.indicator() != SignalConfiguration.AUTO) return;
-        equipment().apply(value.withDivision(false), signalNumber);
+        if (value.division() && installation.preset != SignalConfiguration.Preset.PASSING) return;
+        if (!installation.preset.exit() && value.indicator() != SignalConfiguration.AUTO) return;
+        installation.apply(value.withDivision(false), signalNumber);
         message = "已保存";
         changed = true;
     }

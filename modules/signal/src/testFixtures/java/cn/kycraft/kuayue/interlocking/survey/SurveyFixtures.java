@@ -53,6 +53,32 @@ public final class SurveyFixtures {
 
     public static MileageMark mark(Point point,long mm) {var m=new MileageMark();m.point=point;m.millimetres=mm;return m;}
 
+    /** Parallel approaches of different lengths join just outside the exit signals. */
+    public static SurveyDocument parallelApproaches() {
+        var d = document(UUID.randomUUID());
+        d.station = UUID.randomUUID();
+        d.stationCode = "AA";
+        var left = rail("in", 0, 20, "a", "fork", 0, 20);
+        var fast = rail("straight", 0, 30, "fork", "join", 20, 50);
+        var slow = rail("detour", 0, 50, "fork", "join", 20, 50);
+        var stock = rail("stock", 0, 100, "join", "b", 50, 150);
+        var end = rail("out", 0, 20, "b", "c", 150, 170);
+        d.map = new SurveyRails(List.of(left, fast, slow, stock, end),
+                List.of(gate(left, 0, true, SignalKind.ENTRY), gate(stock, 10, false, SignalKind.EXIT),
+                        gate(stock, 90, true, SignalKind.EXIT), gate(end, 20, false, SignalKind.ENTRY)),
+                Set.of("in+>straight+", "in+>detour+", "straight+>stock+", "detour+>stock+", "stock+>out+",
+                        "out->stock-", "stock->straight-", "stock->detour-", "straight->in-", "detour->in-"));
+        var s = new Stock();
+        s.name = "I";
+        s.point = stock.point(50);
+        s.pins = List.of(s.point);
+        s.path = List.of(new Leg("stock", 10, 90));
+        d.stocks.add(s);
+        d.selection.line = d.lines.getFirst().id();
+        d.selection.direction = RouteService.Direction.DOWN;
+        return d;
+    }
+
     public static SurveyDocument station() {
         var doc = document(UUID.randomUUID());
         doc.station = UUID.randomUUID();

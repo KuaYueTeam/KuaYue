@@ -67,6 +67,30 @@ public final class FittingPlacement {
         return true;
     }
 
+    /**
+     * Drops any unsettled pending refund cables recorded on {@code mount} at its live world outlet.
+     * Returns {@code true} if one or more pending cables were settled.
+     */
+    public static boolean settlePendingCables(
+            com.simibubi.create.content.trains.entity.CarriageContraptionEntity entity,
+            Direction assemblyDirection,
+            CarriagePorts.Mount mount) {
+        if (entity == null
+                || assemblyDirection == null
+                || mount == null
+                || entity.level().isClientSide
+                || mount.port().pendingRefundCables() <= 0) {
+            return false;
+        }
+        var pos = BlockPos.containing(entity.toGlobalVector(mount.outlet(assemblyDirection), 1));
+        int pending = mount.port().takePendingRefundCables();
+        for (int i = 0; i < pending; i++) {
+            net.minecraft.world.level.block.Block.popResource(
+                    entity.level(), pos, new net.minecraft.world.item.ItemStack(EndFittings.CABLE.get()));
+        }
+        return pending > 0;
+    }
+
     // A pair restored into one block keeps its cable. Integrated sockets have no storage in
     // the world, so return their cable at the joint before the train entities disappear.
     public static void releaseCable(Train train, int index, boolean landing) {
@@ -78,16 +102,21 @@ public final class FittingPlacement {
         var b = train.carriages.get(index + 1).anyAvailableEntity();
         var car = a != null ? a : b;
         if (car == null || car.level().isClientSide) return;
+        var axis =
+                ((com.simibubi.create.content.trains.entity.CarriageContraption)
+                                car.getContraption())
+                        .getAssemblyDirection();
         for (var local : left.all()) {
             if (local.leading() || !local.port().line().electrical()) continue;
             var peer = right.mateOf(local);
-            if (peer == null || landing && local.socket() == null && peer.socket() == null)
+            if (peer == null) {
+                if (a != null) settlePendingCables(a, axis, local);
                 continue;
+            }
+            if (landing && local.socket() == null && peer.socket() == null) {
+                continue;
+            }
             var mount = a != null ? local : peer;
-            var axis =
-                    ((com.simibubi.create.content.trains.entity.CarriageContraption)
-                                    car.getContraption())
-                            .getAssemblyDirection();
             var pos = BlockPos.containing(car.toGlobalVector(mount.outlet(axis), 1));
             dropCable(car.level(), pos, local.port(), peer.port());
             if (landing) {
@@ -95,6 +124,13 @@ public final class FittingPlacement {
                 peer.port().detach();
                 PortInteraction.update(a, local);
                 PortInteraction.update(b, peer);
+            }
+        }
+        if (b != null) {
+            for (var remote : right.all()) {
+                if (remote.leading() && remote.port().line().electrical()) {
+                    settlePendingCables(b, axis, remote);
+                }
             }
         }
     }

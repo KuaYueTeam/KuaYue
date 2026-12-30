@@ -124,7 +124,14 @@ public record Td5Layout(
         FB,
         JB,
         FB_MONITOR,
-        JB_MONITOR;
+        JB_MONITOR,
+        DIRECTION,
+        REVERSE;
+
+        /** Four-wire direction controls for reversible automatic block. */
+        public boolean direction() {
+            return this == DIRECTION || this == REVERSE;
+        }
 
         public boolean d64() {
             return this == SEMI || this == D64_AUX || this == STATION;
@@ -135,7 +142,7 @@ public record Td5Layout(
         }
 
         public boolean axle() {
-            return this != SEMI && this != FB && this != JB;
+            return this == D64_AUX || this == STATION || this == FB_MONITOR || this == JB_MONITOR;
         }
     }
 

@@ -8,11 +8,22 @@ import com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents;
 
 import net.minecraft.client.resources.language.I18n;
 
-/** Modal lifetime and visual contents are local to this component. */
+/** Result dialogs belong to the shared application. Local prompts retain their own callbacks. */
 final class CompilerDialogs {
     private static final int WIDTH = CompilerLayout.WIDTH, HEIGHT = CompilerLayout.HEIGHT;
     private final UIElement dialog = new UIElement();
     private boolean visible;
+    private Runnable closeResult;
+
+    void shareResult(Runnable onClose) {
+        if (visible) closeResult = onClose;
+    }
+
+    void hideResult() {
+        if (closeResult == null) return;
+        closeResult = null;
+        dismiss();
+    }
     private long generation;
 
     void mount(UIElement parent) {
@@ -25,6 +36,9 @@ final class CompilerDialogs {
     boolean dismiss() {
         if (!visible) return false;
         visible = false;
+        var callback = closeResult;
+        closeResult = null;
+        if (callback != null) callback.run();
         generation++;
         dialog.setDisplay(false);
         return true;

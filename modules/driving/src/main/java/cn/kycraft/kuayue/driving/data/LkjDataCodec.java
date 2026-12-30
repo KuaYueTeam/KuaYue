@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.driving.data;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
 import cn.kycraft.kuayue.storage.WorkFiles;
@@ -17,6 +18,17 @@ public final class LkjDataCodec {
     private LkjDataCodec() {}
 
     public static final List<String> FILES = List.of("2KDATA.ZMB", "2KDATA.XLB", "2KDATA.DAT");
+
+    // The first disk release predated format tags. An explicit, unrecognised format is never guessed.
+    private static final int LINE_VERSION = 1;
+
+    private static ListTag elements(CompoundTag owner, String key, int type) {
+        required(owner, key, Tag.TAG_LIST);
+        var values = (ListTag) owner.get(key);
+        if (!values.isEmpty() && values.getElementType() != type)
+            throw new IllegalArgumentException("列表元素类型错误: " + key);
+        return values;
+    }
 
     private static void required(CompoundTag t, String k, int type) {
         if (!t.contains(k, type)) throw new IllegalArgumentException("缺少或无效字段: " + k);
@@ -54,16 +66,14 @@ public final class LkjDataCodec {
     }
 
     private static <T> List<T> list(CompoundTag t, String key, Function<CompoundTag, T> decoder) {
-        required(t, key, Tag.TAG_LIST);
-        return t.getList(key, Tag.TAG_COMPOUND).stream()
+        return elements(t, key, Tag.TAG_COMPOUND).stream()
                 .map(CompoundTag.class::cast)
                 .map(decoder)
                 .toList();
     }
 
     private static List<Double> doubles(CompoundTag t, String key) {
-        required(t, key, Tag.TAG_LIST);
-        return t.getList(key, Tag.TAG_DOUBLE).stream()
+        return elements(t, key, Tag.TAG_DOUBLE).stream()
                 .map(v -> ((NumericTag) v).getAsDouble())
                 .toList();
     }
@@ -318,6 +328,7 @@ public final class LkjDataCodec {
         t.putUUID("id", v.id());
         t.putInt("number", v.number());
         t.putString("name", v.name());
+        if (v.reverseOf() != null) t.putUUID("reverseOf", v.reverseOf());
         if (v.upRouteId() != null) t.putUUID("upRouteId", v.upRouteId());
         if (v.downRouteId() != null) t.putUUID("downRouteId", v.downRouteId());
         return t;
@@ -329,7 +340,8 @@ public final class LkjDataCodec {
                 integer(t, "number"),
                 string(t, "name"),
                 optionalUuid(t, "upRouteId"),
-                optionalUuid(t, "downRouteId"));
+                optionalUuid(t, "downRouteId"),
+                optionalUuid(t, "reverseOf"));
     }
 
     private static UUID optionalUuid(CompoundTag t, String key) {
@@ -464,27 +476,37 @@ public final class LkjDataCodec {
 
     public static CompoundTag writeProject(Project v) {
         var t = new CompoundTag();
-        t.putInt("version", 1);
+        RailwayNbt.stamp(t, 1);
         t.putUUID("id", v.id());
         t.putString("name", v.name());
         t.putString("outputDirectory", v.outputDirectory());
         t.put("stations", list(v.stations(), LkjDataCodec::writeStation));
         t.put("routes", list(v.routes(), LkjDataCodec::writeRoute));
         t.put("journeys", list(v.journeys(), LkjDataCodec::writeJourney));
+        t.put("surveyEdits", list(v.surveyEdits(), edit -> {
+            var row = new CompoundTag();
+            row.putUUID("route", edit.route());
+            row.putString("field", edit.field().name());
+            if (edit.recordId() != null) row.putUUID("record", edit.recordId());
+            return row;
+        }));
         return t;
     }
 
     public static Project readProject(CompoundTag t) {
-        if (t.getInt("version") != 1)
+        if (!RailwayNbt.isVersion(t, 1))
             throw new IllegalArgumentException(
-                    "Unsupported LKJ project version " + t.getInt("version"));
+                    "Unsupported LKJ project version " + t.get("SchemaVersion"));
         return new Project(
                 uuid(t, "id"),
                 string(t, "name"),
                 string(t, "outputDirectory"),
                 list(t, "stations", LkjDataCodec::readStation),
                 list(t, "routes", LkjDataCodec::readRoute),
-                list(t, "journeys", LkjDataCodec::readJourney));
+                list(t, "journeys", LkjDataCodec::readJourney),
+                t.contains("surveyEdits") ? list(t, "surveyEdits", row -> new SurveyEdit(
+                        uuid(row, "route"), SurveyField.valueOf(string(row, "field")),
+                        optionalUuid(row, "record"))) : List.of());
     }
 
     public static CompoundTag writeFileArea(WorkFiles area) {
@@ -505,8 +527,13 @@ public final class LkjDataCodec {
 
     public static WorkFiles readFileArea(CompoundTag tag) {
         var area = new WorkFiles();
-        for (var entry : tag.getList("files", Tag.TAG_COMPOUND)) {
+        if (tag.isEmpty()) return area;
+        for (var entry : elements(tag, "files", Tag.TAG_COMPOUND)) {
             var f = (CompoundTag) entry;
+            required(f, "bytes", Tag.TAG_BYTE_ARRAY);
+            required(f, "modified", Tag.TAG_LONG);
+            if (area.read(string(f, "name")).isPresent())
+                throw new IllegalArgumentException("文件重复: " + f.getString("name"));
             area.put(
                     new WorkFiles.Entry(
                             string(f, "name"), f.getByteArray("bytes"), f.getLong("modified")));
@@ -537,6 +564,7 @@ public final class LkjDataCodec {
                         .toList();
         for (String name : FILES) {
             var t = new CompoundTag();
+            RailwayNbt.stamp(t, LINE_VERSION);
             t.putUUID("batch", batch);
             t.putString("file", name);
             if (name.endsWith("ZMB")) t.put("stations", list(stations, LkjDataCodec::writeStation));
@@ -557,6 +585,8 @@ public final class LkjDataCodec {
                         files.read(name)
                                 .orElseThrow(() -> new IllegalArgumentException("缺少文件: " + name));
                 var tag = decompress(entry.bytes());
+                if (!RailwayNbt.isVersion(tag, LINE_VERSION))
+                    throw new IllegalArgumentException("线路文件版本不支持: " + name);
                 if (!name.equals(string(tag, "file")))
                     throw new IllegalArgumentException("文件类型不一致: " + name);
                 var next = uuid(tag, "batch");

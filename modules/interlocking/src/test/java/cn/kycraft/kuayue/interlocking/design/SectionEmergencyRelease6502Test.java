@@ -16,16 +16,21 @@ import java.util.*;
 
 /**
  * Step 1 regression suite:
- * 1. Per-section 6502 SGA emergency release requires ZRJ + closed/red-proved signal and unlocks only
+ * 1. Per-section 6502 SGA emergency release uses local ZRJ + SGA + DGJF contacts and unlocks only
  *    the pressed section.
  * 2. 64D B1/B2 handles 60-tick (3s) CBI-style sustained drives without re-triggering, exposes
  *    TB/T 3027 A.3 @KTXZ and @FSBJ_FB accurately, and accepts direct #JSBJ / #FSBJ on B1.
  */
 class SectionEmergencyRelease6502Test {
     private static InterlockingProject qinghe() throws Exception {
-        var src =
-                new InterlockingProject(
-                        RelayPlantTest.station("清河列车进路").sheets, new InterlockingProject.Edits());
+        return generate("清河列车进路", false, false);
+    }
+
+    private static InterlockingProject generate(
+            String fixture, boolean measuredMainLines, boolean opposingEntries) throws Exception {
+        var sheets = RelayPlantTest.station(fixture).sheets;
+        if (measuredMainLines) Station6502Test.registerMainLines(sheets.getFirst());
+        var src = new InterlockingProject(sheets, new InterlockingProject.Edits());
         for (var g : src.station.ends.keySet()) {
             src.station.configure(
                     g,
@@ -39,6 +44,14 @@ class SectionEmergencyRelease6502Test {
                             false));
         }
         new StationDiff(src).apply();
+        if (opposingEntries) {
+            var arrivals = src.enabledRoutes.stream().map(src.plan.ways::get)
+                    .filter(w -> src.station.ends.containsKey(w.from())).toList();
+            for (var a : arrivals)
+                for (var b : arrivals)
+                    if (!a.from().equals(b.from()))
+                        src.edits.enemies.add(InterlockingProject.pair(a.id(), b.id()));
+        }
         var generated = Station6502.generate(src, Station6502Test.standardPacks()).project();
         return DesignFiles.decode(DesignFiles.encode(generated));
     }
@@ -162,69 +175,63 @@ class SectionEmergencyRelease6502Test {
     }
 
     @Test
-    void zraPlusSgaRequiresClosedRedProofAndUnlocksOnlyPressedSection() throws Exception {
+    void localFaultReleaseStillRequiresTheSectionToBeClearAndHealthy() throws Exception {
+        var p = qinghe();
+        var qMap = qByTrack(p);
+        var id = arrivalXS3(p).tracks().stream().filter(qMap::containsKey).findFirst().orElseThrow();
+        var q = qMap.get(id);
+        var sga = Td5Layout.elementId(p.station.managedStationAreas().getFirst(), id, "SGA");
+        for (var state : List.of(ON, UNKNOWN)) {
+            var trial = new DesignTrial(p);
+            lockXS3(trial, p);
+            trial.occupation(id, state);
+            step(trial, p, 8);
+            assertEquals(OFF, read(trial, p, q, "@DGJF"));
+            trial.set(zraForQ(p, q), "按下", ON);
+            trial.set(sga, "按下", ON);
+            step(trial, p, 8);
+            assertNotEquals(ON, read(trial, p, q, "@CJ"));
+            assertEquals(OFF, read(trial, p, q, "@SJ"));
+        }
+    }
+
+    @Test
+    void zraPlusSgaUsesLocalQContactsEvenWithoutAnOutdoorRedProof() throws Exception {
         var p = qinghe();
         var arrival = arrivalXS3(p);
-        String x = arrival.from();
         var qMap = qByTrack(p);
-        var routeQTracks = arrival.tracks().stream().filter(qMap::containsKey).distinct().toList();
-        assertTrue(routeQTracks.size() >= 2, () -> "Expected >=2 Q sections: " + arrival.tracks());
-
+        var tracks = arrival.tracks().stream().filter(qMap::containsKey).distinct().toList();
         String area = p.station.managedStationAreas().getFirst();
-        String t1 = routeQTracks.get(0);
-        String t2 = routeQTracks.get(1);
-        String q1 = qMap.get(t1);
-        String q2 = qMap.get(t2);
-        String sga1 = Td5Layout.elementId(area, t1, "SGA");
-        String zra = zraForQ(p, q1);
-
-        var trial = new DesignTrial(p);
-        lockXS3(trial, p);
-        assertEquals(ON, trial.get(x, "U1"));
-        assertEquals(ON, trial.get(x, "U2"));
-        assertEquals(OFF, trial.get(x, "H"));
-        assertEquals(OFF, read(trial, p, q1, "#signalClosed"));
-
-        // 1. Outdoor X is still showing double yellow: ZRA + t1 SGA must NOT drop QJJ or unlock SJ.
-        trial.set(zra, "按下", ON);
-        trial.set(sga1, "按下", ON);
-        step(trial, p, 6);
-        trial.set(sga1, "按下", OFF);
-        trial.set(zra, "按下", OFF);
-        step(trial, p, 4);
-        assertEquals(ON, read(trial, p, q1, "@QJJ"), "Must NOT reset QJJ while X shows double yellow");
-        assertEquals(OFF, read(trial, p, q1, "@SJ"), "Must NOT unlock SJ while X shows double yellow");
-        assertEquals(ON, read(trial, p, q2, "@QJJ"));
-        assertEquals(OFF, read(trial, p, q2, "@SJ"));
-
-        // 2. X drops dark (red proof has not arrived yet): ZRA + t1 SGA must still NOT unlock.
-        trial.signal(p, x, List.of());
-        step(trial, p, 3);
-        assertEquals(OFF, read(trial, p, q1, "#signalClosed"));
-        trial.set(zra, "按下", ON);
-        trial.set(sga1, "按下", ON);
-        step(trial, p, 6);
-        trial.set(sga1, "按下", OFF);
-        trial.set(zra, "按下", OFF);
-        step(trial, p, 2);
-        assertEquals(ON, read(trial, p, q1, "@QJJ"), "Must NOT reset QJJ before red proof arrives");
-        assertEquals(OFF, read(trial, p, q1, "@SJ"), "Must NOT unlock SJ before red proof arrives");
-
-        // 3. Red proof arrives: ZRA + t1 SGA unlocks ONLY t1; t2 remains locked.
-        trial.signal(p, x, List.of("H"));
-        step(trial, p, 2);
-        assertEquals(ON, read(trial, p, q1, "#signalClosed"));
-        trial.set(zra, "按下", ON);
-        trial.set(sga1, "按下", ON);
-        step(trial, p, 6);
-        trial.set(sga1, "按下", OFF);
-        trial.set(zra, "按下", OFF);
-        step(trial, p, 2);
-
-        assertEquals(OFF, read(trial, p, q1, "@QJJ"));
-        assertEquals(ON, read(trial, p, q1, "@SJ"), "Pressed section must unlock after red proof");
-        assertEquals(ON, read(trial, p, q2, "@QJJ"), "Adjacent unpressed section QJJ must stay ON");
-        assertEquals(OFF, read(trial, p, q2, "@SJ"), "Adjacent unpressed section must stay locked");
+        String q1 = qMap.get(tracks.getFirst()), q2 = qMap.get(tracks.get(1));
+        String sga = Td5Layout.elementId(area, tracks.getFirst(), "SGA");
+        for (boolean dark : List.of(false, true)) {
+            var trial = new DesignTrial(p);
+            lockXS3(trial, p);
+            if (dark) trial.signal(p, arrival.from(), List.of());
+            step(trial, p, 3);
+            assertEquals(OFF, trial.get(arrival.from(), "H"));
+            assertEquals(ON, read(trial, p, q1, "@DGJF"));
+            assertEquals(OFF, read(trial, p, q1, "@SJ"));
+            trial.set(zraForQ(p, q1), "按下", ON);
+            trial.set(sga, "按下", ON);
+            boolean cjPickedBeforeRelease = false;
+            for (int i = 0; i < 7; i++) {
+                step(trial, p, 1);
+                assertEquals(read(trial, p, q1, "@1LJ"), read(trial, p, q1, "@2LJ"),
+                        "Local LJ branches are parallel");
+                if (read(trial, p, q1, "@CJ") == ON && read(trial, p, q1, "@1LJ") == OFF)
+                    cjPickedBeforeRelease = true;
+                if (read(trial, p, q1, "@1LJ") == ON) {
+                    assertTrue(cjPickedBeforeRelease);
+                    assertEquals(OFF, read(trial, p, q1, "@QJJ"));
+                }
+            }
+            assertEquals(ON, read(trial, p, q1, "@CJ"));
+            assertEquals(ON, read(trial, p, q1, "@1LJ"));
+            assertEquals(ON, read(trial, p, q1, "@2LJ"));
+            assertEquals(ON, read(trial, p, q1, "@SJ"));
+            assertEquals(OFF, read(trial, p, q2, "@SJ"));
+        }
     }
 
     @Test
@@ -355,7 +362,7 @@ class SectionEmergencyRelease6502Test {
     }
 
     @Test
-    void block64DB1AcceptsDirectCbiFsbjAndJsbjInputs() {
+    void block64DB1RequiresActualB2LockingContacts() {
         var rig = Station64DTest.buildPair(StationDesign.BlockEquipment.D64, false);
         var a = rig.a();
         var docAId = rig.docA().id().toString();
@@ -363,16 +370,17 @@ class SectionEmergencyRelease6502Test {
         String cbiJsbj = Td5Layout.elementId(docAId, "cbi_test", "JSBJ");
         a.edits.panels.get(docAId).elements().put(cbiFsbj, new Td5Layout.Element("CBI FSBJ", Td5Layout.Role.BUTTON, "cbi_test"));
         a.edits.panels.get(docAId).elements().put(cbiJsbj, new Td5Layout.Element("CBI JSBJ", Td5Layout.Role.BUTTON, "cbi_test"));
-        var pages = StationWiring6502.bindingPages(a, "CBI", "CBI 测试输入", Set.of(rig.b1A()));
-        var bindPage = pages.get(rig.b1A());
+        var pages = StationWiring6502.bindingPages(a, "CBI", "CBI 测试输入", Set.of(rig.b2A()));
+        var bindPage = pages.get(rig.b2A());
         var g = a.graph(bindPage);
         var out = g.output();
         var rFsbj = g.add(Op.READ, cbiFsbj, "按下", 10, 10);
         var nFsbj = g.add(Op.NOT, "", "", 180, 10);
         g.wire(rFsbj.id, nFsbj, 0);
-        g.wire(nFsbj.id, out, out.bindings.indexOf("#FSBJ"));
+        g.wire(nFsbj.id, out, out.bindings.indexOf("#fsbjClear"));
         var rJsbj = g.add(Op.READ, cbiJsbj, "按下", 10, 110);
-        g.wire(rJsbj.id, out, out.bindings.indexOf("#JSBJ"));
+        g.wire(rJsbj.id, out, out.bindings.indexOf("#jsbjSet"));
+        g.wire(rJsbj.id, out, out.bindings.indexOf("#jsbjHold"));
         a.edits.graphs.put(bindPage.id(), g);
         a.rebuild();
 
@@ -383,7 +391,7 @@ class SectionEmergencyRelease6502Test {
         Station64DTest.initStationTracks(tB, rig.b());
         Station64DTest.tick(ex, tA, tB, 2);
 
-        // Drive direct #FSBJ = OFF (departure route locked by CBI).
+        // CBI locks the departure route. First the B2 relay must drop.
         tA.set(cbiFsbj, "按下", ON);
         Station64DTest.tick(ex, tA, tB, 2);
         assertEquals(ON, Station64DTest.read(tA, a, rig.b1A(), "@FSBJ_FB"));
@@ -397,7 +405,7 @@ class SectionEmergencyRelease6502Test {
         assertEquals(ON, Station64DTest.read(tA, a, rig.b1A(), "@GOT_REPLY"));
         assertEquals(OFF, Station64DTest.read(tA, a, rig.b1A(), "@KTXZ"));
 
-        // Consent from B: @KTJ ON and @KTXZ ON directly via CBI #FSBJ.
+        // Consent plus the actual B2 contacts permits departure.
         tB.set(Station64DTest.blockButton(rig, false, "BSA"), "按下", ON);
         Station64DTest.tick(ex, tA, tB, 4);
         tB.set(Station64DTest.blockButton(rig, false, "BSA"), "按下", OFF);
@@ -405,9 +413,57 @@ class SectionEmergencyRelease6502Test {
         assertEquals(ON, Station64DTest.read(tA, a, rig.b1A(), "@KTJ"));
         assertEquals(ON, Station64DTest.read(tA, a, rig.b1A(), "@KTXZ"));
 
-        // Drive direct #JSBJ = ON.
+        // The B2 arrival relay supplies the B1 holding circuit.
         tA.set(cbiJsbj, "按下", ON);
         Station64DTest.tick(ex, tA, tB, 2);
+        assertEquals(ON, Station64DTest.read(tA, a, rig.b2A(), "@JSBJ"));
         assertEquals(ON, Station64DTest.read(tA, a, rig.b1A(), "@jsbj"));
+    }
+
+    @Test
+    void totalLockPermitsParallelManualGuidesExceptForKnownEnemies() throws Exception {
+        for (boolean enemies : List.of(false, true)) {
+            var p = generate("清河调车与二方向", false, enemies);
+            var buttons = p.panelElements.entrySet().stream()
+                    .filter(e -> e.getValue().name().contains(" YA ")).map(Map.Entry::getKey).toList();
+            var total = p.panelElements.entrySet().stream()
+                    .filter(e -> e.getValue().name().contains("YZSA")).findFirst().orElseThrow().getKey();
+            assertEquals(2, buttons.size());
+            for (boolean simultaneous : List.of(false, true)) {
+                var trial = new DesignTrial(p);
+                step(trial, p, 10);
+                trial.button(total, true);
+                step(trial, p, 8);
+                trial.set(buttons.getFirst(), "按下", ON);
+                if (!simultaneous) step(trial, p, 10);
+                trial.set(buttons.getLast(), "按下", ON);
+                step(trial, p, 25);
+                long open = p.station.ends.keySet().stream()
+                        .filter(s -> trial.get(s, "H") == ON && trial.get(s, "B") == ON).count();
+                assertEquals(enemies ? (simultaneous ? 0 : 1) : 2, open);
+            }
+        }
+    }
+
+    @Test
+    void unrelatedSjDropNeverEstablishesRouteIdentity() throws Exception {
+        var p = generate("清河列车进路", true, false);
+        var arrival = arrivalXS3(p);
+        var q = qByTrack(p);
+        var track = arrival.tracks().stream().filter(q::containsKey).findFirst().orElseThrow();
+        var head = p.edits.instances.keySet().stream()
+                .filter(id -> "LXZ X".equals(p.name(id))).findFirst().orElseThrow();
+        var contact = p.fields(head).stream()
+                .filter(f -> f.id().equals("routeActive_" + arrival.id().substring(0, 8)))
+                .findFirst().orElseThrow().key();
+        var trial = new DesignTrial(p);
+        step(trial, p, 10);
+        trial.occupation(track, ON);
+        lockXS3(trial, p);
+        assertEquals(OFF, read(trial, p, q.get(track), "@SJ"));
+        assertEquals(OFF, read(trial, p, head, contact));
+        trial = new DesignTrial(p);
+        lockXS3(trial, p);
+        assertEquals(ON, read(trial, p, head, contact));
     }
 }

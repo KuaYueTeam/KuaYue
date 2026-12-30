@@ -1,0 +1,145 @@
+package cn.kycraft.kuayue.interlocking.design;
+
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
+import java.util.*;
+import java.util.function.Predicate;
+import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
+
+/** Move authored data between the active document and a per-sheet draft. No field installation
+ * or relay source contains parked sheets. The station diff remains keyed by (object, field). */
+final class DesignScope {
+    private DesignScope() {}
+
+    private static <T> void move(Map<String,T> from, Map<String,T> to, Predicate<String> take) {
+        from.entrySet().removeIf(entry -> {
+            if (!take.test(entry.getKey())) return false;
+            to.put(entry.getKey(), entry.getValue());
+            return true;
+        });
+    }
+
+    private static void move(Set<String> from, Set<String> to, Predicate<String> take) {
+        from.removeIf(id -> {
+            if (!take.test(id)) return false;
+            to.add(id);
+            return true;
+        });
+    }
+
+    private static void transfer(Edits from, Edits to, Predicate<String> member, boolean restore) {
+        Predicate<String> page = key -> member.test(Page.parse(key).owner());
+        var a = from.station;
+        var b = to.station;
+        move(a.routes, b.routes, member);
+        move(a.profiles, b.profiles, member);
+        move(a.lines, b.lines, member);
+        move(a.singles, b.singles, member);
+        move(a.safetyTracks, b.safetyTracks, member);
+        move(a.baseline, b.baseline, key -> member.test(a.baseline.get(key).id()));
+        for (String line : b.lines.values())
+            if (a.names.containsKey(line)) b.names.putIfAbsent(line, a.names.get(line));
+        if (!restore) a.names.keySet().removeIf(id -> b.lines.containsValue(id) && !a.lines.containsValue(id));
+        move(from.generatedAreas, to.generatedAreas, member);
+        move(from.panels, to.panels, member);
+        move(from.cbiScreens, to.cbiScreens, k -> restore || from.cbiScreens.get(k).managedAreas().stream().anyMatch(member));
+        move(from.buses, to.buses, member);
+        move(from.boards, to.boards, member);
+        move(from.paired, to.paired, member);
+        move(from.detachedOutputs, to.detachedOutputs, member);
+        move(from.instances, to.instances, member);
+        move(from.inputs, to.inputs, page);
+        move(from.externalBindings, to.externalBindings, page);
+        move(from.names, to.names, member);
+        move(from.normal, to.normal, member);
+        move(from.frog, to.frog, member);
+        move(from.groups, to.groups, member);
+        move(from.definitions, to.definitions, page);
+        move(from.directionOutlets, to.directionOutlets, page);
+        move(from.departureOutlets, to.departureOutlets, page);
+        move(from.removed, to.removed, page);
+        move(from.placement, to.placement, member);
+        move(from.ids, to.ids, member);
+        move(from.basic, to.basic, k -> member.test(from.basic.get(k)));
+        move(from.enemies, to.enemies, pair -> Arrays.stream(pair.split("/")).anyMatch(member));
+        move(from.outputs, to.outputs, member);
+        move(from.graphs, to.graphs, page);
+    }
+
+    static Set<String> referencedTemplates(Edits edits, Map<String, CombinationTemplate> library) {
+        var ids = new LinkedHashSet<String>();
+        for (var instance : edits.instances.values())
+            if (!ids.contains(instance.template()))
+                ids.addAll(CombinationTemplate.collect(instance.template(), library).templates().keySet());
+        return ids;
+    }
+
+    static void park(InterlockingProject project, String area) {
+        var source = project.edits;
+        var draft = new Edits();
+        draft.station.routes = new LinkedHashMap<>();
+        var owned = new HashSet<String>();
+        owned.add(area);
+        source.generatedAreas.forEach((id, sheet) -> { if (area.equals(sheet)) owned.add(id); });
+        project.objects.forEach((key,d) -> { if (area.equals(d.area())) owned.add(key); });
+        project.plan.devices.forEach((key,d) -> { if (area.equals(d.area())) owned.add(key); });
+        // Prefer an explicit host. A search link to another area does not convey ownership.
+        int previous;
+        do {
+            previous = owned.size();
+            source.instances.forEach((id,instance) -> {
+                var t = source.templates.get(instance.template());
+                var host = t == null ? null : instance.children().get(t.master);
+                if (host != null && host.bound()) {
+                    if (owned.contains(host.target())) owned.add(id);
+                } else if (instance.children().values().stream()
+                        .anyMatch(l -> !l.search() && owned.contains(l.target()))) owned.add(id);
+            });
+            source.buses.forEach((key,bus) -> {
+                bus.children.forEach((child,m) -> { if (owned.contains(m.host)) owned.add(child); });
+                if (!bus.children.isEmpty() && owned.containsAll(bus.children.keySet())) owned.add(key);
+            });
+            source.groups.forEach((key,g) -> {
+                if (!g.members().isEmpty() && owned.containsAll(g.members())) owned.add(key);
+            });
+        } while (owned.size() != previous);
+        transfer(source, draft, owned::contains, false);
+        // Preserve only the detached members of mixed groups and mixed buses.
+        source.groups.forEach((id,g) -> {
+            var detached = new LinkedHashSet<String>();
+            move(g.members(), detached, owned::contains);
+            if (!detached.isEmpty()) draft.groups.put(id, new Group(g.kind(), g.name(), detached));
+        });
+        source.buses.forEach((id,b) -> {
+            var part = new StationBus(b.name);
+            move(b.children, part.children, owned::contains);
+            if (!part.children.isEmpty()) draft.buses.put(id, part);
+        });
+        // Active template edits and deletions must not rewrite the suspended circuit.
+        for (String id : referencedTemplates(draft, source.templates))
+            draft.templates.put(id, source.templates.get(id).copy());
+        source.parked.put(area, draft);
+    }
+
+    static boolean restore(Edits target, String area) {
+        var draft = target.parked.remove(area);
+        if (draft == null) return false;
+        draft.groups.entrySet().removeIf(entry -> {
+            var active = target.groups.get(entry.getKey());
+            if (active == null) return false;
+            active.members().addAll(entry.getValue().members());
+            return true;
+        });
+        draft.buses.entrySet().removeIf(entry -> {
+            var active = target.buses.get(entry.getKey());
+            if (active == null) return false;
+            active.children.putAll(entry.getValue().children);
+            return true;
+        });
+        if (!draft.templates.isEmpty()) {
+            CombinationTemplate.mergeLibrary(draft, target.templates);
+            target.templates.putAll(draft.templates);
+        }
+        transfer(draft, target, ignored -> true, true);
+        return true;
+    }
+}

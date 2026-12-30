@@ -91,51 +91,6 @@ public final class CommissioningCommands {
                                                                                                                             c,
                                                                                                                             "entity"));
                                                                                             return 1;
-                                                                                        }))))
-                                .then(
-                                        Commands.literal("maintenance")
-                                                .then(
-                                                        Commands.argument(
-                                                                        "position",
-                                                                        BlockPosArgument.blockPos())
-                                                                .then(
-                                                                        Commands.argument(
-                                                                                        "entity",
-                                                                                        IntegerArgumentType
-                                                                                                .integer(
-                                                                                                        0))
-                                                                                .executes(
-                                                                                        c -> {
-                                                                                            var p =
-                                                                                                    c.getSource()
-                                                                                                            .getPlayerOrException();
-                                                                                            CabMenu
-                                                                                                    .openMaintenance(
-                                                                                                            p,
-                                                                                                            BlockPosArgument
-                                                                                                                    .getBlockPos(
-                                                                                                                            c,
-                                                                                                                            "position"),
-                                                                                                            IntegerArgumentType
-                                                                                                                    .getInteger(
-                                                                                                                            c,
-                                                                                                                            "entity"));
-                                                                                            if (p.containerMenu
-                                                                                                            instanceof
-                                                                                                            com
-                                                                                                                                    .lowdragmc
-                                                                                                                                    .lowdraglib2
-                                                                                                                                    .gui
-                                                                                                                                    .holder
-                                                                                                                                    .ModularUIContainerMenu
-                                                                                                                            m
-                                                                                                    && m.uiHolder
-                                                                                                            instanceof
-                                                                                                            CabMenu
-                                                                                                                            menu)
-                                                                                                menu
-                                                                                                        .openMaintenance();
-                                                                                            return 1;
                                                                                         })))));
     }
 }

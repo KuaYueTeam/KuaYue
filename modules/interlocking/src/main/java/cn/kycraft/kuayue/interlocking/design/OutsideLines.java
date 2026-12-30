@@ -13,6 +13,7 @@ import java.util.*;
 
 /** Re-resolve actual sockets before collecting every plant. No route permission is stored here. */
 final class OutsideLines {
+    private final RelayExchange exchange = new RelayExchange();
     record End(
             RelayPlant plant,
             Terminal wiring,
@@ -74,7 +75,7 @@ final class OutsideLines {
     private record Connection(UUID other, long here, long there, UUID plant, UUID remote) {}
 
     private Map<UUID, Connection> previous = Map.of();
-    private final Set<UUID> heldReset = new HashSet<>();
+    private final Map<UUID, AxleReset> resets = new HashMap<>();
 
     private static boolean neutral(End e) {
         for (var write : e.plant.plan.externalWrites) {
@@ -97,8 +98,14 @@ final class OutsideLines {
             List<? extends RelayExchange.Endpoint> extraEndpoints,
             long now) {
         var next = new HashMap<UUID, Connection>();
+        var connected = new HashSet<UUID>();
         var lines = TerminalLines.get(level);
-        var exchange = new RelayExchange();
+        var cabinets = active.stream().anyMatch(p -> !p.blockDrives.isEmpty())
+                ? new BlockCabinet(active,
+                        cn.kycraft.kuayue.interlocking.cbi.CbiWorld.get(level).cabinetFrames(level))
+                : null;
+        exchange.beginFieldCycle();
+        var scan = lines.scan();
         var ends = new LinkedHashMap<UUID, List<End>>();
         var results = new HashMap<End, AxleState>();
         if (extraEndpoints != null) {
@@ -109,6 +116,8 @@ final class OutsideLines {
             for (var site : p.plan.outsidePorts) {
                 var profile = site.profile();
                 var wiring = site.gate().terminal();
+                // A drawing or an unwired spare cannot occupy the operating cabinet's line.
+                if (!p.bindings.containsKey(wiring.id().toString())) continue;
                 var axle =
                         p.plan.axleBindings.stream()
                                 .filter(x -> x.deviceId().equals(wiring.id().toString()))
@@ -142,7 +151,7 @@ final class OutsideLines {
                 b.row.state(liveB ? "对方室内接线中断" : "本端室内接线中断");
                 continue;
             }
-            if (!lines.connected(a.row, b.row)) {
+            if (!scan.connected(a.row, b.row)) {
                 AxleExchange.invalidate(lines, a.row, b.row);
                 continue;
             }
@@ -167,17 +176,30 @@ final class OutsideLines {
             }
             next.put(a.id(), left);
             next.put(b.id(), right);
-            exchange.pair(a.id(), b.id());
-            String message = "主外线接通";
+            // Break before make, even if a card was replaced between two samples.
+            boolean breakLine = resumed && a.profile.equipment() == BlockEquipment.D64;
+            if (!breakLine) {
+                exchange.pair(a.id(), b.id());
+                connected.add(a.id());
+                connected.add(b.id());
+            }
+            String message = breakLine ? "正在接通外线" : "主外线接通";
             if (a.axle != null || b.axle != null) {
-                var result = AxleExchange.exchange(lines, a, b, now, resumed, heldReset);
+                boolean ordered = a.id().compareTo(b.id()) < 0;
+                var first = ordered ? a : b;
+                var second = ordered ? b : a;
+                var reset = resets.computeIfAbsent(first.id(), key -> new AxleReset());
+                if (resumed || cabinets != null
+                        && (cabinets.disconnected(a.id()) || cabinets.disconnected(b.id())))
+                    reset.interrupt();
+                var result = AxleExchange.exchange(lines, scan, first, second, now, resumed, reset);
                 results.put(a, result);
                 results.put(b, result);
                 if (a.axle == null || b.axle == null) message += " · 计轴监测未配齐";
                 else if (result.healthy()) message += " · 净轴 " + result.netAxles();
                 else if (!AxleExchange.readable(a) || !AxleExchange.readable(b))
                     message += " · 计轴柜未接通";
-                else if (lines.head(a.row) == null || lines.head(b.row) == null)
+                else if (scan.head(a.row) == null || scan.head(b.row) == null)
                     message += " · 计轴头或接线失效";
                 else message += " · 计轴无有效基准，需确认无车并复零";
             }
@@ -194,11 +216,12 @@ final class OutsideLines {
             if (!next.containsKey(id)) {
                 var row = lines.row(id);
                 if (row != null) {
-                    row.consume();
                     if (!ends.containsKey(id)) row.state("室内设备离线");
                 }
             }
+        resets.keySet().retainAll(next.keySet());
         previous = next;
-        exchange.transfer();
+        exchange.deliverField();
+        if (cabinets != null) cabinets.transfer(connected);
     }
 }

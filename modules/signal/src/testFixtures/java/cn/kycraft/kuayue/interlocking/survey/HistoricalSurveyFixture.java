@@ -4,6 +4,8 @@ import static cn.kycraft.kuayue.interlocking.survey.SurveyDocument.*;
 
 import net.minecraft.nbt.*;
 
+import java.util.UUID;
+
 /**
  * Reads historical scenario data solely for regression tests. No production format compatibility.
  */
@@ -49,6 +51,19 @@ public final class HistoricalSurveyFixture {
                         .toList());
         d.base = t.contains("BasePick") ? source(t.getCompound("BasePick")) : null;
         return d;
+    }
+
+    /** Install local terminals on the entry signals of a standalone station test. */
+    public static void wireEntries(SurveyDocument doc) {
+        var map = doc.map;
+        var gates = map.gates.stream().map(g -> {
+            if (!g.entry() || g.terminal() != null) return g;
+            var terminal = new SurveyRails.Terminal(UUID.randomUUID(), g.id(), null, false);
+            return new SurveyRails.Gate(g.point(), g.forward(), g.kind(), g.id(),
+                    g.number(), g.configuration(), terminal);
+        }).toList();
+        doc.map = new SurveyRails(map.rails, gates, map.insulators, map.turns, map.forks,
+                map.divisions, map.axleCounters);
     }
 
     private static <T extends Located> T located(CompoundTag tag, T value) {

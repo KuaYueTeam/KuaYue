@@ -2,6 +2,8 @@ package cn.kycraft.kuayue.parts.bogeys.data;
 
 import com.google.gson.JsonObject;
 import cn.kycraft.lattice.registration.data_driven.json.DataJson;
+import cn.kycraft.lattice.rendering.models.mc.typo.bbmodel.KsgBbModelLoader;
+import net.minecraft.resources.ResourceLocation;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -38,8 +40,8 @@ class BogeyModelDataDrivenSchemaTest {
         BogeyPackTestData data = BogeyPackTestData.load();
 
         assertEquals(9, data.motions.size());
-        assertEquals(59, data.models.size());
-        assertEquals(257, data.models.stream()
+        assertEquals(61, data.models.size());
+        assertEquals(263, data.models.stream()
                 .mapToInt(model -> model.parts().size())
                 .sum());
         assertEquals(
@@ -57,7 +59,7 @@ class BogeyModelDataDrivenSchemaTest {
                 .map(BogeyStyleDefinition.Variant::model)
                 .collect(Collectors.toSet());
         assertEquals(modelIds, referencedModels);
-        assertEquals(59, referencedModels.size());
+        assertEquals(61, referencedModels.size());
         assertTrue(data.models.stream().allMatch(model -> model.yOffset() == -1.5078125f));
     }
 
@@ -189,6 +191,17 @@ class BogeyModelDataDrivenSchemaTest {
         assertFalse(frame.stream().anyMatch(operation -> operation.rotate() != null
                 && operation.rotate().get(1) == 180f
                 && operation != frame.get(0)));
+    }
+
+    @Test
+    void df5BogeyBbmodelsLoadWithGeometry() throws IOException {
+        Path dir = Path.of("resources/packs/kuayue-preset-df/parcels/df5/models/block/bogey/df5");
+        for (String name : List.of("df5_frame.bbmodel", "df5_wheel.bbmodel")) {
+            ResourceLocation id = ResourceLocation.fromNamespaceAndPath(
+                    "kuayue", "models/block/bogey/df5/" + name);
+            var model = KsgBbModelLoader.loadGeometry(id, Files.readString(dir.resolve(name)));
+            assertTrue(model.getMeshes().length > 0, () -> id + " has no meshes");
+        }
     }
 
     private static JsonObject readJson(Path path) throws IOException {

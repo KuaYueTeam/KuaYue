@@ -96,7 +96,7 @@ class SurveyDocumentCodecTest {
     void completeDocumentAndDraftSurviveStorageRoundTrip() {
         var original = complete();
         var encoded = SurveyDocumentCodec.encode(original);
-        assertEquals(SurveyDocumentCodec.VERSION, encoded.getInt("Version"));
+        assertEquals(SurveyDocumentCodec.VERSION, encoded.getInt("SchemaVersion"));
         var restored = SurveyDocumentCodec.decode(encoded);
         assertEquals(original, restored);
         assertEquals(original.map.axleCounters, restored.map.axleCounters);
@@ -239,5 +239,14 @@ class SurveyDocumentCodecTest {
                         .getFirst()
                         .mm());
         assertEquals(document, base.snapshot());
+    }
+
+    @Test
+    void legacyVersionFieldExplainsThatTheSheetMustBeRecreated() {
+        var legacy = SurveyDocumentCodec.encode(complete());
+        legacy.remove("SchemaVersion");
+        legacy.putInt("Version", 5);
+        var ex = assertThrows(IllegalArgumentException.class, () -> SurveyDocumentCodec.decode(legacy));
+        assertTrue(ex.getMessage().contains("重新测绘"));
     }
 }

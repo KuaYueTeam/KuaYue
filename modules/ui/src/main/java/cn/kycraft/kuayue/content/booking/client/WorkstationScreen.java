@@ -135,6 +135,7 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
     private boolean restoreConfirm;
     private int editorField;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private int layoutWidth = -1;
     private int layoutHeight = -1;
     private boolean dragging;
@@ -871,6 +872,10 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         var legs = new ArrayList<ReservedLeg>();
         for (var leg : order.legs()) {
             LocalDate day = WorkstationData.parseDate(leg.date());
+            if (!leg.train().canSell(leg.date(), RailwayClock.now())) {
+                notice = "车次已到发车时刻，不能兑现预约。";
+                return;
+            }
             if (day.isBefore(RailwayClock.date()) || day.isAfter(RailwayClock.date().plusDays(os.data.horizon(order.legs().size() > 1, false)))) {
                 notice = "发车日期需在预售期内。";
                 return;
@@ -887,6 +892,8 @@ final class WorkstationScreen extends ModularUIScreen implements KuaYueOsSession
         if (os.ledger.fulfillReservation(order, legs)) {
             query();
             notice = order.number() + " 已转订座。";
+        } else {
+            notice = "预约状态已变更或车次已停售。";
         }
     }
 

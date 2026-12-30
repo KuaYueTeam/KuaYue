@@ -65,6 +65,84 @@ class LkjStockImportTest {
         return new Gate(rail.point(rail.lo()+at),forward,kind,UUID.randomUUID(),number);
     }
 
+    @Test
+    void resurveyKeepsPendingStockForEditingWithoutExportingItsOldLkjPath() throws Exception {
+        var docs = papers(180);
+        var d = docs.getFirst();
+        var rails = d.map.rails;
+        var cuts = List.of(rails.getFirst().point(20), rails.getLast().point(20));
+        var now = new SurveyRails(rails, d.map.gates, List.of(), d.map.turns, Map.of(), cuts);
+        var before = new ArrayList<>(rails);
+        var oldSide = new Rail("s0", "fork0", "merge0", 0, 180,
+                List.of(new Vec3(20, 0, 0), new Vec3(70, 0, 8), new Vec3(120, 0, 0)));
+        before.set(2, oldSide);
+        var gates = now.gates.stream().map(g -> !g.point().edge().equals("s0") ? g
+                : gate(oldSide, g.point().at(), g.forward(), SignalKind.EXIT, "S")).toList();
+        d.map = new SurveyRails(before, gates, List.of(), now.turns, Map.of(), cuts);
+        d.stocks.getLast().point = oldSide.point(90);
+        for (var r : d.routes) r.adopted.via.add(new Waypoint(rails.get(1).point(50)));
+        var sheet = new StationSheet(d);
+        sheet.document.map = now;
+        sheet.revalidate(now, d.map);
+        docs.set(0, sheet.snapshot());
+        var pending = docs.getFirst().stocks.getLast();
+        assertTrue(pending.pending);
+        assertFalse(pending.path.isEmpty());
+        assertTrue(docs.getFirst().routes.stream().noneMatch(Route::pending));
+
+        var p = LkjSurveyImportTest.append(LkjData.Project.empty("侧线改线"), docs);
+        for (var r : p.routes()) {
+            p = LkjProjectEdits.edit(p, r.id(), LkjProjectEdits.Kind.LIMIT, -1,
+                    Map.of("from", "0", "to", Double.toString(r.length()), "kmh", "80"));
+        }
+        var loaded = LkjDataCodec.load(LkjDataCodec.compile(p));
+        assertTrue(loaded.valid());
+        var tracks = loaded.data().routes().stream().flatMap(r -> r.tracks().stream()).toList();
+        assertFalse(tracks.stream().anyMatch(t -> pending.id.equals(t.stockId())));
+        assertEquals(4, loaded.data().routes().size(), "the opposite station still has its two alternatives");
+        assertEquals(2, tracks.stream().filter(t -> t.mainLine() && d.station.equals(t.stationId())).count());
+        assertEquals(d.stocks.getLast().path, pending.path);
+
+        sheet.document.stocks.getLast().point = rails.get(2).point(90);
+        sheet.revalidate(now, now);
+        docs.set(0, sheet.snapshot());
+        assertFalse(docs.getFirst().stocks.getLast().pending);
+        var rebound = LkjSurveyImportTest.append(LkjData.Project.empty("已重绑"), docs);
+        assertEquals(2, rebound.routes().stream().flatMap(r -> r.tracks().stream())
+                .filter(t -> pending.id.equals(t.stockId()) && t.pathRouteId() != null).count());
+    }
+
+    @Test
+    void pendingStockReservesItsNumberAndCannotOfferASiding() {
+        var docs = papers(180);
+        var d = docs.getFirst();
+        var side = d.stocks.removeLast();
+        d.stocks.addFirst(side);
+        side.pending = true;
+        d.stocks.getLast().name = "正线";
+        var p = LkjSurveyImportTest.append(LkjData.Project.empty("股道号"), docs);
+        var main = p.route(p.journeys().getFirst().upRouteId()).orElseThrow();
+        var tracks = main.tracks().stream().filter(t -> d.station.equals(t.stationId())).toList();
+        assertEquals(1, tracks.size());
+        assertEquals(2, tracks.getFirst().number());
+        assertTrue(main.connections().stream().noneMatch(c -> c.kind() == LkjData.ChoiceKind.SIDING
+                && c.switchSignalId().equals(tracks.getFirst().entrySignalId())));
+    }
+
+    @Test
+    void aRequiredPendingStockCannotBeSilentlySkipped() {
+        var docs = papers(180);
+        var d = docs.getFirst();
+        var main = d.stocks.getFirst();
+        main.pending = true;
+        var via = new Waypoint(main.point);
+        via.stock = main.id;
+        d.routes.getFirst().adopted.via.add(via);
+        var failure = assertThrows(IllegalArgumentException.class,
+                () -> LkjSurveyImportTest.append(LkjData.Project.empty("正线经由"), docs));
+        assertTrue(failure.getMessage().contains("核对正线经由"));
+    }
+
     @Test void importsActualStockPathsAndKeepsDirectionalCoordinatesAndIdentity() throws Exception {
         var documents = papers(80);
         var before = documents.stream().map(SurveyDocument::copy).toList();

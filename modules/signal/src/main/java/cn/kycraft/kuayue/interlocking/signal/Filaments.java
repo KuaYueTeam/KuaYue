@@ -24,6 +24,7 @@ public final class Filaments {
     }
 
     private final Map<String, Fault> faults = new HashMap<>();
+    private final Map<String, net.minecraft.nbt.Tag> damagedRecords = new HashMap<>();
     private long revision;
 
     public long revision() {
@@ -35,7 +36,7 @@ public final class Filaments {
     }
 
     public void set(String lens, Fault value) {
-        if (value == get(lens)) return;
+        if (damagedRecords.remove(lens) == null && value == get(lens)) return;
         if (value == Fault.NORMAL) faults.remove(lens);
         else faults.put(lens, value);
         revision++;
@@ -50,24 +51,29 @@ public final class Filaments {
             if (count == SignalConfiguration.AUTO
                     || (RouteIndicator.mounted(Math.max(0, count)) & 1 << i) != 0)
                 ids.add(RouteIndicator.lens(i));
+        damagedRecords.keySet().retainAll(ids);
         if (faults.keySet().retainAll(ids)) revision++;
     }
 
     CompoundTag save() {
         var tag = new CompoundTag();
         faults.forEach((k, v) -> tag.putString(k, v.name()));
+        damagedRecords.forEach((k, v) -> tag.put(k, v.copy()));
         return tag;
     }
 
     void load(CompoundTag tag) {
         faults.clear();
+        damagedRecords.clear();
         for (String lens : tag.getAllKeys()) {
             String raw = tag.getString(lens);
             try {
                 set(lens, Fault.valueOf(raw));
             } catch (IllegalArgumentException e) {
+                faults.put(lens, Fault.BOTH);
+                damagedRecords.put(lens, tag.get(lens).copy());
                 com.mojang.logging.LogUtils.getLogger()
-                        .warn("Ignoring unknown filament fault '{}' for lens '{}'", raw, lens);
+                        .warn("Isolating unknown filament fault '{}' for lens '{}'", raw, lens);
             }
         }
         revision++;

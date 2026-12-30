@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "equipment",
+  "pattern": [" G ", "CEC", " P "],
+  "key": {
+    "G": {"item": "minecraft:glass_pane"},
+    "C": {"item": "minecraft:copper_ingot"},
+    "E": {"item": "create:electron_tube"},
+    "P": {"item": "minecraft:heavy_weighted_pressure_plate"}
+  },
+  "result": {"id": "kuayue:carriage_scale"}
+}

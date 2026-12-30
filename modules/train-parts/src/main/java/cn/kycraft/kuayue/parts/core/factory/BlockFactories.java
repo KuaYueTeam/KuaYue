@@ -43,6 +43,7 @@ import cn.kycraft.kuayue.parts.locomotives.df5.DF5ChimneyBlock;
 import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2CabRightDoorBlock;
 import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2LampPanelBlock;
 import cn.kycraft.kuayue.parts.locomotives.dfh.DFH2RoofRadiatorLouverBlock;
+import cn.kycraft.kuayue.parts.locomotives.dfh.DFH3CabRearWallBlock;
 import cn.kycraft.kuayue.parts.locomotives.hxd3d.HXD3DCowCatcherBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JY290ACBlock;
 import cn.kycraft.kuayue.parts.locomotives.jy.JY290DoorBlock;
@@ -423,6 +424,27 @@ public class BlockFactories {
             )
     );
 
+    public static FactoryRegistry.BlockFactory DFH3_CAB_REAR_WALL = (id, params) -> new PanelReg<>(
+            id,
+            params,
+            properties -> new DFH3CabRearWallBlock(
+                    properties,
+                    MultiCellFootprint.parse(params)
+            )
+    );
+
+    public static FactoryRegistry.BlockFactory DFH3_ROOF_RADIATOR_LOUVER = (id, params) -> new PanelReg<>(
+            id,
+            params,
+            properties -> new DFH2RoofRadiatorLouverBlock(
+                    properties,
+                    MultiCellFootprint.parse(params),
+                    "风扇",
+                    "百叶",
+                    "kuayue:dfh3_louver"
+            )
+    );
+
     /**
      * Same host as {@link #TRAIN_PANEL_PROXY}, plus the {@code open} block state that selects an
      * authored open/closed model pair and its per-state collision profile.
@@ -504,6 +526,8 @@ public class BlockFactories {
         FactoryRegistry.register("dfh2_cab_right_door", DFH2_CAB_RIGHT_DOOR, true);
         FactoryRegistry.register("dfh2_lamp_panel", DFH2_LAMP_PANEL, true);
         FactoryRegistry.register("dfh2_roof_radiator_louver", DFH2_ROOF_RADIATOR_LOUVER, true);
+        FactoryRegistry.register("dfh3_cab_rear_wall", DFH3_CAB_REAR_WALL, true);
+        FactoryRegistry.register("dfh3_roof_radiator_louver", DFH3_ROOF_RADIATOR_LOUVER, true);
         FactoryRegistry.register("train_panel_proxy_openable", TRAIN_PANEL_PROXY_OPENABLE, true);
         FactoryRegistry.register(
                 "train_panel_proxy_mirror_door", TRAIN_PANEL_PROXY_MIRROR_DOOR, true);

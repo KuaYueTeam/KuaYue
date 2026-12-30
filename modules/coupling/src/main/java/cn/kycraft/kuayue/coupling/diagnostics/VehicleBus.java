@@ -114,8 +114,8 @@ public final class VehicleBus {
     public final String code, name;
     public final TrainLine line;
     private final BiConsumer<CarriageDeviceManager, Builder> reader;
-    private Function<CarriageDeviceManager, CarriageEventBus> events;
-    private BiFunction<VehicleMonitor, VehicleBus, UIElement> component;
+    private volatile Function<CarriageDeviceManager, CarriageEventBus> events;
+    private volatile BiFunction<VehicleMonitor, VehicleBus, UIElement> component;
 
     private VehicleBus(
             ResourceLocation id,
@@ -123,19 +123,32 @@ public final class VehicleBus {
             String name,
             TrainLine line,
             BiConsumer<CarriageDeviceManager, Builder> reader) {
-        this.id = Objects.requireNonNull(id);
-        this.name = name;
-        this.code = code;
+        this.id = Objects.requireNonNull(id, "id");
+        this.name = Objects.requireNonNull(name, "name");
+        this.code = Objects.requireNonNull(code, "code");
         this.line = line;
         this.reader = reader;
     }
 
+    /**
+     * Registers a vehicle bus descriptor for diagnostic inspection.
+     *
+     * <p><b>Registration contract:</b>
+     * <ul>
+     *   <li>Thread-safe (synchronized with {@link #types()}). Call during mod setup before
+     *       diagnostic monitors inspect carriages.</li>
+     *   <li>Duplicate {@code id} registration is rejected with {@link IllegalArgumentException}.</li>
+     *   <li>Attach client preview widgets via {@link #preview(BiFunction)} only during client setup
+     *       so server runtimes never load client UI classes.</li>
+     * </ul>
+     */
     public static synchronized VehicleBus register(
             ResourceLocation id,
             String code,
             String name,
             TrainLine line,
             BiConsumer<CarriageDeviceManager, Builder> reader) {
+        Objects.requireNonNull(id, "id");
         var type = new VehicleBus(id, code, name, line, reader);
         if (TYPES.putIfAbsent(id, type) != null)
             throw new IllegalArgumentException("Duplicate vehicle bus " + id);
@@ -147,27 +160,66 @@ public final class VehicleBus {
         return this;
     }
 
+    /** Installs a client-side UI preview factory for this bus (invoke during client setup only). */
     public VehicleBus preview(BiFunction<VehicleMonitor, VehicleBus, UIElement> factory) {
-        component = Objects.requireNonNull(factory);
+        component = Objects.requireNonNull(factory, "factory");
         return this;
     }
 
     public UIElement createPreview(VehicleMonitor menu) {
-        return component == null ? null : component.apply(menu, this);
+        var factory = component;
+        return factory == null ? null : factory.apply(menu, this);
     }
 
-    public static Collection<VehicleBus> types() {
+    /**
+     * Returns an immutable snapshot of all registered vehicle buses, automatically synthesizing
+     * terminal-only buses for any extension {@link TrainLine} not yet bound to an explicit bus.
+     */
+    public static synchronized Collection<VehicleBus> types() {
         // Physical lines supplied by addons also get a terminal-only view by default.
         for (var line : TrainLine.types()) {
             if (!TYPES.containsKey(line.id())
                     && TYPES.values().stream().noneMatch(t -> line.equals(t.line)))
                 register(line.id(), "EXT", line.id().getPath(), line, null);
         }
-        return Collections.unmodifiableCollection(TYPES.values());
+        return List.copyOf(TYPES.values());
     }
 
     public CarriageEventBus eventBus(CarriageDeviceManager car) {
-        return events == null ? null : events.apply(car);
+        var source = events;
+        return source == null ? null : source.apply(car);
+    }
+
+    /**
+     * Formats the effective air-equipment operating state from a sampled {@link Sample},
+     * accounting for both the unit's own switch ({@code DISTRIBUTOR}/{@code COMPRESSOR}) and its
+     * master enable permission line ({@code BRAKE_ENABLE}/{@code COMPRESSOR_ENABLE}).
+     */
+    public static String describeAirState(Sample s, boolean brake) {
+        if (s == null) {
+            return brake ? "未装制动机" : "未装空压机";
+        }
+        String switchKey = (brake ? DISTRIBUTOR : COMPRESSOR).name();
+        String enableKey = (brake ? BRAKE_ENABLE : COMPRESSOR_ENABLE).name();
+        boolean installed =
+                s.values().stream().anyMatch(r -> r.key().equals(switchKey) && r.drivers() > 0);
+        if (!installed) {
+            return brake ? "未装制动机" : "未装空压机";
+        }
+        if (!(s.value(switchKey) > 0)) {
+            return "手动切除";
+        }
+        double masterEnable = s.value(enableKey);
+        if (!Double.isNaN(masterEnable) && !(masterEnable > 0)) {
+            return "许可断开";
+        }
+        if (brake) {
+            boolean emergency = s.value(PIPE_EMERGENCY.name()) > 0;
+            double force = s.value(APPLIED_BRAKE.name());
+            return emergency ? "紧急制动" : force > .001 ? "制动" : "缓解";
+        }
+        boolean pumping = s.value(COMPRESSOR_RUNNING.name()) > 0;
+        return pumping ? "打风" : "待机";
     }
 
     /** Null means this type has no instance on the inspected carriage. */
@@ -254,7 +306,9 @@ public final class VehicleBus {
                         COMPRESSOR_RUNNING,
                         APPLIED_BRAKE,
                         DISTRIBUTOR,
-                        COMPRESSOR))
+                        BRAKE_ENABLE,
+                        COMPRESSOR,
+                        COMPRESSOR_ENABLE))
             b.value(line.name(), lines.read(line), lines.providerCount(line));
         if (car.equipment() != null && !car.equipment().axles().isEmpty()) {
             double rating =

@@ -368,13 +368,13 @@ public final class MultiHostCarriageGameTest {
                     "lkj_bind:" + hosts[0].id(),
                     0,
                     displayState(0).session.epoch,
-                    ++menus[0].nextRequest);
+                    cn.kycraft.lattice.core.ui.SharedAttachment.requestKey());
             menus[1].action(
                     displays.get(1).id(),
                     "lkj_bind:" + hosts[1].id(),
                     0,
                     displayState(1).session.epoch,
-                    ++menus[1].nextRequest);
+                    cn.kycraft.lattice.core.ui.SharedAttachment.requestKey());
             check(
                     hosts[0].id().equals(displayState(0).displayHostId)
                             && hosts[1].id().equals(displayState(1).displayHostId),
@@ -454,6 +454,28 @@ public final class MultiHostCarriageGameTest {
             for (int i = 0; i < 2; i++) {
                 accepted(i, LkjHostEvents.Action.RESTART);
                 check(hosts[i].filesValid(), "host " + i + " loads its own file area");
+                var instrument = (LkjInstrument) monitors.device(displays.get(i).id());
+                var panels = instrument.state().session.panels;
+                instrument.action(observers[i], "settings", 0);
+                instrument.action(observers[i], "activate", 22);
+                instrument.action(observers[i], "confirm", 0);
+                check(panels.page() == LkjPanels.Page.MAINTENANCE
+                                && panels.view().values().equals(hosts[i].maintenanceFields()),
+                        "maintenance opens with host " + i + " ratings before any query");
+                instrument.action(observers[i], "confirm", 0);
+                instrument.action(observers[i], "panel_focus", LkjPerformance.MODE);
+                instrument.action(observers[i], "1", 0);
+                check(panels.view().values().get(LkjPerformance.MODE).equals("1")
+                                && hosts[i].maintenanceFields().get(LkjPerformance.MODE).equals("0"),
+                        "editing a draft leaves host " + i + " in automatic mode");
+                instrument.action(observers[i], "cancel", 0);
+                instrument.action(observers[i], "cancel", 0);
+                instrument.action(observers[i], "query", 0);
+                instrument.action(observers[i], "5", 0);
+                check(panels.page() == LkjPanels.Page.MAINTENANCE_QUERY
+                                && panels.view().values().equals(hosts[i].maintenanceFields()),
+                        "query shows live host " + i + " data after cancelling a draft");
+                instrument.action(observers[i], "cancel", 0);
             }
         }
 
@@ -540,7 +562,7 @@ public final class MultiHostCarriageGameTest {
                     "lkj_bind:" + hosts[0].id(),
                     0,
                     displayState(2).session.epoch,
-                    ++menus[2].nextRequest);
+                    cn.kycraft.lattice.core.ui.SharedAttachment.requestKey());
             poll(2);
             check(
                     hosts[0].id().equals(displayState(2).displayHostId),
@@ -803,7 +825,7 @@ public final class MultiHostCarriageGameTest {
                     };
             player.setPos(
                     entity.toGlobalVector(Vec3.atCenterOf(display.localPos()), 1).add(0, 0, 2));
-            CabMenu.openMaintenance(player, display.localPos(), entity.getId());
+            CabMenu.openInstruments(player, display.localPos(), entity.getId());
             check(
                     player.containerMenu instanceof ModularUIContainerMenu,
                     "actual server maintenance menu opens for " + name);

@@ -62,7 +62,8 @@ public final class LkjStatusIndicators {
                 (settings.get(LkjSettings.Field.CATEGORY).equals("1") ? "货" : "客")
                         + (settings.get(LkjSettings.Field.DUTY).equals("1") ? "补" : "本");
         return List.of(
-                cell("故障", bound && route.status().equals(LkjMonitorHost.Status.FAULT.name()), Palette.RED_YELLOW),
+                cell("故障", !bound || route.status().equals(LkjMonitorHost.Status.FAULT.name())
+                        || route.status().equals(LkjMonitorHost.Status.INPUT_UNAVAILABLE.name()), Palette.RED_YELLOW),
                 cell("降级", operating == LkjRouteView.OperatingState.DEGRADED, Palette.YELLOW_BLUE),
                 cell("紧急", brakes.emergency(), Palette.RED_YELLOW),
                 cell("常用", brakes.service(), Palette.RED_YELLOW),

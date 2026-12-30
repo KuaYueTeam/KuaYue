@@ -1,11 +1,13 @@
 {
     "credit": "Made with Blockbench",
+    "render_type": "cutout_mipped",
     "texture_size": [
         128,
         128
     ],
     "textures": {
-        "1": "kuayue:block/ss3/ss3_door"
+        "1": "kuayue:block/ss3/ss3_door",
+        "particle": "#1"
     },
     "elements": [
         {

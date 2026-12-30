@@ -74,6 +74,26 @@ class SignalWiringTest {
     }
 
     @Test
+    void unlockingAfterToolSwapNeedsNoDeviceLookup() {
+        var store = new WirePackets.FocusStore<String>(new java.util.HashMap<>());
+        var world = net.minecraft.world.level.Level.OVERWORLD;
+        var pos = BlockPos.ZERO;
+        var source = new WirePoint(UUID.randomUUID(), pos, pos, "机柜", false, true);
+        var dest = new WirePoint(UUID.randomUUID(), pos.east(), pos.east(), "道岔", true, true);
+        var peer = new WirePackets.SourceView(source.id(), source, java.util.List.of(dest));
+        var select = new WirePackets.Inspect(pos, source.id(), dest.id(), false);
+        var pin = new WirePackets.Inspect(pos, source.id(), dest.id(), true);
+        var unlock = new WirePackets.Inspect(pos, WirePackets.UNLOCK, WirePackets.UNLOCK, false);
+        assertNotNull(store.inspect("A", world, 1, true, false, true, select, () -> peer));
+        assertNotNull(store.inspect("A", world, 2, true, false, true, pin, () -> peer));
+        assertTrue(store.canLock("A", world, 9000));
+        assertNull(store.inspect("A", world, 9001, false, false, false, unlock, () -> fail()));
+        assertNull(store.get("A"));
+        assertNull(store.inspect("A", world, 9002, false, false, true, select, () -> fail()));
+        assertFalse(store.canLock("A", world, 9003));
+    }
+
+    @Test
     void pinnedWireFocusPersistsAcrossCanLockAndRefreshesUntilExplicitlyUnlocked() {
         var store = new WirePackets.FocusStore<String>(new java.util.HashMap<>());
         var overworld = net.minecraft.world.level.Level.OVERWORLD;
@@ -207,5 +227,30 @@ class SignalWiringTest {
                         new WirePackets.Inspect(hit, sourceId, peerAId, true),
                         lookup));
         assertNull(store.get("player1"));
+    }
+
+    @Test
+    void aConfirmedMissingOrReplacedEndpointInvalidatesPinnedSelection() {
+        var store = new WirePackets.FocusStore<String>(new java.util.HashMap<>());
+        var world = net.minecraft.world.level.Level.OVERWORLD;
+        var hit = BlockPos.ZERO;
+        var src = new WirePoint(UUID.randomUUID(), hit, hit, "甲", true, true);
+        var peer = new WirePoint(UUID.randomUUID(), hit.east(), hit.east(), "乙", true, true);
+        var next = new WirePoint(UUID.randomUUID(), hit.east(), hit.east(), "新乙", true, true);
+        var initial = new WirePackets.SourceView(src.id(), src, java.util.List.of(peer));
+        var select = new WirePackets.Inspect(hit, src.id(), peer.id(), false);
+        var pin = new WirePackets.Inspect(hit, src.id(), peer.id(), true);
+        for (int i = 0; i < 3; i++) {
+            store.inspect("A", world, 1, true, false, true, select, () -> initial);
+            store.inspect("A", world, 2, true, false, true, pin, () -> initial);
+            var changed = switch (i) {
+                case 0 -> null;
+                case 1 -> new WirePackets.SourceView(UUID.randomUUID(), src, java.util.List.of(peer));
+                default -> new WirePackets.SourceView(src.id(), src, java.util.List.of(next));
+            };
+            var view = store.inspect("A", world, 120, true, false, false, pin, () -> changed);
+            assertTrue(view.peers().isEmpty());
+            assertNull(store.get("A"));
+        }
     }
 }

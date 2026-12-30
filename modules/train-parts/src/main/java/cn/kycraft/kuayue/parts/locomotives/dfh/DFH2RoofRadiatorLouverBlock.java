@@ -28,8 +28,25 @@ import org.jetbrains.annotations.Nullable;
 public final class DFH2RoofRadiatorLouverBlock extends TrainPanelProxyBlock implements OpenableTrainDoor {
     public static final BooleanProperty OPEN = BlockStateProperties.OPEN;
 
+    private final String fanClip;
+    private final String louverClip;
+    private final String idPrefix;
+
     public DFH2RoofRadiatorLouverBlock(Properties properties, MultiCellFootprint footprint) {
+        this(properties, footprint, "animation", "animation2", "kuayue:dfh2_louver");
+    }
+
+    public DFH2RoofRadiatorLouverBlock(
+            Properties properties,
+            MultiCellFootprint footprint,
+            String fanClip,
+            String louverClip,
+            String idPrefix
+    ) {
         super(properties, footprint);
+        this.fanClip = fanClip;
+        this.louverClip = louverClip;
+        this.idPrefix = idPrefix;
         registerDefaultState(defaultBlockState().setValue(OPEN, false));
     }
 
@@ -52,7 +69,7 @@ public final class DFH2RoofRadiatorLouverBlock extends TrainPanelProxyBlock impl
     @Override
     public ProxyComposition<TrainPanelProxyBlockEntity, ProxyModelInput, Void, Void, Void>
     createProxyComposition(TrainPanelProxyBlockEntity element) {
-        return DFH2RoofRadiatorLouverProxy.create(element, OPEN);
+        return DFH2RoofRadiatorLouverProxy.create(element, OPEN, fanClip, louverClip, idPrefix);
     }
 
     @Override

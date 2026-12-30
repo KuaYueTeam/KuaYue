@@ -1,0 +1,6 @@
+{
+  "kuayue": [
+    "models/block/dfh3/*.bbmodel",
+    "models/block/bogey/dfh3/*.bbmodel"
+  ]
+}

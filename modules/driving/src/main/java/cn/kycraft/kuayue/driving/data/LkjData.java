@@ -4,6 +4,8 @@ import java.util.*;
 
 /** Project-owned railway data. Distances are metres, speeds km/h, grades per mille. */
 public final class LkjData {
+    /** Business identifiers must fit intact in a route display. */
+    public static final int MAX_SIGNAL_NUMBER = 32;
     private LkjData() {}
 
     public enum Direction {
@@ -15,10 +17,30 @@ public final class LkjData {
         }
     }
 
-    public enum LineDirection { UP, DOWN }
+    public enum LineDirection {
+        UP, DOWN;
 
-    /** One numbered journey, with independently surveyed directional entry paths. */
-    public record Journey(UUID id, int number, String name, UUID upRouteId, UUID downRouteId) {
+        /** Travel in the other direction along this physical line. */
+        public LineDirection opposite() { return this == UP ? DOWN : UP; }
+    }
+
+    /**
+     * A reverse journey uses its own two entries and refers to the normal journey by UUID.
+     * An unnumbered reverse is an editor draft. Its paths are omitted from the train files.
+     */
+    public record Journey(UUID id, int number, String name, UUID upRouteId, UUID downRouteId,
+            UUID reverseOf) {
+        /** Create a normal journey with either or both direction entries. */
+        public Journey(UUID id, int number, String name, UUID upRouteId, UUID downRouteId) {
+            this(id, number, name, upRouteId, downRouteId, null);
+        }
+
+        /** Whether this is the return entry of a pair. */
+        public boolean reverse() { return reverseOf != null; }
+
+        /** An empty reverse number keeps this journey on the work disk only. */
+        public boolean inactive() { return reverse() && number == 0; }
+
         public UUID routeId(LineDirection direction) {
             return direction == LineDirection.UP ? upRouteId : downRouteId;
         }
@@ -200,6 +222,14 @@ public final class LkjData {
                     connections, journeyId, lineDirection, lineId, lineName, tracks, combinations);
         }
 
+        /** Replace the distance mapping, leaving directional field measurements intact. */
+        public Route withMileage(List<Mileage> values) {
+            return new Route(id, number, name, length, direction, startStationId, endStationId,
+                    values, grades, limits, signals, stations, boundaries, neutralSections, curves,
+                    facilities, corrections, connections, journeyId, lineDirection, lineId, lineName,
+                    tracks, combinations);
+        }
+
         public Route withCombinations(List<CombinedChoice> values) {
             return new Route(id, number, name, length, direction, startStationId, endStationId,
                     mileage, grades, limits, signals, stations, boundaries, neutralSections, curves,
@@ -237,10 +267,26 @@ public final class LkjData {
         }
     }
 
+    /** Project-only ownership of a manually amended survey record, including a deletion. */
+    public record SurveyEdit(UUID route, SurveyField field, UUID recordId) {}
+
+    /** Interval series have no stable row IDs and are edited as a whole. */
+    public enum SurveyField {
+        LENGTH, DIRECTION, MILEAGE, GRADE, CURVE, SIGNAL, STATION, TRACK, CONNECTION
+    }
+
+    /** Editable project. Survey overrides and unnumbered reverse paths are never published to the train. */
     public record Project(
             UUID id, String name, String outputDirectory, List<Station> stations,
-            List<Route> routes, List<Journey> journeys) {
+            List<Route> routes, List<Journey> journeys, List<SurveyEdit> surveyEdits) {
+        /** Construct a project without manual survey overrides. */
+        public Project(UUID id, String name, String outputDirectory, List<Station> stations,
+                List<Route> routes, List<Journey> journeys) {
+            this(id, name, outputDirectory, stations, routes, journeys, List.of());
+        }
+
         public Project {
+            surveyEdits = List.copyOf(surveyEdits);
             stations = List.copyOf(stations);
             routes = List.copyOf(routes);
             journeys = List.copyOf(journeys);
@@ -262,6 +308,11 @@ public final class LkjData {
 
         public Optional<Journey> journey(UUID id) {
             return journeys.stream().filter(j -> j.id().equals(id)).findFirst();
+        }
+
+        /** The paired editor entry, including a reverse draft with no number. */
+        public Optional<Journey> reverseOf(UUID normal) {
+            return journeys.stream().filter(j -> normal.equals(j.reverseOf())).findFirst();
         }
 
         public Optional<Journey> journeyFor(UUID routeId) {
@@ -286,6 +337,23 @@ public final class LkjData {
 
         public Optional<Route> route(UUID id) {
             return routes.stream().filter(r -> r.id().equals(id)).findFirst();
+        }
+
+        /** Reverse running is independent of the coordinate ordering of the route file. */
+        public boolean reverse(Route route) {
+            return journeys.stream().anyMatch(j -> j.id().equals(route.journeyId()) && j.reverse());
+        }
+
+        /** A train can switch to the paired journey without changing its direction of travel. */
+        public Optional<UUID> pairedEntry(Route route) {
+            for (var j : journeys) {
+                if (route.journeyId().equals(j.reverseOf()))
+                    return Optional.ofNullable(j.routeId(route.lineDirection()));
+                if (j.id().equals(route.journeyId()) && j.reverse())
+                    return journeys.stream().filter(n -> n.id().equals(j.reverseOf()))
+                            .findFirst().map(n -> n.routeId(route.lineDirection()));
+            }
+            return Optional.empty();
         }
 
         public Optional<Journey> journey(int number) {

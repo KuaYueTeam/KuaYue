@@ -183,20 +183,54 @@ public final class LkjRuntime {
         boolean changed =
                 !route.id().equals(initialRoute)
                         || !st.id().equals(station);
-        initialRoute = route.id();
-        station = st.id();
-        length = lengthMeters;
         if (changed) {
+            var candidate = new LkjRuntime(data);
+            candidate.initialRoute = route.id();
+            candidate.station = st.id();
+            try {
+                candidate.build();
+            } catch (RuntimeException invalid) {
+                return Result.no("默认径路连接无效：" + invalid.getMessage());
+            }
+            initialRoute = route.id();
+            station = st.id();
             positioned = false;
             pieces.clear();
+            pieces.addAll(candidate.pieces);
+            pathRevision++;
+            cachedSignals = null;
+            cachedMarks = null;
+            cachedGrades = null;
             choices.clear();
             redSignals.clear();
             handledJoints.clear();
             history.clear();
+            position = distance = lastDisplacement = 0;
             previousTick = Long.MIN_VALUE;
-            build();
         }
+        length = lengthMeters;
         return Result.yes();
+    }
+
+    /** Validate the default path using exactly the same junction traversal as the host. */
+    public static void validatePath(LkjData.LoadedData data, UUID origin) {
+        var candidate = new LkjRuntime(data);
+        candidate.initialRoute = origin;
+        candidate.build();
+    }
+
+    LkjRuntime departureCandidate() {
+        var candidate = new LkjRuntime(data);
+        candidate.initialRoute = initialRoute;
+        candidate.station = station;
+        candidate.length = length;
+        candidate.choices.putAll(choices);
+        candidate.redSignals.addAll(redSignals);
+        candidate.pieces.addAll(pieces);
+        candidate.windows(automaticWindow, manualWindow);
+        candidate.pathRevision = pathRevision + 1;
+        candidate.notices = notices;
+        return candidate;
     }
 
     public Result start(long tick, double signedSpeed) {
@@ -533,7 +567,10 @@ public final class LkjRuntime {
     }
 
     List<LkjCurve.Target> targets(LkjCurve.Target cab, LkjCurve.Target underTrain) {
-        double horizon = Math.max(LkjConfig.previewDistanceMeters(), 4000.0);
+        return targets(cab, underTrain, Double.POSITIVE_INFINITY);
+    }
+
+    List<LkjCurve.Target> targets(LkjCurve.Target cab, LkjCurve.Target underTrain, double horizon) {
         var result = new ArrayList<LkjCurve.Target>();
         if (cab != null) result.add(cab);
         if (underTrain != null) result.add(underTrain);
@@ -563,22 +600,6 @@ public final class LkjRuntime {
                 result.add(new LkjCurve.Target("route_end", routeEnd, 0, true));
         }
         result.sort(Comparator.comparingDouble(LkjCurve.Target::routePositionMeters));
-        if (result.size() > LkjCurve.MAX_TARGETS) {
-            var stops = new ArrayList<LkjCurve.Target>();
-            var limits = new ArrayList<LkjCurve.Target>();
-            for (var target : result) {
-                if (target.speedKph() <= 0 || target == cab || target == underTrain) stops.add(target);
-                else limits.add(target);
-            }
-            var selected = new ArrayList<LkjCurve.Target>(LkjCurve.MAX_TARGETS);
-            int stopCount = Math.min(stops.size(), LkjCurve.MAX_TARGETS);
-            selected.addAll(stops.subList(0, stopCount));
-            int remaining = LkjCurve.MAX_TARGETS - selected.size();
-            if (remaining > 0)
-                selected.addAll(limits.subList(0, Math.min(limits.size(), remaining)));
-            selected.sort(Comparator.comparingDouble(LkjCurve.Target::routePositionMeters));
-            return List.copyOf(selected);
-        }
         return List.copyOf(result);
     }
 
@@ -780,6 +801,20 @@ public final class LkjRuntime {
             boolean positioned,
             Map<UUID, UUID> choices,
             Set<UUID> reds) {
+        var origin = data.route(routeId).orElseThrow();
+        if (!Double.isFinite(length) || length <= 0 || !Double.isFinite(position)
+                || !Double.isFinite(distance) || distance < 0
+                || origin.stations().stream().noneMatch(point -> point.stationId().equals(stationId)))
+            throw new IllegalArgumentException("无效的保存位置或始发站");
+        for (var entry : choices.entrySet())
+            if (data.routes().stream().flatMap(route -> route.connections().stream())
+                    .noneMatch(c -> c.id().equals(entry.getKey()) && c.choices().stream()
+                            .anyMatch(option -> option.id().equals(entry.getValue()))))
+                throw new IllegalArgumentException("无效的径路选择");
+        for (var red : reds)
+            if (data.routes().stream().flatMap(route -> route.signals().stream())
+                    .noneMatch(signal -> signal.id().equals(red)))
+                throw new IllegalArgumentException("无效的红灯信号机");
         this.initialRoute = routeId;
         this.station = stationId;
         this.length = length;

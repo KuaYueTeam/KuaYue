@@ -366,7 +366,7 @@ class Interlocking6502BugFixesTest {
         lines.add(lineNbt(upLine, "上行正线"));
 
         var doc = new CompoundTag();
-        doc.putInt("Version", SurveyDocumentCodec.VERSION);
+        doc.putInt("SchemaVersion", SurveyDocumentCodec.VERSION);
         doc.putUUID("SheetId", UUID.randomUUID());
         doc.putUUID("StationId", UUID.randomUUID());
         doc.putString("Name", name);
@@ -390,6 +390,13 @@ class Interlocking6502BugFixesTest {
             SurveyDocument east,
             String westCode,
             String eastCode) {
+        return intervalDoc(downEdge, upEdge, xStart, xEnd, downLine, upLine, west, east, westCode, eastCode, false);
+    }
+
+    private static SurveyDocument intervalDoc(
+            String downEdge, String upEdge, double xStart, double xEnd, UUID downLine,
+            UUID upLine, SurveyDocument west, SurveyDocument east, String westCode,
+            String eastCode, boolean split) {
         var down = new RailSpec(downEdge, downEdge + "_w", downEdge + "_e", xStart, xEnd, xStart, Z_IG, xEnd, Z_IG);
         var up = new RailSpec(upEdge, upEdge + "_w", upEdge + "_e", xStart, xEnd, xStart, Z_IIG, xEnd, Z_IIG);
         var rails = new ListTag();
@@ -402,6 +409,12 @@ class Interlocking6502BugFixesTest {
         gates.add(gateNbt(up, xStart, false, SignalKind.ENTRY, gateId(west, "S" + westCode), "S" + westCode, entryCfg, null));
         gates.add(gateNbt(up, xEnd, true, SignalKind.ENTRY, gateId(east, "XF" + eastCode), "XF" + eastCode, entryCfg, null));
         var ins = new ListTag();
+        if (split) {
+            ins.add(insulatorNbt(down, 440));
+            ins.add(insulatorNbt(down, 620));
+            gates.add(gateNbt(down, 620, true, SignalKind.BLOCK, UUID.randomUUID(), "620",
+                    SignalConfiguration.Preset.PASSING.configuration(), null));
+        }
         ins.add(insulatorNbt(down, xStart));
         ins.add(insulatorNbt(down, xEnd));
         ins.add(insulatorNbt(up, xStart));
@@ -425,7 +438,7 @@ class Interlocking6502BugFixesTest {
         lines.add(lineNbt(upLine, "上行正线"));
 
         var doc = new CompoundTag();
-        doc.putInt("Version", SurveyDocumentCodec.VERSION);
+        doc.putInt("SchemaVersion", SurveyDocumentCodec.VERSION);
         doc.putUUID("SheetId", UUID.randomUUID());
         doc.putString("Name", "区间");
         doc.putString("Dimension", DIM);
@@ -765,23 +778,21 @@ class Interlocking6502BugFixesTest {
                         .findFirst()
                         .orElseThrow();
 
-        // Joint [docA, docI] keeps stripped terminal anchor UUID for exchange, never Station B metadata or axle heads.
+        // Joint [docA, docI] keeps only the measured cut, never Station B metadata or axle heads.
         var jointEdits = new InterlockingProject.Edits();
         jointEdits.station.managedAreas.add(docA.id());
         jointEdits.station.managedAreas.add(docI.id());
         var jointA = Station6502.generate(
                 configure(new InterlockingProject(List.of(docA, docI), jointEdits), 0, profA), standard).project();
-        String jointDef = new String(
-                RelayPlanCodec.encode(new RelayPlan(jointA)).getByteArray("Definition"),
-                java.nio.charset.StandardCharsets.UTF_8);
+        String jointDef = DrawingFields.definition(RelayPlanCodec.encode(new RelayPlan(jointA)));
         assertTrue(jointDef.contains(tIdA.toString()));
-        assertTrue(jointDef.contains(tIdB.toString()), "co-managed [A, AB] needs stripped anchor UUID for B");
+        assertFalse(jointDef.contains(tIdB.toString()), "remote terminal must stay on its own sheet");
         assertFalse(jointDef.contains(docB.id().toString()));
         assertFalse(jointDef.contains(docB.stationId().toString()));
         assertFalse(jointDef.contains("石桥站"));
         assertFalse(jointDef.contains("东郊"));
 
-        // Pure interval AB codec round-trip succeeds with stripped anchors.
+        // Pure interval AB codec round-trip succeeds without terminal identities.
         var ivPlan = RelayPlanCodec.decode(RelayPlanCodec.encode(new RelayPlan(ivAB)));
         assertFalse(ivPlan.externalWrites.isEmpty());
         assertFalse(ivPlan.externalReads.isEmpty());
@@ -846,26 +857,24 @@ class Interlocking6502BugFixesTest {
                 RelayExchangeTest.installedPlant("A", rawPlanA, tIdA.toString()).save());
         var plantI = RelayPlant.load(
                 RelayExchangeTest.installedPlant("I", ivPlan, abDown).save());
-        plantA.field.bound.put(tIdA.toString(), new Object());
-        plantA.field.missing.clear();
-        plantI.field.bound.put(abDown, new Object());
-        plantI.field.missing.clear();
+        RelayExchangeTest.restoreField(plantA, plantI);
         for (var k : rawPlanA.terminals) {
             plantA.sim.endpoints.put(k, 0);
             stA.schema(k).initialFeedback().forEach((port, v) -> plantA.sim.input(k, port, Value.of(v)));
         }
         plantI.sim.endpoints.put(abDown, 0);
         plantI.sim.input(abDown, "占用", ON);
-        plantA.sim.input(sfa, "显示 U", ON);
-        plantA.sim.input(sfa, "显示 H", OFF);
-        var cutXb = ivAB.plan.signals.entrySet().stream()
-                .filter(e -> e.getValue().terminal() != null && e.getValue().terminal().id().equals(tIdB))
-                .findFirst().orElseThrow().getKey();
-        var cutSfa = ivAB.plan.signals.entrySet().stream()
-                .filter(e -> e.getValue().terminal() != null && e.getValue().terminal().id().equals(tIdA))
-                .findFirst().orElseThrow().getKey();
+        plantI.sim.input(abDown, "接收有效", OFF);
         RelayExchange.transfer(List.of(plantA, plantI));
         var headSfa = lxzFor(stA, sfa);
+        assertEquals(UNKNOWN, plantA.sim.inputs.getOrDefault(new Page(headSfa, "#arrived"), UNKNOWN),
+                "an abnormal track is not a train entering the first departure block");
+        plantI.sim.input(abDown, "接收有效", ON);
+        plantA.sim.input(sfa, "显示 U", ON);
+        plantA.sim.input(sfa, "显示 H", OFF);
+        var cutXb = cutForSite(ivAB, stB.plan.signals.get(xb).cutId());
+        var cutSfa = cutForSite(ivAB, stA.plan.signals.get(sfa).cutId());
+        RelayExchange.transfer(List.of(plantA, plantI));
         assertEquals(ON, plantA.sim.inputs.get(new Page(headSfa, "#arrived")),
                 "RelayPlant station must receive LQ1=ON from pure interval without comm modules");
         assertEquals(ON, plantI.sim.inputs.get(new Page(cutSfa, "显示 U")),
@@ -1021,18 +1030,16 @@ class Interlocking6502BugFixesTest {
         for (String dev : boundDevices) plant.bind(frame, dev);
         for (var s : plan.list) plant.sim.insert(s, true);
         var loaded = RelayPlant.load(plant.save());
-        for (String dev : boundDevices) loaded.field.bound.put(dev, new Object());
-        loaded.field.missing.clear();
         for (var k : plan.terminals) loaded.sim.endpoints.put(k, 0);
         return loaded;
     }
 
-    private static String cutForTerminal(InterlockingProject p, UUID terminalId) {
+    private static String cutForSite(InterlockingProject p, UUID cutId) {
         return p.plan.signals.entrySet().stream()
                 .filter(
                         e ->
-                                e.getValue().terminal() != null
-                                        && e.getValue().terminal().id().equals(terminalId))
+                                e.getValue().terminal() == null
+                                        && e.getValue().cutId().equals(cutId))
                 .findFirst()
                 .orElseThrow()
                 .getKey();
@@ -1093,6 +1100,7 @@ class Interlocking6502BugFixesTest {
         var plantA = loadBoundPlant("A", planA, List.of(tSfa.toString(), tSa.toString()));
         var plantB = loadBoundPlant("B", planB, List.of(tXb.toString(), tXfb.toString()));
         var plantI = loadBoundPlant("AB", planI, List.of(abDown, abUp));
+        RelayExchangeTest.restoreField(plantA, plantB, plantI);
         for (var k : planA.terminals)
             stA.schema(k).initialFeedback().forEach((port, v) -> plantA.sim.input(k, port, Value.of(v)));
         for (var k : planB.terminals)
@@ -1122,7 +1130,7 @@ class Interlocking6502BugFixesTest {
         assertEquals("L", plantI.sim.codes.get(abUp).get("上行"));
 
         // Conflicting DIR (both ends of ab_down claiming receiving simultaneously) forces ab_down to 无码 while ab_up stays L.
-        String cutSfa = cutForTerminal(ivAB, tSfa);
+        String cutSfa = cutForSite(ivAB, stA.plan.signals.get(sfa).cutId());
         plantI.sim.input(cutSfa, LinePorts.DIR_FEEDBACK, ON);
         plantI.sim.tick(5);
         assertEquals("无码", plantI.sim.codes.get(abDown).get("下行"));
@@ -1159,7 +1167,7 @@ class Interlocking6502BugFixesTest {
                                             r.channel().local() != null
                                                     && r.channel().local().port()
                                                             == ChannelKey.Port.DIR
-                                                    && !r.requireLinked())
+                                                    && r.requireLinked())
                             .count();
             long aspReads =
                     plan.externalReads.values().stream()
@@ -1170,7 +1178,7 @@ class Interlocking6502BugFixesTest {
                                                             != ChannelKey.Port.DIR
                                                     && r.requireLinked())
                             .count();
-            assertEquals(4, dirReads, "expected 4 DIR RX reads with requireLinked=false");
+            assertEquals(4, dirReads, "DIR loss cannot be substituted by the default running direction");
             assertEquals(32, aspReads, "expected 32 ASP_* RX reads with requireLinked=true");
             if (baseline == null) {
                 baseline = plan;
@@ -1219,20 +1227,16 @@ class Interlocking6502BugFixesTest {
         var planB = RelayPlanCodec.decode(RelayPlanCodec.encode(new RelayPlan(stB)));
 
         String jointDef =
-                new String(
-                        encodedJoint.getByteArray("Definition"),
-                        java.nio.charset.StandardCharsets.UTF_8);
-        String jointEditsJson =
-                new String(
-                        DesignFiles.edits(DesignFiles.decode(encodedJoint.getCompound("Source")).edits),
-                        java.nio.charset.StandardCharsets.UTF_8);
+                DrawingFields.definition(encodedJoint);
+        String jointEditFields =
+                DrawingFields.edits(DesignFiles.edits(DesignFiles.decode(encodedJoint.getCompound("Source")).edits));
         String sfa = signal(jointA, "SFA"), sa = signal(jointA, "SA");
         String xb = signal(stB, "XB"), xfb = signal(stB, "XFB");
         UUID tSfa = jointA.station.terminal(sfa).id(), tSa = jointA.station.terminal(sa).id();
         UUID tXb = stB.station.terminal(xb).id(), tXfb = stB.station.terminal(xfb).id();
 
-        assertTrue(jointDef.contains(tXb.toString()), "co-managed [A, AB] needs stripped anchor UUID for XB");
-        assertTrue(jointDef.contains(tXfb.toString()), "co-managed [A, AB] needs stripped anchor UUID for XFB");
+        assertFalse(jointDef.contains(tXb.toString()), "remote terminal must stay on its own sheet");
+        assertFalse(jointDef.contains(tXfb.toString()), "remote terminal must stay on its own sheet");
         for (String forbidden :
                 List.of(
                         farHeadId.toString(),
@@ -1243,7 +1247,7 @@ class Interlocking6502BugFixesTest {
                         "\"XB\"",
                         "\"XFB\"")) {
             assertFalse(jointDef.contains(forbidden), "leaked into Definition: " + forbidden);
-            assertFalse(jointEditsJson.contains(forbidden), "leaked into Edits: " + forbidden);
+            assertFalse(jointEditFields.contains(forbidden), "leaked into Edits: " + forbidden);
         }
 
         String abDown =
@@ -1256,6 +1260,7 @@ class Interlocking6502BugFixesTest {
                         .orElseThrow();
         var plantJoint = loadBoundPlant("A+AB", planJointA, List.of(tSfa.toString(), tSa.toString(), abDown));
         var plantB = loadBoundPlant("B", planB, List.of(tXb.toString(), tXfb.toString()));
+        RelayExchangeTest.restoreField(plantJoint, plantB);
         for (var k : planJointA.terminals)
             jointA.schema(k).initialFeedback().forEach((port, v) -> plantJoint.sim.input(k, port, Value.of(v)));
         for (var k : planB.terminals)
@@ -1296,5 +1301,75 @@ class Interlocking6502BugFixesTest {
                 "HB",
                 plantJoint.sim.codes.get(abDown).get("下行"),
                 "calling-on aspect H+B on B entry must cross boundary via ASP_HB and emit 下行=HB");
+    }
+
+    @Test
+    void aJointAloneDoesNotEndTheFirstDepartureBlock() {
+        UUID down = UUID.randomUUID(), up = UUID.randomUUID();
+        var west = doubleTrackStation("A", "甲", 0, down, up, "西", "乙", false, false, true, false);
+        var east = doubleTrackStation("B", "乙", 790, down, up, "甲", "东", false, false, true, false);
+        var doc = intervalDoc("ab_down", "ab_up", 290, 790, down, up, west, east, "A", "B", true);
+        var station = Station6502.generate(prepare(west, 0, Map.of("XA", autoFour(Use.IN),
+                "XFA", autoFour(Use.OUT), "SFA", autoFour(Use.OUT), "SA", autoFour(Use.IN))), standard).project();
+        var line = Station6502.generate(new InterlockingProject(List.of(doc),
+                new InterlockingProject.Edits()), standard).project();
+        var tracks = line.plan.of(InterlockingPlan.Kind.TRACK).stream()
+                .filter(id -> line.plan.devices.get(id).point().z == Z_IG)
+                .sorted(Comparator.comparingDouble(id -> line.plan.devices.get(id).point().x)).toList();
+        assertEquals(3, tracks.size());
+        var print = RelayPlanCodec.decode(RelayPlanCodec.encode(new RelayPlan(line)));
+        var id = station.station.terminal(signal(station, "SFA")).id();
+        var exit = signal(station, "SIA");
+        for (int occupied = 0; occupied < 3; occupied++) {
+            var a = new DesignTrial(station);
+            var i = new DesignTrial(line);
+            initTracks(a, station);
+            initTracks(i, line);
+            var ex = new RelayExchange();
+            var trials = List.of(a, i);
+            i.occupation(tracks.get(occupied), ON);
+            tickAll(ex, trials, 8);
+            openRoute(ex, trials, a, station, "SIA", "SFA");
+            assertEquals(Value.of(occupied == 2), a.get(exit, "开放"), "占用段 " + occupied);
+            var rx = ChannelKey.Direction.RX;
+            var values = ex.snapshot().values();
+            assertEquals(Value.of(occupied != 2), values.get(ChannelKey.terminal(DIM, id, ChannelKey.Port.LQ1, rx)));
+            assertEquals(ON, values.get(ChannelKey.terminal(DIM, id, ChannelKey.Port.JG1, rx)));
+        }
+        assertTrue(print.externalWrites.stream().anyMatch(w -> w.channel().local().port() == ChannelKey.Port.LQ2));
+
+        assertAutomaticIndications(station, line, east, tracks.getLast(), BlockEquipment.AUTO_FOUR);
+        var out = new Profile(LineLayout.DOUBLE, Use.OUT, BlockEquipment.AUTO_THREE,
+                Detection.TRACK_CIRCUIT, BlockMode.AUTOMATIC, false, false);
+        var three = Station6502.generate(prepare(west, 0, Map.of("XA", autoFour(Use.IN),
+                "XFA", autoFour(Use.OUT), "SFA", out, "SA", autoFour(Use.IN))), standard).project();
+        assertAutomaticIndications(three, line, east, tracks.getLast(), BlockEquipment.AUTO_THREE);
+    }
+
+    private void assertAutomaticIndications(InterlockingProject station, InterlockingProject line,
+                                            SurveyDocument east, String secondBlock, BlockEquipment type) {
+        var in = new Profile(LineLayout.DOUBLE, Use.IN, type, Detection.TRACK_CIRCUIT,
+                BlockMode.AUTOMATIC, false, false);
+        var exit = signal(station, "SIA");
+        var far = Station6502.generate(prepare(east, 790, Map.of("XB", in,
+                "XFB", autoFour(Use.OUT), "SFB", autoFour(Use.OUT), "SB", autoFour(Use.IN))), standard).project();
+        var a = new DesignTrial(station);
+        var b = new DesignTrial(far);
+        var i = new DesignTrial(line);
+        initTracks(a, station);
+        initTracks(b, far);
+        initTracks(i, line);
+        var trials = List.of(a, i, b);
+        var ex = new RelayExchange();
+        b.signal(far, signal(far, "XB"), List.of("H"));
+        tickAll(ex, trials, 12);
+        openRoute(ex, trials, a, station, "SIA", "SFA");
+        assertEquals(ON, a.get(exit, type == BlockEquipment.AUTO_FOUR ? "显示 LU" : "显示 L"), "two blocks to a closed entry");
+        b.signal(far, signal(far, "XB"), List.of("L"));
+        tickAll(ex, trials, 18);
+        assertEquals(ON, a.get(exit, "显示 L"), "open entry beyond two blocks");
+        i.occupation(secondBlock, ON);
+        tickAll(ex, trials, 18);
+        assertEquals(ON, a.get(exit, "显示 U"), "only the first block remains clear");
     }
 }

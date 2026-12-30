@@ -9,15 +9,16 @@ import cn.kycraft.lattice.Lattice;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceSystem;
 import cn.kycraft.lattice.create.content.train.event.PhysicalRailContactsEvent;
+import cn.kycraft.lattice.create.content.train.event.RailContactOwner;
 import cn.kycraft.lattice.create.content.train.graph.RailwayData;
 import cn.kycraft.lattice.create.content.train.graph.RailwayManager;
 import cn.kycraft.lattice.create.content.train.signal.CustomTrackSegment;
-import cn.kycraft.lattice.utils.ValueInspectionUtils;
 
 import net.minecraft.world.level.Level;
 
 import org.slf4j.Logger;
 
+import javax.annotation.Nullable;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.UUID;
@@ -28,14 +29,30 @@ public class BogeyCircuitConnectorDevice extends TrainDeviceSystem {
     private static final Logger LOGGER = LogUtils.getLogger();
     private final CircuitOccupancy occupancy = new CircuitOccupancy();
     private final Set<UUID> sweptThisTick = new LinkedHashSet<>();
+    private Set<UUID> lastLogged;
+    private int lastSampleTick = Integer.MIN_VALUE;
 
     public BogeyCircuitConnectorDevice(TrainDeviceManager manager) {
         super(manager);
     }
 
+    /** 仅由已提交的过轴回调调用。物理车沿用轮轨接触的归属，跳过影子车轮位扫描。 */
     public void recordSweptSegment(UUID segmentId) {
-        if (segmentId == null || !shouldCollect()) return;
-        sweptThisTick.add(segmentId);
+        if (segmentId == null) return;
+        var physical = physicalOwner();
+        if (physical != null) {
+            if (resolveSegment(segmentId) instanceof TrackCircuitSegment circuit)
+                circuit.recordSweep(physical);
+        } else if (shouldCollect()) {
+            sweptThisTick.add(segmentId);
+        }
+    }
+
+    @Nullable
+    protected RailContactOwner physicalOwner() {
+        Train train = manager == null ? null : manager.getTrain();
+        return train != null && !train.derailed && PhysicalRailContactsEvent.providesContactsFor(train)
+                ? RailContactOwner.create(train.id) : null;
     }
 
     public CircuitOccupancy occupancy() {
@@ -57,35 +74,52 @@ public class BogeyCircuitConnectorDevice extends TrainDeviceSystem {
     public void tick(Level level) {
         if (level != null) super.tick(level);
         if (level != null && level.isClientSide) return;
-        refreshAndApply();
-        if (LOGGER.isDebugEnabled()) {
-            Train train = this.manager == null ? null : this.manager.getTrain();
-            String key =
-                    getClass().getName()
-                            + "::"
-                            + (train == null ? "none" : train.id)
-                            + "::occupiedSegments";
-            ValueInspectionUtils.INSTANCE.print(
-                    key,
-                    occupancy.segments(),
-                    () -> LOGGER.debug("OccupiedSegments changed for {}: {}", key, occupancy.segments()));
+        if (sampleAndApply()) lastSampleTick = level == null ? 0 : level.getServer().getTickCount();
+        if (changedForDebug(LOGGER.isDebugEnabled())) {
+            Train train = manager == null ? null : manager.getTrain();
+            LOGGER.debug("OccupiedSegments changed for {}: {}", train == null ? null : train.id, lastLogged);
         }
     }
 
+    boolean changedForDebug(boolean enabled) {
+        if (!enabled) {
+            lastLogged = null;
+            return false;
+        }
+        if (occupancy.segments().equals(lastLogged)) return false;
+        lastLogged = Set.copyOf(occupancy.segments());
+        return true;
+    }
+
+    // 缺图时 Create 可能跳过整个设备 tick。只给本车上次成功采到的区段输入异常。
+    void checkSample(int tick) {
+        if (lastSampleTick == tick || occupancy.isEmpty() || !shouldCollect()) return;
+        occupancy.apply(this::resolveSegment, TrackCircuitSegment::markAbnormal);
+    }
+
+    /** 在列车初次收集信号时同步当前轮位。 */
     public void refreshAndApply() {
+        sampleAndApply();
+    }
+
+    private boolean sampleAndApply() {
         if (!shouldCollect()) {
             sweptThisTick.clear();
             occupancy.reseed(Set.of());
-        } else {
-            Set<UUID> collected = new LinkedHashSet<>(collectSegments());
-            if (!sweptThisTick.isEmpty()) {
-                collected.addAll(sweptThisTick);
-                sweptThisTick.clear();
-            }
-            occupancy.reseed(collected);
+            return false;
         }
-
+        var sampled = collectSegments();
+        if (sampled == null) return false;
+        if (sweptThisTick.isEmpty()) {
+            occupancy.reseed(sampled);
+        } else {
+            var combined = new LinkedHashSet<>(sampled);
+            combined.addAll(sweptThisTick);
+            occupancy.reseed(combined);
+            sweptThisTick.clear();
+        }
         occupancy.apply(this::resolveSegment, this::applyToCircuit);
+        return true;
     }
 
     protected boolean shouldCollect() {
@@ -95,6 +129,7 @@ public class BogeyCircuitConnectorDevice extends TrainDeviceSystem {
                 && !PhysicalRailContactsEvent.providesContactsFor(train);
     }
 
+    @Nullable
     protected Set<UUID> collectSegments() {
         Train train = this.manager == null ? null : this.manager.getTrain();
         return train == null ? Set.of() : TrainSignalCollector.collectOccupiedSegments(train);
