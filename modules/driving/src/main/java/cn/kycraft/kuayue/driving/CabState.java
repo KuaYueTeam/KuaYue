@@ -7,6 +7,13 @@ public final class CabState {
     public final DeviceInventory devices = new DeviceInventory(LAYOUT);
     public int power, direction = 1, brakeI, brakeD;
     public boolean engaged;
+    net.minecraft.nbt.CompoundTag key;
+
+    boolean keyed() { return key != null; }
+
+    boolean acceptsKey(boolean inserting, boolean occupied) {
+        return inserting ? !keyed() && !occupied : keyed();
+    }
     final CabPresentation.Desk desk = new CabPresentation.Desk();
 
     public boolean control(int handle, int value) {

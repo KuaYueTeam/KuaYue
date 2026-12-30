@@ -206,9 +206,9 @@ class RelayPersistenceValidationTest {
                         && e.getValue().channel().local().port() == ChannelKey.Port.FSJ)
                 .findFirst().orElseThrow();
         var pin = InterlockingProject.Page.parse(entry.getKey());
-        var driver = p.combinations.drivers.get(pin).getFirst();
+        var driver = pin;
         var graph = p.graph(driver);
-        int slot = graph.output().bindings.indexOf(pin.member());
+        int slot = 0;
         assertNotEquals(0, graph.output().sources.get(slot));
         graph.output().sources.set(slot, 0);
         p.edits.graphs.put(driver.id(), graph);
@@ -224,8 +224,8 @@ class RelayPersistenceValidationTest {
         fixed.wire(fixed.add(LogicGraph.Op.FALSE, "", "", 0, 0).id, fixed.output(), slot);
         draft.edits.graphs.put(driver.id(), fixed);
         var owner = draft.addGroup(cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.COMBINATION, "备用");
-        var spare = new InterlockingProject.Page(owner, "spare");
-        draft.edits.inputs.put(spare.id(), new CombinationTemplate.Input("spare", "备用", false, false, false));
+        var spare = new InterlockingProject.Page(owner, "#spare");
+        draft.edits.inputs.put(spare.id(), new CombinationTemplate.DigitalPort("spare", "备用", false, false, false));
         draft.edits.externalBindings.put(spare.id(), new InterlockingProject.ExternalBinding(
                 ChannelKey.device("minecraft:overworld", "spare", "X"), true, false, true, ""));
         draft.rebuild();

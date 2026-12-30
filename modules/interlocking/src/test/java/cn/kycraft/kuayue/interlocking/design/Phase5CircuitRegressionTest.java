@@ -286,19 +286,14 @@ class Phase5CircuitRegressionTest {
         String lxzX3 = instanceByName(p, "LXZ X3");
         String yxX = instanceByName(p, "YX X");
         for (var enemyOwner : List.of(dyWest, yxX)) {
-            var driverPages =
-                    p.combinations.drivers.getOrDefault(
-                            new InterlockingProject.Page(enemyOwner, "#enemy"), List.of());
-            assertFalse(driverPages.isEmpty(), p.name(enemyOwner) + " must have #enemy driver");
-            var enemyGraphs = driverPages.stream().map(p::graph).toList();
+            var enemy = p.combinations.connected(new InterlockingProject.Page(enemyOwner, "#enemy"));
+            assertNotNull(enemy, p.name(enemyOwner) + " must have #enemy driver");
             assertTrue(
-                    enemyGraphs.stream()
-                            .flatMap(g -> g.nodes.stream())
+                    enemy.nodes.stream()
                             .anyMatch(n -> n.op == LogicGraph.Op.READ && lxzS3.equals(n.target)),
                     p.name(enemyOwner) + " #enemy must read same-throat exit LXZ S3");
             assertTrue(
-                    enemyGraphs.stream()
-                            .flatMap(g -> g.nodes.stream())
+                    enemy.nodes.stream()
                             .noneMatch(n -> n.op == LogicGraph.Op.READ && lxzX3.equals(n.target)),
                     p.name(enemyOwner) + " #enemy must NOT read opposite-throat exit LXZ X3");
         }
@@ -329,7 +324,7 @@ class Phase5CircuitRegressionTest {
         var twoAspectExit = ExitLamps6502.adapt(byId.get("EXIT_LIGHT"), List.of("L", "H"), 2);
         var bindLxz =
                 twoAspectExit.graphs.values().stream()
-                        .filter(g -> g.output().op == LogicGraph.Op.BIND)
+                        .filter(g -> g.output().port.equals("#lamp"))
                         .findFirst()
                         .orElseThrow();
         assertTrue(

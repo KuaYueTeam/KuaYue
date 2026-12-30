@@ -155,7 +155,6 @@ class Interlocking6502BugFixesTest {
 
     private static CompoundTag routeNbt(
             UUID lineId,
-            String direction,
             RailSpec startRail,
             double startAt,
             long startKm,
@@ -166,7 +165,7 @@ class Interlocking6502BugFixesTest {
         var t = new CompoundTag();
         t.putUUID("Id", UUID.randomUUID());
         t.putUUID("Line", lineId);
-        t.putString("Direction", direction);
+        t.putBoolean("SingleTrack", false);
         t.putInt("Pass", 0);
         var s = startRail.pointTag(startAt);
         s.putUUID("Id", UUID.randomUUID());
@@ -358,8 +357,8 @@ class Interlocking6502BugFixesTest {
         upPath.add(legNbt(iigW.edge, ox + 50, ox + 0));
 
         var visits = new ListTag();
-        visits.add(routeNbt(downLine, "DOWN", igW, ox + 0, 10_000_000L + Math.round(ox * 1000), igE, ox + 290, 10_000_000L + Math.round((ox + 290) * 1000), downPath));
-        visits.add(routeNbt(upLine, "UP", iigE, ox + 290, 10_000_000L + Math.round((ox + 290) * 1000), iigW, ox + 0, 10_000_000L + Math.round(ox * 1000), upPath));
+        visits.add(routeNbt(downLine, igW, ox + 0, 10_000_000L + Math.round(ox * 1000), igE, ox + 290, 10_000_000L + Math.round((ox + 290) * 1000), downPath));
+        visits.add(routeNbt(upLine, iigE, ox + 290, 10_000_000L + Math.round((ox + 290) * 1000), iigW, ox + 0, 10_000_000L + Math.round(ox * 1000), upPath));
 
         var lines = new ListTag();
         lines.add(lineNbt(downLine, "下行正线"));
@@ -430,8 +429,8 @@ class Interlocking6502BugFixesTest {
         var upPath = new ListTag();
         upPath.add(legNbt(upEdge, xEnd, xStart));
         var visits = new ListTag();
-        visits.add(routeNbt(downLine, "DOWN", down, xStart, 10_290_000L, down, xEnd, 10_790_000L, dp));
-        visits.add(routeNbt(upLine, "UP", up, xEnd, 10_790_000L, up, xStart, 10_290_000L, upPath));
+        visits.add(routeNbt(downLine, down, xStart, 10_290_000L, down, xEnd, 10_790_000L, dp));
+        visits.add(routeNbt(upLine, up, xEnd, 10_790_000L, up, xStart, 10_290_000L, upPath));
 
         var lines = new ListTag();
         lines.add(lineNbt(downLine, "下行正线"));
@@ -656,7 +655,6 @@ class Interlocking6502BugFixesTest {
                             .filter(id -> (num + "号岔").equals(raw.edits.names.get(id)))
                             .findFirst()
                             .orElseThrow();
-            assertTrue(raw.edits.normal.containsKey(ptId), "edits.normal missing for " + num + "号岔");
             assertEquals(2, raw.plan.arms.get(ptId).size(), "arms size != 2 for " + num + "号岔");
         }
         var built = Station6502.generate(raw, standard).project();

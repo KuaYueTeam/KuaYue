@@ -31,9 +31,12 @@ final class ComputerDesk {
     private final Map<UUID, View> viewers = new LinkedHashMap<>();
     final DesktopGames games = new DesktopGames();
     private CompoundTag desktop = new CompoundTag();
+    private boolean powered;
+    private boolean shutDown;
     private long revision;
     private long application;
     private String foreground = "";
+    ComputerPreview preview;
     private String scanName = "";
     private int scanPage = -1;
 
@@ -49,8 +52,51 @@ final class ComputerDesk {
         if (page != null) scanPage = Math.max(-1, page);
     }
 
-    void enter(UUID player) { viewers.put(player, new View()); }
-    void leave(UUID player) { viewers.remove(player); }
+    void enter(UUID player) {
+        powered = true;
+        shutDown = false;
+        viewers.put(player, new View());
+    }
+
+    void powerOff() {
+        powered = false;
+        shutDown = true;
+        desktop = new CompoundTag();
+        games.follow(desktop);
+        viewers.clear();
+        revision++;
+        foreground("");
+    }
+
+    // Chunk observers get only the public face of the CRT. Never send a viewer attachment,
+    // user identity, typed text, disk entries or a window's private document to bystanders.
+    CompoundTag display() {
+        var result = new CompoundTag();
+        if (shutDown) result.putBoolean("Off", true);
+        if (!powered) return result;
+        result.putBoolean("Powered", true);
+        if (preview != null) result.putUUID("Screen", preview.id);
+        result.putBoolean("Booted", desktop.getBoolean("Booted"));
+        result.putBoolean("Create", desktop.getBoolean("Create"));
+        if (!desktop.getString("User").isEmpty()) {
+            result.putBoolean("Desktop", true);
+            result.putBoolean("Start", desktop.getBoolean("Start"));
+            result.putBoolean("Programs", desktop.getBoolean("Programs"));
+        }
+        return result;
+    }
+
+    // Reloading a running machine returns to logon without restoring an authenticated operator.
+    void restorePower(CompoundTag tag) {
+        powered = tag.getBoolean("Powered");
+        shutDown = tag.getBoolean("Off");
+        if (powered) desktop.putBoolean("Booted", true);
+    }
+
+    void leave(UUID player) {
+        viewers.remove(player);
+        if (preview != null) preview.leave(player);
+    }
     boolean watching(UUID player) { return viewers.containsKey(player); }
     Collection<UUID> viewers() { return List.copyOf(viewers.keySet()); }
     View view(UUID player) { return viewers.get(player); }
@@ -62,6 +108,7 @@ final class ComputerDesk {
     long application() { return application; }
     void foreground(String app) {
         foreground = app;
+        preview = app.isEmpty() ? null : new ComputerPreview();
         scanPage = -1;
         scanName = "";
         application++;
@@ -74,6 +121,7 @@ final class ComputerDesk {
         tag.putLong("Revision", revision);
         tag.putLong("Application", application);
         tag.putString("Foreground", foreground);
+        if (preview != null) tag.putUUID("Screen", preview.id);
         if (foreground.equals("SCANNER")) {
             tag.putString("ScanName", scanName);
             tag.putInt("ScanPage", scanPage);

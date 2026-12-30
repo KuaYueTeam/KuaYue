@@ -15,7 +15,15 @@ final class DesignTrialWorker {
             DesignTrial.Step step,
             DesignTrial.Snapshot snapshot,
             LogicGraph.Preview preview,
-            Throwable error) {}
+            Throwable error) {
+        boolean belongsTo(DesignTrial session, InterlockingProject document) {
+            return trial == session && project == document;
+        }
+
+        LogicGraph.Preview previewFor(InterlockingProject.Page page) {
+            return page != null && page.id().equals(pageId) ? preview : null;
+        }
+    }
 
     private static final ExecutorService EXECUTOR =
             Executors.newSingleThreadExecutor(

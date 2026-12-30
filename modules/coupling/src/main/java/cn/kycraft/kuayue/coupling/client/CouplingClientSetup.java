@@ -4,16 +4,23 @@ import cn.kycraft.kuayue.coupling.attachment.PortInteraction;
 import cn.kycraft.kuayue.coupling.device.CouplingDeviceSystem;
 import cn.kycraft.kuayue.coupling.network.TrainCouplingPayloads;
 
+import com.simibubi.create.AllItems;
+
 import dev.engine_room.flywheel.lib.model.baked.PartialModel;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.UUID;
 
 public final class CouplingClientSetup {
 
@@ -23,9 +30,28 @@ public final class CouplingClientSetup {
 
     private CouplingClientSetup() {}
 
+    // Vanilla handles use before LocalPlayer samples the sneak key and sends its update.
+    // Keep a fixed fitting on the vanilla block-use path, after that movement packet.
+    private record FixedClick(LocalPlayer player, BlockHitResult hit, UUID port, boolean sneak) {}
+    private static FixedClick afterMovement;
+
+    private static void finishInput(ClientTickEvent.Post event) {
+        var click = afterMovement;
+        afterMovement = null;
+        if (click == null) return;
+        var mc = Minecraft.getInstance();
+        if (mc.player != click.player() || mc.gameMode == null || mc.screen != null
+                || mc.player.isShiftKeyDown() != click.sneak()) return;
+        var current = LinkPreview.aim(mc, 1);
+        if (current == null || current.entity() != null || !current.port().id().equals(click.port())) return;
+        var hand = InteractionHand.MAIN_HAND;
+        if (mc.gameMode.useItemOn(mc.player, hand, click.hit()).shouldSwing()) mc.player.swing(hand);
+    }
+
     public static void register(IEventBus modEventBus) {
         modEventBus.addListener(CouplerOverlayHandler::registerGuiLayers);
         LinkPreview.register();
+        NeoForge.EVENT_BUS.addListener(CouplingClientSetup::finishInput);
         cn.kycraft.kuayue.coupling.client.diagnostics.TesterLayout.register();
         modEventBus.addListener(FittingRenderer::register);
         NeoForge.EVENT_BUS.addListener(VehicleEndRenderer::addStaticParts);
@@ -58,8 +84,11 @@ public final class CouplingClientSetup {
             }
             return;
         }
-        if (PortInteraction.accepts(mc.player.getMainHandItem())
-                && event.getHand() == InteractionHand.MAIN_HAND) {
+        if (event.getHand() != InteractionHand.MAIN_HAND) return;
+        var player = mc.player;
+        boolean sneaking = mc.options.keyShift.isDown();
+        boolean socketTool = PortInteraction.accepts(player.getMainHandItem());
+        if (socketTool || AllItems.WRENCH.isIn(player.getMainHandItem())) {
             var target = LinkPreview.aim(mc, 1);
             if (target != null) {
                 if (LinkPreview.pressed) {
@@ -67,26 +96,33 @@ public final class CouplingClientSetup {
                     event.setSwingHand(false);
                     return;
                 }
+                if (!socketTool && target.entity() != null) return;
                 LinkPreview.pressed = true;
-                if (target.entity() == null) return; // stationary block uses vanilla interaction
-                event.setCanceled(true);
-                event.setSwingHand(true);
-                PacketDistributor.sendToServer(
-                        new TrainCouplingPayloads.SocketRequest(target.fitting().port().id()));
+                var id = target.port().id();
+                if (target.entity() != null) {
+                    event.setCanceled(true);
+                    event.setSwingHand(true);
+                    PacketDistributor.sendToServer(new TrainCouplingPayloads.SocketRequest(id, sneaking));
+                } else if (player.isShiftKeyDown() != sneaking && mc.hitResult instanceof BlockHitResult hit) {
+                    event.setCanceled(true);
+                    event.setSwingHand(false);
+                    afterMovement = new FixedClick(player, hit, id, sneaking);
+                }
+                return;
             }
-            return;
+            if (socketTool) return;
         }
         CouplerOverlayHandler.AimedCouplerTarget aimed =
                 CouplerOverlayHandler.findAimedTarget(mc, 1.0f);
         if (aimed == null) {
             return;
         }
-        if (mc.player.isShiftKeyDown()) {
+        if (sneaking) {
             event.setCanceled(true);
             event.setSwingHand(true);
             float initialOffset = 0.0f;
             CouplingDeviceSystem device = CouplingDeviceSystem.get(aimed.train());
-            int idx = aimed.entity().carriageIndex;
+            int idx = aimed.carriageIndex();
             if (device != null && idx >= 0 && idx < device.getCarriages().size()) {
                 initialOffset = device.getCarriages().get(idx).heightOffset;
             }

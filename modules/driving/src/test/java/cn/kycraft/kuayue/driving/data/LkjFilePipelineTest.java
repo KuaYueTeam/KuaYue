@@ -63,7 +63,7 @@ class LkjFilePipelineTest {
                                         UUID.randomUUID(), FacilityKind.TUNNEL, "隧道", 700, 800)),
                         List.of(
                                 new Correction(
-                                        UUID.randomUUID(), sig, 498, Direction.FORWARD, true)),
+                                        UUID.randomUUID(), sig, 500, Direction.FORWARD, true)),
                         List.of());
         return new Project(
                 UUID.randomUUID(),
@@ -75,17 +75,36 @@ class LkjFilePipelineTest {
     }
 
     @Test
-    void threeCompressedFilesRoundTripLayersAndBatch() throws Exception {
+    void oldOffsetCorrectionMustBeReboundBeforeCompilation() throws Exception {
+        var tag = LkjDataCodec.writeProject(project());
+        var route = tag.getList("routes", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0);
+        route.getList("corrections", net.minecraft.nbt.Tag.TAG_COMPOUND).getCompound(0).putDouble("at", 498);
+        var stale = LkjDataCodec.readProject(tag);
+        var error = assertThrows(IllegalArgumentException.class, () -> LkjDataCodec.compile(stale));
+        assertTrue(error.getMessage().contains("校正位置须与信号机一致"));
+        var path = stale.routes().getFirst();
+        var record = LkjProjectEdits.rows(stale, path.id()).stream()
+                .filter(row -> row.kind() == LkjProjectEdits.Kind.CORRECTION).findFirst().orElseThrow();
+        var fixed = LkjProjectEdits.edit(stale, path.id(), record.kind(), record.index(),
+                LkjRecordSchema.displayFields(record.kind(), record.values()));
+        var result = LkjDataCodec.load(LkjDataCodec.compile(fixed));
+        assertTrue(result.valid());
+        assertEquals(500, result.data().routes().getFirst().corrections().getFirst().at());
+    }
+
+    @Test
+    void compressedFilesRoundTripLayersAndBatch() throws Exception {
         var p = project();
         var files = LkjDataCodec.compile(p);
         assertEquals(
-                LkjDataCodec.FILES, files.list().stream().map(WorkFiles.Entry::name).toList());
+                LkjDataCodec.OUTPUT_FILES, files.list().stream().map(WorkFiles.Entry::name).toList());
         for (var file : files.list()) {
             assertEquals(0x1f, Byte.toUnsignedInt(file.bytes()[0]));
             assertEquals(0x8b, Byte.toUnsignedInt(file.bytes()[1]));
         }
         var loaded = LkjDataCodec.load(files);
         assertTrue(loaded.valid(), loaded.issues().toString());
+        assertTrue(LkjDataCodec.loadGps(files, loaded.data()).orElseThrow().paths().isEmpty());
         assertEquals(p.routes(), loaded.data().routes());
         assertEquals(p.stations(), loaded.data().stations());
         var decoded = LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(p));
@@ -283,7 +302,7 @@ class LkjFilePipelineTest {
         var volume = new PathWorkVolume(UUID.randomUUID(), root);
         var service = new LkjProjectService(volume);
         service.compile("lkj/test/project.nbt", project());
-        assertEquals(3, volume.list("lkj/test/output").size());
+        assertEquals(4, volume.list("lkj/test/output").size());
         assertThrows(IOException.class, () -> volume.write("../escape", new byte[] {1}));
         assertThrows(IOException.class, () -> volume.read(root.resolve("absolute").toString()));
     }
@@ -296,7 +315,7 @@ class LkjFilePipelineTest {
                 LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.ROUTE, -1, java.util.Map.ofEntries(java.util.Map.entry("number", "2"), java.util.Map.entry("name", "分支"), java.util.Map.entry("length", "500"), java.util.Map.entry("direction", "FORWARD")));
         var branch = p.routes().getLast().id();
         p =
-                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.SIGNAL, -1, java.util.Map.ofEntries(java.util.Map.entry("number", "A"), java.util.Map.entry("kind", "BLOCK"), java.util.Map.entry("direction", "FORWARD"), java.util.Map.entry("at", "200"), java.util.Map.entry("station", "")));
+                LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.SIGNAL, -1, java.util.Map.ofEntries(java.util.Map.entry("number", "A"), java.util.Map.entry("kind", "BLOCK"), java.util.Map.entry("direction", "FORWARD"), java.util.Map.entry("at", "200"), java.util.Map.entry("station", ""), java.util.Map.entry("automatic", "false"), java.util.Map.entry("huAdvance", "DEFAULT")));
         p =
                 LkjProjectEdits.edit(p, id, LkjProjectEdits.Kind.CONNECTION, -1, java.util.Map.ofEntries(java.util.Map.entry("previousSignal", p.routes().getFirst().signals().stream().filter(sg -> sg.number().equals("A")).findFirst().orElseThrow().id().toString()), java.util.Map.entry("switchSignal", p.routes().getFirst().signals().stream().filter(sg -> sg.number().equals("S1")).findFirst().orElseThrow().id().toString()), java.util.Map.entry("kind", "BRANCH"), java.util.Map.entry("defaultNumber", "0")));
         p =

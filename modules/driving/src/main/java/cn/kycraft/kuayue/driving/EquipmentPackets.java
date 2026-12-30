@@ -2,8 +2,6 @@ package cn.kycraft.kuayue.driving;
 
 import cn.kycraft.kuayue.spi.ModuleService;
 
-import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
-
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -22,6 +20,7 @@ public final class EquipmentPackets {
         indicatorHandler.bind(handler);
     }
 
+    /** One starting position or a vacancy. The lock is shared by every row of the installed unit. */
     public record Slot(
             int slot,
             UUID device,
@@ -29,7 +28,7 @@ public final class EquipmentPackets {
             String title,
             DeviceRuntime.Status status,
             String selector,
-            boolean fixed) {
+            boolean locked) {
         public Slot(
                 int slot,
                 UUID device,
@@ -133,7 +132,7 @@ public final class EquipmentPackets {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        var registrar = event.registrar("4");
+        var registrar = event.registrar("5");
         registrar.playToClient(
                 Indicators.TYPE,
                 StreamCodec.of(EquipmentPackets::writeIndicators, EquipmentPackets::readIndicators),
@@ -157,19 +156,16 @@ public final class EquipmentPackets {
                                         b.readBoolean() ? b.readUUID() : null,
                                         b.readVarLong())),
                 (p, c) -> {
-                    if (c.player() instanceof ServerPlayer player
-                            && player.containerMenu instanceof ModularUIContainerMenu m
-                            && m.containerId == p.menu
-                            && m.uiHolder instanceof EquipmentMenu menu)
+                    var menu = EquipmentMenu.current(c.player(), p.menu);
+                    if (menu != null && c.player() instanceof ServerPlayer)
                         menu.action(p.action, p.slot, p.expected, p.request);
                 });
         registrar.playToClient(
                 View.TYPE,
                 StreamCodec.of(EquipmentPackets::write, EquipmentPackets::read),
                 (p, c) -> {
-                    if (c.player().containerMenu instanceof ModularUIContainerMenu m
-                            && m.containerId == p.menu
-                            && m.uiHolder instanceof EquipmentMenu menu) menu.view = p.state;
+                    var menu = EquipmentMenu.current(c.player(), p.menu);
+                    if (menu != null) menu.view = p.state;
                 });
     }
 
@@ -192,13 +188,13 @@ public final class EquipmentPackets {
             b.writeUtf(slot.status.message(), 256);
             b.writeVarLong(slot.status.activityTick());
             b.writeUtf(slot.selector, 64);
-            b.writeBoolean(slot.fixed);
+            b.writeBoolean(slot.locked);
         }
     }
 
     static View read(RegistryFriendlyByteBuf b) {
         int menu = b.readVarInt(), count = b.readVarInt();
-        if (count < 1 || count > 32) throw new IllegalArgumentException("Equipment rows");
+        if (count < 0 || count > 32) throw new IllegalArgumentException("Equipment rows");
         var rows = new ArrayList<String>();
         for (int i = 0; i < count; i++) rows.add(b.readUtf(256));
         count = b.readVarInt();

@@ -15,7 +15,7 @@ public final class SurveySnapshots {
     public static RailwaySnapshot.Area area(SurveyDocument source) {
         var doc =
                 source.routes().stream()
-                                .anyMatch(r -> r.service().direction() == RouteService.Direction.BOTH)
+                                .anyMatch(r -> r.service().singleTrack() && r.projectedSign == 0)
                         ? RouteMileage.orientAndProject(source)
                         : source.copy();
         return new RailwaySnapshot.Area(
@@ -36,6 +36,7 @@ public final class SurveySnapshots {
                                         new RailwaySnapshot.Stock(
                                                 s.id(), s.name(), s.point(), s.pending(), s.path()))
                         .toList(),
+                doc.centres().stream().map(SurveySnapshots::location).toList(),
                 doc.routes().stream()
                         .filter(r -> !r.path().isEmpty())
                         .map(r -> route(doc, r))
@@ -59,11 +60,11 @@ public final class SurveySnapshots {
                 route.endPoint(),
                 route.path(),
                 route.waypoints().stream().map(SurveySnapshots::location).toList(),
-                route.centres().stream().map(SurveySnapshots::location).toList(),
+                doc.centresOn(route.path()).stream().map(SurveySnapshots::location).toList(),
                 SurveyRoutes.mileageBreaks(route),
                 SurveyRoutes.mileage(doc, route),
                 route.mileage.stream()
-                        .map(m -> new RailwaySnapshot.Mark(location(m), m.millimetres))
+                        .map(m -> new RailwaySnapshot.Mark(location(m), m.millimetres, m.after))
                         .toList(),
                 route.references.stream()
                         .filter(r -> r.source != null)
@@ -82,17 +83,11 @@ public final class SurveySnapshots {
         var doc = document(part.document());
         for (var route : doc.routes) {
             RouteMileage.reverseInPlace(route);
-            var s = route.service;
-            route.service = new RouteService(s.line(), switch (s.direction()) {
-                case UP -> RouteService.Direction.DOWN;
-                case DOWN -> RouteService.Direction.UP;
-                case BOTH -> RouteService.Direction.BOTH;
-            }, s.pass());
         }
         var area = area(doc);
         var reversed = area.routes().stream().filter(r -> r.id().equals(part.source().id()))
                 .findFirst().orElseThrow();
-        return new RailwaySnapshot.Part(area, reversed);
+        return new RailwaySnapshot.Part(area, reversed, part.sheetId(), Optional.empty());
     }
 
     /** True when two selected surveys traverse the very same physical line in opposite order. */
@@ -148,9 +143,15 @@ public final class SurveySnapshots {
             stock.path = source.path();
             doc.stocks.add(stock);
         }
+        for (var centre : area.centres()) {
+            var point = new SurveyDocument.Located();
+            copyLocation(centre, point);
+            doc.centres.add(point);
+        }
         for (var source : area.routes()) {
             var route = new SurveyDocument.Route(source.service());
             route.id = source.id();
+            route.projectedSign = source.sign();
             route.adopted = new SurveyDocument.RoutePlan();
             route.adopted.start = new SurveyDocument.Waypoint(source.startPoint());
             route.adopted.end = new SurveyDocument.Waypoint(source.endPoint());
@@ -160,15 +161,11 @@ public final class SurveySnapshots {
                 copyLocation(via, point);
                 route.adopted.via.add(point);
             }
-            for (var centre : source.centres()) {
-                var point = new SurveyDocument.Located();
-                copyLocation(centre, point);
-                route.centres.add(point);
-            }
             for (var mark : source.marks()) {
                 var point = new SurveyDocument.MileageMark();
                 copyLocation(mark.location(), point);
                 point.millimetres = mark.millimetres();
+                point.after = mark.after();
                 route.mileage.add(point);
             }
             for (var reference : source.references()) {
@@ -222,6 +219,7 @@ public final class SurveySnapshots {
                                             .filter(r -> r.id().equals(p.source().id()))
                                             .findFirst()
                                             .orElseThrow(),
+                                    p.sheetId(),
                                     Optional.of(resolved.successors().getOrDefault(p.source().id(), Set.of())));
                         })
                 .toList();
@@ -231,13 +229,19 @@ public final class SurveySnapshots {
     public static boolean connects(RailwaySnapshot.Part last, RailwaySnapshot.Part next) {
         var a = last.source();
         var b = next.source();
-        if (!a.service().line().equals(b.service().line()) || a.service().direction() != b.service().direction()
+        boolean transfer = !a.service().line().equals(b.service().line());
+        if (transfer && (a.sign() == 0 || last.document().stationId() == null
+                || !last.sheetId().equals(next.sheetId())
+                || a.centres().stream().noneMatch(c -> PaperNetwork.matches(c.point(), a.endPoint()))
+                || b.centres().stream().noneMatch(c -> PaperNetwork.matches(c.point(), b.startPoint()))))
+            return false;
+        if (a.sign() != b.sign()
                 || !last.document().dimension().equals(next.document().dimension())
                 || !PaperNetwork.matches(a.endPoint(), b.startPoint())) return false;
         if (last.successors().isPresent() != next.successors().isPresent()) return false;
         if (last.successors().isPresent()) {
             if (!last.successors().get().contains(b.id())) return false;
-        } else if (a.service().pass() != b.service().pass()) return false;
+        } else if (!transfer && a.service().pass() != b.service().pass()) return false;
         var outgoing = a.path().getLast();
         var incoming = b.path().getFirst();
         return (outgoing.to() > outgoing.from()) == (incoming.to() > incoming.from());

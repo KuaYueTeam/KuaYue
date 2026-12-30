@@ -23,16 +23,17 @@ class Phase3SurveyRegressionTest {
         // Add a second route (pass=1) on both station sheets sharing the same interval
         for (var doc : docs) {
             if (doc.stationId() == null) continue;
-            var base = doc.routes().stream().filter(r -> r.service().direction() == RouteService.Direction.DOWN).findFirst().orElseThrow();
-            var second = new Route(new RouteService(line, RouteService.Direction.DOWN, 1));
+            var base = doc.routes().stream().filter(r -> r.service().line().equals(line)).findFirst().orElseThrow();
+            var second = new Route(new RouteService(line, true, 1));
             second.adopted = base.adopted.copy();
+            second.mileage.addAll(base.mileage());
             doc.routes.add(second);
         }
 
         var parts = SavedIntervalRoutes.parts(docs);
         var intervalParts =
                 parts.stream()
-                        .filter(p -> p.document().stationId() == null && p.source().service().direction() == RouteService.Direction.DOWN)
+                        .filter(p -> p.document().stationId() == null && p.source().sign() > 0)
                         .toList();
         assertEquals(2, intervalParts.size());
         assertNotEquals(

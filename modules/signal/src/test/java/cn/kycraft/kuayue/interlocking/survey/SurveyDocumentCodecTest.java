@@ -43,7 +43,7 @@ class SurveyDocumentCodecTest {
         stock.path = List.of(new Leg("edge", 20, 70));
         stock.alongTangent = true;
         d.stocks.add(stock);
-        var route = new Route(new RouteService(line, RouteService.Direction.UP, 2));
+        var route = new Route(new RouteService(line, false, 2));
         d.routes.add(route);
         route.adopted = new RoutePlan();
         route.adopted.start = new Waypoint(rail.point(0));
@@ -66,7 +66,7 @@ class SurveyDocumentCodecTest {
         route.mileage.add(mark);
         var centre = new Located(rail.point(60));
         centre.name = "站中心";
-        route.centres.add(centre);
+        d.centres.add(centre);
         var source = new MileageSource();
         source.point = rail.point(30);
         source.visit = route.id;
@@ -84,7 +84,6 @@ class SurveyDocumentCodecTest {
         d.selection.line = line;
         d.selection.route = route.id;
         d.selection.filter = line;
-        d.selection.direction = RouteService.Direction.UP;
         d.selection.pass = 2;
         d.selection.page = 7;
         d.selection.pageCount = 9;

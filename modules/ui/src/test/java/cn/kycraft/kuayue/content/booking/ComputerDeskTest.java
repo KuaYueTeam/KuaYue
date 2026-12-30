@@ -9,6 +9,92 @@ import org.junit.jupiter.api.Test;
 
 class ComputerDeskTest {
     @Test
+    void pictureBelongsToOneOpeningAndStaysOffTheDiskAndDesktopChannel() {
+        var desk = new ComputerDesk();
+        var player = UUID.randomUUID();
+        desk.enter(player);
+        desk.foreground("kuayue:design");
+        UUID screen = desk.display().getUUID("Screen");
+        var image = new byte[ComputerPreview.BYTES];
+        assertTrue(desk.preview.publish(player, 10, image));
+        var tag = new CompoundTag();
+        desk.write(player, tag);
+        assertEquals(screen, tag.getUUID("Screen"));
+        assertFalse(desk.display().contains("Pixels"));
+        assertFalse(tag.contains("Pixels"));
+        desk.leave(player);
+        assertArrayEquals(image, desk.preview.pixels());
+        desk.foreground("");
+        assertNull(desk.preview);
+        assertFalse(desk.display().hasUUID("Screen"));
+        desk.foreground("kuayue:design");
+        assertNotEquals(screen, desk.display().getUUID("Screen"));
+        assertNull(desk.preview.pixels());
+        desk.powerOff();
+        assertNull(desk.preview);
+    }
+
+    @Test
+    void oneWriterAtATimeAndNoBroadcastForRepeatedFrames() {
+        var preview = new ComputerPreview();
+        var first = UUID.randomUUID();
+        var second = UUID.randomUUID();
+        var image = new byte[ComputerPreview.BYTES];
+        var changed = image.clone();
+        changed[0] = 67;
+        assertFalse(preview.publish(first, 1, new byte[image.length - 1]));
+        assertFalse(preview.publish(first, 1, new byte[image.length + 1]));
+        assertTrue(preview.publish(first, 1, image));
+        assertFalse(preview.publish(first, 3, changed));
+        assertFalse(preview.publish(second, 12, changed));
+        assertFalse(preview.publish(first, 41, image.clone()));
+        assertFalse(preview.publish(second, 65, changed));
+        assertTrue(preview.publish(second, 102, changed));
+        preview.leave(second);
+        assertTrue(preview.publish(first, 108, image));
+    }
+
+    @Test
+    void monitorStaysOnWhenTheOperatorLeavesAndOnlyExplicitShutdownPowersItOff() {
+        var desk = new ComputerDesk();
+        var operator = UUID.randomUUID();
+        desk.enter(operator);
+        var state = new CompoundTag();
+        state.putBoolean("Booted", true);
+        state.putString("User", "操作员");
+        state.putBoolean("Start", true);
+        var windows = new ListTag();
+        var editor = window("notepad");
+        editor.putString("Text", "未保存文档");
+        windows.add(editor);
+        state.put("Windows", windows);
+        desk.apply(DesktopCommands.between(new CompoundTag(), state));
+        desk.leave(operator);
+
+        var display = desk.display();
+        assertTrue(desk.viewers().isEmpty());
+        assertTrue(display.getBoolean("Desktop"));
+        assertTrue(display.getBoolean("Start"));
+        assertFalse(display.contains("User"));
+        assertFalse(display.contains("Windows"));
+        assertFalse(display.contains("View"));
+        assertFalse(display.toString().contains("未保存文档"));
+
+        var reloaded = new ComputerDesk();
+        reloaded.restorePower(display);
+        assertTrue(reloaded.display().getBoolean("Booted"));
+        assertFalse(reloaded.display().getBoolean("Desktop"));
+        desk.enter(operator);
+        desk.powerOff();
+        assertTrue(desk.viewers().isEmpty());
+        assertTrue(desk.display().getBoolean("Off"));
+        desk.enter(operator);
+        assertFalse(desk.display().getBoolean("Off"));
+        assertFalse(desk.display().getBoolean("Booted"));
+        assertTrue(snapshot(desk, operator).isEmpty());
+    }
+
+    @Test
     void scannerEditsComposeForLateViewersAndEndWithTheApplication() {
         var a = new ComputerDesk();
         var b = new ComputerDesk();

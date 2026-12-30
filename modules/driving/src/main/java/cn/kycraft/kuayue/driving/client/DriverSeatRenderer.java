@@ -72,14 +72,7 @@ public final class DriverSeatRenderer implements BlockEntityRenderer<DriverSeatB
     }
 
     private static void draw(Object owner, Matrix4f matrix, BlockState state) {
-        matrix.translate(.5f, 0, .5f)
-                .rotateY(
-                        (float)
-                                java.lang.Math.toRadians(
-                                        state.getValue(DriverSeatBlock.FACING).toYRot()))
-                // Bedrock chair centers are at x=±11/16, z=-4/16. Center the pair
-                // on the block anchor used by both stationary and moving passengers.
-                .translate(0, 0, .25f);
+        matrix.mul(DriverStationPose.local(state.getValue(DriverSeatBlock.FACING), 0));
         var old = MODELS.get(owner);
         var handle =
                 old == null
@@ -114,12 +107,6 @@ public final class DriverSeatRenderer implements BlockEntityRenderer<DriverSeatB
     }
 
     public static void moving(MovementContext context, ContraptionMatrices matrices) {
-        var p = context.localPos;
-        draw(
-                context,
-                new Matrix4f(matrices.getWorld())
-                        .mul(matrices.getModel().last().pose())
-                        .translate(p.getX(), p.getY(), p.getZ()),
-                context.state);
+        draw(context, DriverStationPose.actor(matrices), context.state);
     }
 }

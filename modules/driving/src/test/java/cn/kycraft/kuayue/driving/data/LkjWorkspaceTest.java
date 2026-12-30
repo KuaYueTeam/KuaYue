@@ -4,7 +4,12 @@ import static cn.kycraft.kuayue.driving.data.LkjWorkspace.Operation.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import cn.kycraft.kuayue.driving.LkjRuntime;
+import cn.kycraft.kuayue.driving.editor.LkjWorkspaceClient;
+import cn.kycraft.kuayue.driving.workspace.LkjWorkspaceCodec;
+import cn.kycraft.kuayue.interlocking.survey.LkjSurveyImportTest;
 import cn.kycraft.kuayue.interlocking.survey.SurveyDocument;
+import cn.kycraft.kuayue.interlocking.survey.SurveyFixtures;
 import cn.kycraft.kuayue.storage.*;
 
 import net.minecraft.network.chat.contents.TranslatableContents;
@@ -92,6 +97,456 @@ class LkjWorkspaceTest {
                         List.of(values),
                         null,
                         null));
+    }
+
+    private static LkjWorkspace.Request choices(LkjWorkspace.Snapshot review,
+            List<LkjSurveyUpdate.Decision> decisions) {
+        var sent = new ArrayList<LkjWorkspace.Request>();
+        var client = new LkjWorkspaceClient(sent::add);
+        client.accept(review);
+        client.applySurvey(review, decisions);
+        return LkjWorkspaceCodec.readRequest(LkjWorkspaceCodec.writeRequest(sent.getFirst()));
+    }
+
+    private static void applyProposed(LkjWorkspace workspace) {
+        var view = workspace.snapshot();
+        workspace.execute(choices(view, view.surveyRows().stream().map(LkjSurveyUpdate.Row::proposed).toList()));
+        assertFalse(workspace.snapshot().failed(), () -> workspace.snapshot().status().getString());
+    }
+
+    private static LkjWorkspace.Request confirm(LkjWorkspace.Snapshot view, Map<Integer, Integer> selected) {
+        var requests = new ArrayList<LkjWorkspace.Request>();
+        var client = new LkjWorkspaceClient(requests::add);
+        client.accept(view);
+        client.confirmJourneys(view, selected);
+        return LkjWorkspaceCodec.readRequest(LkjWorkspaceCodec.writeRequest(requests.getFirst()));
+    }
+
+    @Test
+    void completeJourneyReviewCanBeDismissedRetriedConfirmedAndUndoneIndependently() {
+        var host = new Host();
+        host.drawings = LkjSurveyImportTest.papers(3);
+        var w = new LkjWorkspace(host, false);
+        act(w, 1, SURVEY_PREVIEW);
+        applyProposed(w);
+        var first = w.snapshot();
+        assertEquals(1, first.plan().proposals().size());
+        assertTrue(w.dismiss(first.sequence()));
+        assertTrue(w.snapshot().project().journeys().isEmpty());
+        w.execute(confirm(first, Map.of(0, 1)));
+        assertTrue(w.snapshot().conflict());
+        act(w, 2, FIND_JOURNEYS);
+        var stale = w.snapshot();
+        act(w, 3, FIND_JOURNEYS);
+        w.execute(confirm(stale, Map.of(0, 1)));
+        assertTrue(w.snapshot().conflict());
+        assertEquals(first.project(), w.snapshot().project());
+        act(w, 4, FIND_JOURNEYS);
+        w.execute(confirm(w.snapshot(), Map.of(0, 1)));
+        assertFalse(w.snapshot().failed(), () -> w.snapshot().status().getString());
+        assertEquals(2, w.snapshot().project().journeys().size());
+        assertTrue(w.snapshot().plan().turns().isEmpty());
+        act(w, 5, FIND_JOURNEYS);
+        assertTrue(w.snapshot().plan().proposals().isEmpty());
+        act(w, 6, UNDO);
+        assertEquals(first.project(), w.snapshot().project());
+    }
+
+    private static void refresh(LkjWorkspace w, UUID normal, long request) {
+        act(w, request, IMPORT_OPTIONS);
+        var pair = w.snapshot().plan().adopted().get(normal);
+        w.execute(new LkjWorkspace.Request(request + 1, w.snapshot().revision(), IMPORT, normal,
+                List.of(pair.up().toString(), pair.down().toString(), ""), null, null));
+        assertFalse(w.snapshot().failed(), () -> w.snapshot().status().getString());
+        if (w.snapshot().plan().conflicts().isEmpty()) assertEquals(normal, w.snapshot().plan().focus());
+    }
+
+    @Test
+    void drawingReadsOnlyAdoptedRailsAndExplicitLinksAreOneUndoableRevision() {
+        var host = new Host();
+        host.drawings = SurveyFixtures.papers(true);
+        var w = new LkjWorkspace(host, false);
+        act(w, 1, SURVEY_PREVIEW);
+        applyProposed(w);
+        var options = w.snapshot().plan().proposals();
+        var first = options.getFirst();
+        var second = java.util.stream.IntStream.range(1, options.size())
+                .filter(i -> options.get(i).pair().up().equals(first.pair().up())).findFirst().orElseThrow();
+        w.execute(confirm(w.snapshot(), Map.of(0, 1, second, 1)));
+        var originals = w.project.journeys().stream().filter(j -> !j.reverse()).toList();
+        var route = w.project.route(originals.getFirst().downRouteId()).orElseThrow();
+        var target = w.project.route(originals.getLast().downRouteId()).orElseThrow();
+        var exit = LkjBranches.exits(route, route.startStationId()).getFirst();
+        var targetExit = LkjBranches.exits(target, target.startStationId()).getFirst();
+        var saved = w.project.withLibrary(List.of());
+        w.project = saved;
+        var rev = w.snapshot().revision();
+        w.execute(new LkjWorkspace.Request(4, rev, LINE_MAP, route.id(), List.of(), null, null));
+        assertFalse(w.snapshot().failed());
+        assertEquals(rev, w.snapshot().revision());
+        assertEquals(Set.of(route.id()), w.snapshot().plan().lines().keySet());
+        var sent = new ArrayList<LkjWorkspace.Request>();
+        var client = new LkjWorkspaceClient(sent::add);
+        client.accept(w.snapshot());
+        client.link(route.id(), rev, exit.id(), target.id(), targetExit.id(), 5);
+        client.link(route.id(), rev, exit.id(), target.id(), targetExit.id(), 0);
+        w.execute(LkjWorkspaceCodec.readRequest(LkjWorkspaceCodec.writeRequest(sent.removeFirst())));
+        assertFalse(w.snapshot().failed(), () -> w.snapshot().status().getString());
+        assertTrue(w.snapshot().plan().lines().isEmpty());
+        assertEquals(rev + 1, w.snapshot().revision());
+        var added = w.project.route(route.id()).orElseThrow().connections().getFirst();
+        assertEquals(List.of(0, 5), added.choices().stream().map(LkjData.Choice::number).toList());
+        assertEquals(targetExit.id(), added.choices().getLast().targetSignalId());
+        w.execute(sent.removeFirst());
+        assertTrue(w.snapshot().conflict());
+        act(w, 5, UNDO);
+        assertEquals(saved, w.project);
+        client.link(route.id(), w.snapshot().revision(), exit.id(), target.id(), targetExit.id(), 0);
+        w.execute(sent.removeFirst());
+        assertFalse(w.snapshot().failed());
+        assertEquals(LkjData.ChoiceKind.TRANSFER, w.project.route(route.id()).orElseThrow().connections().getFirst().kind());
+    }
+
+    @Test
+    void dismissedOrSupersededSignalQuestionsCannotChangeTheJourneyAndUndoRestoresItsOwnDrawing() {
+        var host = new Host();
+        var w = new LkjWorkspace(host, false);
+        host.drawings = LkjSurveyImportTest.papers();
+        act(w, 1, SURVEY_PREVIEW);
+        applyProposed(w);
+        w.execute(confirm(w.snapshot(), Map.of(0, 1)));
+        var normal = w.project.journeys().getFirst().id();
+        LkjSurveyImportTest.removeBlock(host.drawings.getFirst());
+        act(w, 2, SURVEY_PREVIEW);
+        applyProposed(w);
+        var before = w.project;
+        long revision = w.snapshot().revision();
+        refresh(w, normal, 3);
+        assertEquals(1, w.snapshot().plan().conflicts().size());
+        assertEquals(revision, w.snapshot().revision());
+        assertSame(before, w.project);
+        var stale = w.snapshot();
+        assertTrue(w.dismiss(stale.sequence()));
+        var sent = new ArrayList<LkjWorkspace.Request>();
+        var client = new LkjWorkspaceClient(sent::add);
+        client.resolveSignals(stale, List.of(true));
+        w.execute(sent.removeFirst());
+        assertTrue(w.snapshot().conflict());
+        refresh(w, normal, 5);
+        client.resolveSignals(w.snapshot(), List.of(true));
+        refresh(w, normal, 7);
+        w.execute(sent.removeFirst());
+        assertTrue(w.snapshot().conflict());
+        assertSame(before, w.project);
+        refresh(w, normal, 9);
+        client.resolveSignals(w.snapshot(), List.of(false));
+        w.execute(LkjWorkspaceCodec.readRequest(LkjWorkspaceCodec.writeRequest(sent.removeFirst())));
+        assertFalse(w.snapshot().failed());
+        assertEquals(revision + 1, w.snapshot().revision());
+        assertEquals(normal, w.snapshot().plan().focus());
+        assertTrue(w.project.routes().stream().flatMap(r -> r.signals().stream())
+                .anyMatch(s -> "T0".equals(s.number()) && s.sourceSignalId() == null));
+        act(w, 11, UNDO);
+        assertEquals(before, w.project);
+    }
+
+    @Test
+    void oldPathCanTurnIntoNewJourneyOnlyAfterSeparateConsentAndRepeatedUpdatesSkipExistingChoices()
+            throws Exception {
+        var host = new Host();
+        host.drawings = SurveyFixtures.papers(true);
+        var w = new LkjWorkspace(host, false);
+        act(w, 1, SURVEY_PREVIEW);
+        applyProposed(w);
+        act(w, 2, IMPORT_OPTIONS);
+        var paths = w.snapshot().importOptions();
+        var up = paths.stream().filter(o -> o.direction() == LkjData.LineDirection.UP).findFirst().orElseThrow();
+        var down = paths.stream().filter(o -> o.direction() == LkjData.LineDirection.DOWN && o.length() == 300)
+                .findFirst().orElseThrow();
+        act(w, 3, IMPORT, up.id().toString(), down.id().toString(), "直通");
+        assertTrue(w.snapshot().plan().turns().isEmpty());
+        var original = w.snapshot().project();
+        var source = original.journeys().getFirst();
+        act(w, 4, FIND_JOURNEYS);
+        var proposals = w.snapshot().plan().proposals();
+        int index = java.util.stream.IntStream.range(0, proposals.size())
+                .filter(i -> proposals.get(i).pair().up().equals(up.id())).findFirst().orElseThrow();
+        w.execute(confirm(w.snapshot(), Map.of(index, 1)));
+        var created = w.snapshot();
+        assertFalse(created.failed(), () -> created.status().getString());
+        assertEquals(1, created.plan().turns().size());
+        var turn = created.plan().turns().getFirst();
+        assertEquals(source.downRouteId(), turn.owner());
+        assertEquals(created.project().journey(created.plan().focus()).orElseThrow().downRouteId(), turn.target());
+        assertEquals(1, turn.number());
+        assertEquals(original.route(turn.owner()), created.project().route(turn.owner()));
+        w.dismiss(created.sequence());
+        assertEquals(created.project(), w.snapshot().project());
+        w.execute(confirm(created, Map.of(0, 7)));
+        assertTrue(w.snapshot().conflict());
+        refresh(w, created.plan().focus(), 5);
+        var review = w.snapshot();
+        assertEquals(2, review.plan().turns().size());
+        int forward = review.plan().turns().indexOf(turn);
+        assertTrue(forward >= 0);
+        w.execute(confirm(review, Map.of(forward, 7)));
+        assertFalse(w.snapshot().failed(), () -> w.snapshot().status().getString());
+        var result = w.snapshot().project();
+        var connection = result.route(turn.owner()).orElseThrow().connections().getFirst();
+        assertEquals(turn.exit(), connection.switchSignalId());
+        assertEquals(List.of(0, 7), connection.choices().stream().map(LkjData.Choice::number).toList());
+        assertEquals(turn.target(), connection.choices().getLast().routeId());
+        assertEquals(40, connection.choices().getLast().entryAt());
+        assertEquals(created.project().survey(), result.survey());
+        assertEquals(result, LkjDataCodec.decodeProject(LkjDataCodec.encodeProject(result)));
+        var data = new LkjData.LoadedData(result.id(), result.stations(), result.routes(), result.journeys());
+        var runtime = new LkjRuntime(data);
+        var start = result.stations().stream().filter(s -> s.id().equals(host.drawings.getFirst().stationId()))
+                .findFirst().orElseThrow();
+        assertTrue(runtime.configure(source.number(), start.number(), 10, LkjData.LineDirection.DOWN).accepted());
+        // Start aligned on the exit and back up one metre into its branch selection window.
+        assertTrue(runtime.start(0, -20).accepted());
+        runtime.speed(1, -20);
+        assertEquals(39, runtime.position());
+        assertEquals(turn.owner(), runtime.pieces().getLast().routeId());
+        assertTrue(runtime.choose(LkjData.ChoiceKind.BRANCH, 7).accepted());
+        assertEquals(40, runtime.pieces().getFirst().end());
+        assertEquals(40, runtime.pieces().getLast().entry());
+        assertEquals(turn.target(), runtime.pieces().getLast().routeId());
+        assertTrue(runtime.choose(LkjData.ChoiceKind.BRANCH, 0).accepted());
+        assertEquals(turn.owner(), runtime.pieces().getLast().routeId());
+        var target = result.route(turn.target()).orElseThrow();
+        var exit = target.signals().stream().filter(signal -> signal.id().equals(turn.exit())).findFirst().orElseThrow();
+        var moved = LkjProjectEdits.edit(result, target.id(), LkjProjectEdits.Kind.SIGNAL, target.signals().indexOf(exit),
+                Map.of("number", exit.number(), "kind", "EXIT", "direction", exit.direction().name(),
+                        "at", "43", "station", exit.stationId().toString(), "automatic", "false", "huAdvance", "DEFAULT"));
+        assertEquals(exit.id(), connection.choices().getLast().targetSignalId());
+        assertTrue(LkjValidator.check(moved).stream().anyMatch(i -> i.message().contains("接入位置已改变")));
+        refresh(w, source.id(), 7);
+        assertEquals(1, w.snapshot().plan().turns().size());
+        assertNotEquals(turn.owner(), w.snapshot().plan().turns().getFirst().owner());
+        act(w, 9, UNDO);
+        act(w, 10, UNDO);
+        assertEquals(review.project(), w.snapshot().project());
+    }
+
+    @Test
+    void firstBatchWaitsForAnUpdateAndThenComparesTheAdoptedPathsWithoutAnyLibrary() {
+        var host = new Host();
+        host.drawings = SurveyFixtures.papers(true);
+        var w = new LkjWorkspace(host, false);
+        act(w, 1, SURVEY_PREVIEW);
+        applyProposed(w);
+        var rows = w.snapshot().plan().proposals();
+        int second = java.util.stream.IntStream.range(1, rows.size())
+                .filter(i -> rows.get(i).pair().up().equals(rows.getFirst().pair().up())).findFirst().orElseThrow();
+        w.execute(confirm(w.snapshot(), Map.of(0, 1, second, 1)));
+        assertFalse(w.snapshot().failed());
+        assertTrue(w.snapshot().plan().turns().isEmpty());
+        var batch = w.snapshot().project();
+        var id = batch.journeys().getFirst().id();
+        refresh(w, id, 2);
+        var turns = w.snapshot().plan().turns();
+        assertEquals(2, turns.size());
+        assertEquals(turns, LkjBranchDiscovery.find(batch.withLibrary(List.of()), Set.of(id), false));
+        w.execute(confirm(w.snapshot(), Map.of(0, 3, 1, 3)));
+        assertFalse(w.snapshot().failed());
+        refresh(w, id, 4);
+        assertTrue(w.snapshot().plan().turns().isEmpty());
+    }
+
+    @Test
+    void sharedPrefixAndDifferentJourneyLengthsAreNotTurnOpportunities() {
+        var host = new Host();
+        host.drawings = LkjSurveyImportTest.papers(3);
+        var w = new LkjWorkspace(host, false);
+        act(w, 1, SURVEY_PREVIEW);
+        applyProposed(w);
+        w.execute(confirm(w.snapshot(), Map.of(0, 1)));
+        act(w, 2, IMPORT_OPTIONS);
+        var options = w.snapshot().importOptions();
+        var up = options.stream().filter(o -> o.direction() == LkjData.LineDirection.UP && o.length() == 300)
+                .findFirst().orElseThrow();
+        var down = options.stream().filter(o -> o.direction() == LkjData.LineDirection.DOWN
+                && o.startStationId().equals(up.endStationId()) && o.endStationId().equals(up.startStationId()))
+                .findFirst().orElseThrow();
+        act(w, 3, IMPORT, up.id().toString(), down.id().toString(), "短");
+        assertFalse(w.snapshot().failed());
+        assertTrue(w.snapshot().plan().turns().isEmpty());
+    }
+
+    @Test
+    void onlyTheSavedProjectCarriesDrawingsThroughWorkspaceEdits() throws Exception {
+        var host = new Host();
+        host.drawings = LkjSurveyImportTest.papers();
+        var workspace = new LkjWorkspace(host, false);
+        act(workspace, 10, SURVEY_PREVIEW);
+        applyProposed(workspace);
+        host.drawings = List.of();
+        act(workspace, 1, IMPORT_OPTIONS);
+        var options = workspace.snapshot().importOptions();
+        var up = options.stream().filter(o -> o.direction() == LkjData.LineDirection.UP).findFirst().orElseThrow();
+        var down = options.stream().filter(o -> o.direction() == LkjData.LineDirection.DOWN).findFirst().orElseThrow();
+        act(workspace, 2, IMPORT, up.id().toString(), down.id().toString(), "甲乙");
+        assertFalse(workspace.snapshot().failed());
+        var imported = workspace.snapshot().project();
+        assertEquals(1, imported.survey().snapshots().size());
+        var wire = LkjDataCodec.writeTableView(imported);
+        var client = LkjDataCodec.readProject(wire);
+        assertEquals(imported.routes(), client.routes());
+        assertEquals(imported.journeys(), client.journeys());
+        assertEquals(LkjSurveyData.EMPTY, client.survey());
+
+        host.drawings = List.of();
+        act(workspace, 3, OUTPUT, "lkj/other");
+        act(workspace, 4, SAVE, "lkj/project.nbt");
+        assertFalse(workspace.snapshot().failed());
+        var fresh = new LkjWorkspace(host, false);
+        act(fresh, 1, OPEN, "lkj/project.nbt");
+        assertEquals(imported.withOutputDirectory("lkj/other"), fresh.snapshot().project());
+    }
+
+    @Test
+    void scanStationsThenIntervalAndBuildAJourneyOfflineFromTheReopenedLibrary() throws Exception {
+        var docs = SurveyFixtures.papers(false);
+        var host = new Host();
+        var workspace = new LkjWorkspace(host, false);
+        host.drawings = docs.subList(0, 2);
+        act(workspace, 1, SURVEY_PREVIEW);
+        assertTrue(workspace.snapshot().project().survey().library().isEmpty());
+        applyProposed(workspace);
+        assertEquals(1, workspace.snapshot().revision());
+        act(workspace, 2, IMPORT_OPTIONS);
+        assertTrue(workspace.snapshot().importOptions().isEmpty());
+        assertEquals(2, workspace.snapshot().project().survey().library().size());
+
+        host.drawings = List.of(docs.getLast());
+        act(workspace, 3, SURVEY_PREVIEW);
+        assertEquals(List.of(LkjSurveyUpdate.Change.RETAINED, LkjSurveyUpdate.Change.RETAINED,
+                        LkjSurveyUpdate.Change.ADDED),
+                workspace.snapshot().surveyRows().stream().map(LkjSurveyUpdate.Row::change).toList());
+        assertFalse(workspace.snapshot().surveyRows().getLast().station());
+        applyProposed(workspace);
+        assertEquals(2, workspace.snapshot().revision());
+        assertTrue(workspace.snapshot().project().journeys().isEmpty());
+        act(workspace, 4, SAVE, "lkj/split.nbt");
+        assertFalse(workspace.snapshot().failed());
+
+        host.drawings = List.of();
+        var reopened = new LkjWorkspace(host, false);
+        act(reopened, 1, OPEN, "lkj/split.nbt");
+        act(reopened, 2, SURVEY_LIBRARY);
+        assertEquals(3, reopened.snapshot().surveyRows().size());
+        act(reopened, 3, IMPORT_OPTIONS);
+        var options = reopened.snapshot().importOptions();
+        assertEquals(2, options.size());
+        var up = options.stream().filter(o -> o.direction() == LkjData.LineDirection.UP).findFirst().orElseThrow();
+        var down = options.stream().filter(o -> o.direction() == LkjData.LineDirection.DOWN).findFirst().orElseThrow();
+        act(reopened, 4, IMPORT, up.id().toString(), down.id().toString(), "甲乙");
+        var before = reopened.snapshot().project();
+        assertEquals(1, before.journeys().size());
+        assertEquals(3, before.survey().snapshots().getFirst().drawings().size());
+
+        act(reopened, 5, SURVEY_LIBRARY);
+        var review = reopened.snapshot();
+        reopened.execute(choices(review, List.of(LkjSurveyUpdate.Decision.KEEP,
+                LkjSurveyUpdate.Decision.KEEP, LkjSurveyUpdate.Decision.REMOVE)));
+        var after = reopened.snapshot().project();
+        assertEquals(2, after.survey().library().size());
+        assertEquals(before.routes(), after.routes());
+        assertEquals(before.journeys(), after.journeys());
+        assertEquals(before.survey().snapshots(), after.survey().snapshots());
+        act(reopened, 6, IMPORT_OPTIONS);
+        assertTrue(reopened.snapshot().importOptions().isEmpty());
+        act(reopened, 7, UNDO);
+        assertEquals(before, reopened.snapshot().project());
+    }
+
+    @Test
+    void atlasDecisionsStayInOrderAcrossRequestChunks() {
+        var host = new Host();
+        var workspace = new LkjWorkspace(host, false);
+        var sheets = new ArrayList<SurveyDocument>();
+        while (sheets.size() <= LkjWorkspace.MAX_TEXT_LENGTH) sheets.addAll(LkjSurveyImportTest.papers());
+        host.drawings = sheets;
+        act(workspace, 1, SURVEY_PREVIEW);
+        var selected = new ArrayList<>(Collections.nCopies(sheets.size(), LkjSurveyUpdate.Decision.KEEP));
+        selected.set(LkjWorkspace.MAX_TEXT_LENGTH - 1, LkjSurveyUpdate.Decision.USE_SCAN);
+        selected.set(LkjWorkspace.MAX_TEXT_LENGTH, LkjSurveyUpdate.Decision.USE_SCAN);
+        var request = choices(workspace.snapshot(), selected);
+        assertEquals(3, request.values().size());
+        workspace.execute(request);
+        assertFalse(workspace.snapshot().failed());
+        assertEquals(sheets.subList(LkjWorkspace.MAX_TEXT_LENGTH - 1, LkjWorkspace.MAX_TEXT_LENGTH + 1),
+                workspace.snapshot().project().survey().documents());
+    }
+
+    @Test
+    void previousReviewCannotApplyItsSelectionToAnotherScanOrAClosedList() {
+        var host = new Host();
+        var workspace = new LkjWorkspace(host, false);
+        var papers = LkjSurveyImportTest.papers();
+        host.drawings = List.of(papers.getFirst());
+        act(workspace, 1, SURVEY_PREVIEW);
+        var old = choices(workspace.snapshot(), List.of(LkjSurveyUpdate.Decision.USE_SCAN));
+        host.drawings = List.of(papers.getLast());
+        act(workspace, 2, SURVEY_PREVIEW);
+        workspace.execute(old);
+        assertTrue(workspace.snapshot().conflict());
+        assertTrue(workspace.snapshot().project().survey().library().isEmpty());
+        act(workspace, 3, SURVEY_PREVIEW);
+        var pending = choices(workspace.snapshot(), List.of(LkjSurveyUpdate.Decision.USE_SCAN));
+        assertTrue(workspace.dismiss(workspace.snapshot().sequence()));
+        workspace.execute(pending);
+        assertTrue(workspace.snapshot().conflict());
+        assertEquals(0, workspace.snapshot().revision());
+        assertTrue(workspace.snapshot().project().survey().library().isEmpty());
+    }
+
+    @Test
+    void reviewedScanIsFrozenAndUnchangedSheetsDoNotAddUndoEntries() {
+        var host = new Host();
+        var workspace = new LkjWorkspace(host, false);
+        var docs = LkjSurveyImportTest.papers();
+        host.drawings = docs;
+        act(workspace, 1, SURVEY_PREVIEW);
+        host.drawings = List.of();
+        applyProposed(workspace);
+        assertEquals(docs, workspace.snapshot().project().survey().documents());
+        host.drawings = docs;
+        act(workspace, 2, SURVEY_PREVIEW);
+        assertTrue(workspace.snapshot().surveyRows().stream()
+                .allMatch(row -> row.change() == LkjSurveyUpdate.Change.UNCHANGED));
+        applyProposed(workspace);
+        assertEquals(1, workspace.snapshot().revision());
+        act(workspace, 3, UNDO);
+        assertTrue(workspace.snapshot().project().survey().library().isEmpty());
+    }
+
+    @Test
+    void invalidSelectionsNeverPartiallyRemoveTheLibraryOrLeaveOldCandidates() {
+        var host = new Host();
+        var workspace = new LkjWorkspace(host, false);
+        host.drawings = LkjSurveyImportTest.papers();
+        act(workspace, 1, SURVEY_PREVIEW);
+        applyProposed(workspace);
+        var original = workspace.snapshot().project();
+        act(workspace, 2, IMPORT_OPTIONS);
+        assertEquals(2, workspace.snapshot().importOptions().size());
+        act(workspace, 3, SURVEY_LIBRARY);
+        assertTrue(workspace.snapshot().importOptions().isEmpty());
+        workspace.execute(choices(workspace.snapshot(), List.of(
+                LkjSurveyUpdate.Decision.REMOVE, LkjSurveyUpdate.Decision.USE_SCAN)));
+        assertTrue(workspace.snapshot().failed());
+        assertSame(original, workspace.snapshot().project());
+        act(workspace, 4, SURVEY_LIBRARY);
+        workspace.execute(choices(workspace.snapshot(), List.of(LkjSurveyUpdate.Decision.REMOVE)));
+        assertTrue(workspace.snapshot().failed());
+        assertSame(original, workspace.snapshot().project());
+        act(workspace, 5, SURVEY_LIBRARY);
+        act(workspace, 6, SURVEY_APPLY, Long.toString(workspace.snapshot().sequence()), "-?");
+        assertTrue(workspace.snapshot().failed());
+        assertSame(original, workspace.snapshot().project());
     }
 
     @Test
@@ -236,12 +691,12 @@ class LkjWorkspaceTest {
     }
 
     @Test
-    void failedImportIsStructuredAndDoesNotChangeProject() {
+    void failedScanIsStructuredAndDoesNotChangeProject() {
         var workspace = new LkjWorkspace(new Host(), false);
         var project = workspace.snapshot().project();
-        act(workspace, 1, IMPORT_OPTIONS);
+        act(workspace, 1, SURVEY_PREVIEW);
         assertTrue(workspace.snapshot().failed());
-        assertEquals(IMPORT_OPTIONS, workspace.snapshot().operation());
+        assertEquals(SURVEY_PREVIEW, workspace.snapshot().operation());
         assertEquals(project, workspace.snapshot().project());
         assertEquals(
                 "test.survey_missing",
@@ -509,13 +964,43 @@ class LkjWorkspaceTest {
     }
 
     @Test
+    void gpsTransfersSeparatelyAndOnlyCheckedWithTheSelectedBatch() throws Exception {
+        var host = new Host();
+        var p = LkjFilePipelineTest.project();
+        var directory = p.outputDirectory();
+        var files = LkjDataCodec.compile(p);
+        host.volume.publish(directory, files);
+        var ws = new LkjWorkspace(host, true);
+        act(ws, 1, DISK, directory);
+        act(ws, 2, WRITE_CARD, LkjDataCodec.GPS_FILE);
+        ws.step();
+        assertFalse(ws.snapshot().failed());
+        assertEquals(1, host.card.list().size());
+        var original = files.read(LkjDataCodec.GPS_FILE).orElseThrow().bytes();
+        assertArrayEquals(original, host.card.read(LkjDataCodec.GPS_FILE).orElseThrow().bytes());
+
+        host.volume.publish(directory, LkjDataCodec.compile(p));
+        act(ws, 3, WRITE_CARD, LkjDataCodec.FILES.toArray(String[]::new));
+        while (ws.busy()) ws.step();
+        assertFalse(ws.snapshot().failed());
+        assertTrue(LkjDataCodec.load(host.card).valid());
+        act(ws, 4, READ_CARD, LkjDataCodec.OUTPUT_FILES.toArray(String[]::new));
+        assertTrue(ws.snapshot().failed());
+        assertFalse(ws.busy());
+        act(ws, 5, WRITE_CARD, LkjDataCodec.OUTPUT_FILES.toArray(String[]::new));
+        while (ws.busy()) ws.step();
+        assertFalse(ws.snapshot().failed());
+        assertTrue(LkjDataCodec.loadGps(host.card, LkjDataCodec.load(host.card).data()).isPresent());
+    }
+
+    @Test
     void conflictingFileNamesDoNotTouchTheExistingOutput() throws Exception {
         var host = new Host();
         var service = new LkjProjectService(host.volume);
         var project = LkjFilePipelineTest.project();
         var directory = project.outputDirectory();
         assertTrue(service.compile(directory + "/工程.nbt", project).published());
-        for (var name : LkjDataCodec.FILES) {
+        for (var name : LkjDataCodec.OUTPUT_FILES) {
             var path = directory + "/" + name;
             var original = host.volume.read(path);
             assertThrows(java.io.IOException.class, () -> service.compile(path, project));

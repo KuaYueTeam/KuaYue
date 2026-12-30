@@ -36,7 +36,14 @@ final class Td5Elements {
             int top,
             int bottom) {}
 
-    Td5Elements(Td5Planner p) {
+    private final Map<String, List<Integer>> lettering;
+
+    private void caption(String source, String code) {
+        lettering.computeIfAbsent(elementId(p.area, source, code), k -> new ArrayList<>()).add(labels.size() - 1);
+    }
+
+    Td5Elements(Td5Planner p, Map<String, List<Integer>> lettering) {
+        this.lettering = lettering;
         this.p = p;
     }
 
@@ -185,6 +192,7 @@ final class Td5Elements {
                         top ? 2.5 : p.height - p.blockRows - 1.5);
         labels.add(new Label(label, q.shift(0, -.78), 7));
         String key = r.zone.id() + " " + code;
+        caption(p.area, key);
         String title = r.zone.name() + " " + code + " " + label;
         if (code.equals("YZSA") || code.equals("TCA")) maintained(key, title, q, hue, 6.1);
         else button(p.area, key, title, q, hue, 6.1);
@@ -208,6 +216,7 @@ final class Td5Elements {
                         top ? 2.5 : p.height - p.blockRows - 1.5);
         labels.add(new Label(label, q.shift(0, -.78), 7));
         String key = r.zone.id() + " " + code;
+        caption(p.area, key);
         String title = r.zone.name() + " " + code + " " + label;
         lamp(p.area, key, title, q, hue, 3);
     }
@@ -219,6 +228,7 @@ final class Td5Elements {
             String label = String.join("/", group.stream().map(Fork::name).toList());
             var id = group.getFirst().id();
             labels.add(new Label(label, new XY(x, 1.26), 8));
+            caption(id, "CA");
             int count = 0;
             for (var f : group) {
                 var pairs = new HashSet<Integer>();
@@ -284,6 +294,7 @@ final class Td5Elements {
             String shortName = p.names.getOrDefault(trackId, dev == null ? trackId : dev.title());
             var q = new XY(x(r, i++, r.bottom), p.height - p.blockRows - 1.5);
             labels.add(new Label(shortName + "解", q.shift(0, -.78), 6));
+            caption(trackId, "SGA");
             button(trackId, "SGA", shortName + " SGA 故障解锁", q, RED, 6.1);
         }
         aux(r, i++, false, "TGA", "接通光带", WHITE);
@@ -296,6 +307,7 @@ final class Td5Elements {
             for (var g : r.guides) {
                 var q = new XY(x(r, i++, r.bottom), p.height - p.blockRows - 1.5);
                 labels.add(new Label(g.label() + "引导", q.shift(0, -.78), 7));
+                caption(g.id(), "YA");
                 button(g.id(), "YA", g.label() + " YA 引导按钮", q, WHITE, 6.1);
             }
             aux(r, i, false, "YZSA", "引导总锁", WHITE);
@@ -428,6 +440,7 @@ final class Td5Elements {
                 button(g.id(), "DA", g.label() + " DA", pos.shift(-s * .84, 0), WHITE, 4.05);
             var label = g.la() ? cap.shift(0, -s * .29) : pos.shift(-s * (g.da() ? .19 : .32), 0);
             labels.add(new Label(g.label(), label, g.entry() ? 8 : 6));
+            caption(g.id(), g.la() ? "LA" : g.da() ? "DA" : "rep");
         }
         for (var ins : p.map.insulators) {
             var j = ins.point();
@@ -636,6 +649,8 @@ final class Td5Elements {
             String gateId = entry.getKey();
             var kind = entry.getValue();
             String source = "block/" + gateId;
+            int firstLabel = labels.size();
+            int firstFixture = fixtures.size();
             String gateName = p.names.getOrDefault(gateId, p.plan.devices.get(gateId).title());
             double cx = (idx + 0.5) * slotWidth;
             if (kind.direction()) {
@@ -708,6 +723,10 @@ final class Td5Elements {
                 button(source, "FLA", gateName + " 复零", new XY(cx + 2.4, y), YELLOW, 5.8);
                 labels.add(new Label("复零", new XY(cx + 2.4, y - .72), 6));
                 y = base;
+            }
+            if (fixtures.size() > firstFixture) {
+                var owned = lettering.computeIfAbsent(fixtures.get(firstFixture).element(), k -> new ArrayList<>());
+                for (int i = firstLabel; i < labels.size(); i++) owned.add(i);
             }
             idx++;
         }

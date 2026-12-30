@@ -6,6 +6,7 @@ import net.minecraft.core.*;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.*;
@@ -59,15 +60,48 @@ final class OfficeDevice extends BlockEntity
     }
 
     private boolean dismantled;
+    private CompoundTag monitor = new CompoundTag();
+
+    void updateMonitor() {
+        if (!(level instanceof ServerLevel server) || !computer() || isRemoved()) return;
+        var next = desk.display();
+        for (var app : installed) next.putBoolean(SoftwareReg.key(app), true);
+        if (monitor.equals(next)) return;
+        monitor = next;
+        super.setChanged();
+        server.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
+    }
+
+    @Override public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return monitor.copy();
+    }
+
+    @Override public ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return computer() ? ClientboundBlockEntityDataPacket.create(this) : null;
+    }
+
+    @Override public void handleUpdateTag(CompoundTag tag, HolderLookup.Provider registries) {
+        monitor = tag;
+    }
+
+    @Override public void onDataPacket(net.minecraft.network.Connection connection,
+            ClientboundBlockEntityDataPacket packet, HolderLookup.Provider registries) {
+        handleUpdateTag(packet.getTag(), registries);
+    }
+
 
     @Override public void onLoad() {
         super.onLoad();
         publishComputer();
+        if (computer() && level != null && level.isClientSide) {
+            cn.kycraft.kuayue.content.booking.client.TicketOfficeComputerPanel.track(this, () -> monitor);
+        } else updateMonitor();
     }
 
     @Override public void setChanged() {
         super.setChanged();
         publishComputer();
+        updateMonitor();
     }
 
     private void publishComputer() {
@@ -333,6 +367,7 @@ final class OfficeDevice extends BlockEntity
             if (!app.retainSession()) sessions.remove(app.id());
         }
         desk.foreground("");
+        updateMonitor();
     }
 
     @Override public Workstation connect(ResourceLocation app) {
@@ -463,6 +498,8 @@ final class OfficeDevice extends BlockEntity
         super.saveAdditional(tag, registries);
         if (computer()) {
             writeDisk(tag);
+            tag.putBoolean("Powered", monitor.getBoolean("Powered"));
+            tag.putBoolean("Off", monitor.getBoolean("Off"));
             tag.putLongArray(LINKS_KEY, linkedEndpoints.stream().mapToLong(BlockPos::asLong).toArray());
         } else {
             if (linkedHost != null) tag.putLong(HOST_KEY, linkedHost.asLong());
@@ -476,6 +513,7 @@ final class OfficeDevice extends BlockEntity
         super.loadAdditional(tag, registries);
         if (computer()) {
             readDisk(tag);
+            desk.restorePower(tag);
             linkedEndpoints.clear();
             for (long raw : tag.getLongArray(LINKS_KEY)) {
                 linkedEndpoints.add(BlockPos.of(raw));

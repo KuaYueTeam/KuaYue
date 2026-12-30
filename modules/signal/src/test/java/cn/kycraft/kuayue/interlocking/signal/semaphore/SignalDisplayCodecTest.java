@@ -123,5 +123,15 @@ class SignalDisplayCodecTest {
         assertEquals(3, entry.groupLift(2, true));
         assertEquals(6, entry.groupLift(3, true));
         assertEquals(41, entry.fullHeight(true, 7));
+        assertTrue(entry.sideMounted());
+        assertFalse(low.sideMounted());
+        assertEquals(0, low.backboardSize(0, false));
+        assertArrayEquals(new int[]{1, 2, 0, 2, 0}, java.util.stream.IntStream.range(0, 5)
+                .map(i -> entry.backboardSize(i, true)).toArray());
+        var box = LowerSemaphoreBoundingBox.of(entry).box();
+        assertEquals(-11d / 16, box.minX);
+        assertEquals(118d / 16, box.maxY);
+        assertEquals(34d / 16, SemaphoreModel.headCenter(entry, 4, true).y
+                - SemaphoreModel.headCenter(entry, 0, true).y);
     }
 }

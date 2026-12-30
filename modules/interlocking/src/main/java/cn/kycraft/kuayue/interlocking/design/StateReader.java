@@ -23,8 +23,7 @@ public enum StateReader {
     JOINT("绝缘节", Kind.JOINT),
     CIRCUIT("取电点", null),
     INPUT("输入", null),
-    ATTRIBUTE("属性", null),
-    STATE("状态", null);
+    DIGITAL("数字输出", null);
 
     private final String label;
     private final Kind kind;
@@ -43,15 +42,11 @@ public enum StateReader {
     }
 
     public static StateReader of(InterlockingProject project, Node n) {
-        if (n.reader == ATTRIBUTE || n.reader == STATE) {
-            var actual = project.definition(new InterlockingProject.Page(n.target, n.port));
-            if (actual != null) return actual.state() ? STATE : ATTRIBUTE;
-        }
         if (n.reader != null) return n.reader;
         if (CircuitBoard.isTap(n.port)) return CIRCUIT;
         if (n.port.startsWith("#")) return INPUT;
         var m = project.definition(new InterlockingProject.Page(n.target, n.port));
-        if (m != null && n.range.isEmpty()) return m.state() ? STATE : ATTRIBUTE;
+        if (m != null && n.range.isEmpty()) return DIGITAL;
         if (!n.range.isEmpty()) return TRACKS;
         if (project.partWays.containsKey(n.target)) return PART;
         var device = project.objects.get(n.target);
@@ -153,8 +148,7 @@ public enum StateReader {
         var access =
                 switch (this) {
                     case INPUT -> ObjectSchema.Access.INPUT;
-                    case STATE -> ObjectSchema.Access.STATE;
-                    case ATTRIBUTE -> ObjectSchema.Access.ATTRIBUTE;
+                    case DIGITAL -> ObjectSchema.Access.SIGNAL;
                     default -> throw new IllegalStateException(label);
                 };
         return p.schema(source.target).keys(access, source.target.equals(owner));

@@ -233,17 +233,21 @@ public final class LkjRuntime {
         return candidate;
     }
 
-    public Result start(long tick, double signedSpeed) {
-        if (initialRoute == null || !Double.isFinite(length) || !Double.isFinite(signedSpeed))
-            return Result.no("初始化或速度输入不可用");
+    double departureAt() {
         var route = data.route(initialRoute).orElseThrow();
         var point =
                 route.stations().stream()
                         .filter(s -> s.stationId().equals(station))
                         .findFirst()
                         .orElseThrow();
+        return pieces.getFirst().axis(point.alignmentAt());
+    }
+
+    public Result start(long tick, double signedSpeed) {
+        if (initialRoute == null || !Double.isFinite(length) || !Double.isFinite(signedSpeed))
+            return Result.no("初始化或速度输入不可用");
         if (pieces.isEmpty()) build();
-        position = pieces.getFirst().axis(point.alignmentAt());
+        position = departureAt();
         positioned = true;
         distance = 0;
         lastDisplacement = 0;
@@ -296,6 +300,10 @@ public final class LkjRuntime {
         positioned = false;
     }
 
+    boolean handledJoint(UUID event) {
+        return handledJoints.contains(event);
+    }
+
     public Result joint(UUID event, long occurredTick, int direction) {
         if (!handledJoints.add(event)) return Result.no("重复过节事件");
         while (handledJoints.size() > 4096) handledJoints.remove(handledJoints.iterator().next());
@@ -310,26 +318,26 @@ public final class LkjRuntime {
         if (!positioned || !history.containsKey(tick)) return Result.no("输入不可用或事件超出位置历史");
         double historical = history.get(tick), window = automatic ? automaticWindow : manualWindow;
         List<Double> matches = new ArrayList<>();
-        var ordered = signals();
-        UUID previousSignal = null, nextSignal = null;
-        for (var signal : ordered) {
-            if (signal.at() <= historical) previousSignal = signal.id();
+        Map<UUID, Double> contextSignals = new HashMap<>();
+        SignalView previous = null;
+        for (var signal : signals()) {
+            if (signal.at() <= historical) previous = signal;
             else {
-                nextSignal = signal.id();
+                // A pulse on the step that passed a signal belongs to that signal alone,
+                // even if only its neighbour has automatic correction enabled.
+                if (!automatic || previous == null || previous.at() <= history.getOrDefault(tick - 1, historical))
+                    contextSignals.put(signal.id(), signal.at());
                 break;
             }
         }
-        Set<UUID> contextSignals = new HashSet<>();
-        if (previousSignal != null) contextSignals.add(previousSignal);
-        if (nextSignal != null) contextSignals.add(nextSignal);
-        var spliceOwners = correctionSpliceOwners();
+        if (previous != null) contextSignals.put(previous.id(), previous.at());
+        var spliceOwners = switchSignalOwners();
         for (int pieceIndex = 0; pieceIndex < pieces.size(); pieceIndex++) {
             Piece piece = pieces.get(pieceIndex);
             for (var point : route(piece).corrections()) {
-                if (!contextSignals.contains(point.signalId())) continue;
-                double axis = piece.axis(point.at());
+                Double axis = contextSignals.get(point.signalId());
+                if (axis == null) continue;
                 Integer owner = spliceOwners.get(point.signalId());
-                // B's calibration position may differ from the splice coordinate itself.
                 if ((owner == null ? !piece.contains(axis) : owner != pieceIndex)
                         || point.direction().sign() != piece.direction()
                         || (automatic && !point.automatic())) continue;
@@ -341,20 +349,34 @@ public final class LkjRuntime {
             }
         }
         if (matches.size() != 1) return Result.no(matches.isEmpty() ? "校正条件不符" : "校正目标不唯一");
-        double offset = matches.getFirst();
-        position += offset;
-        history.replaceAll((t, p) -> t >= tick ? p + offset : p);
+        shift(tick, matches.getFirst());
         return Result.yes();
     }
 
-    /** The switch signal's corrections come from the route entered at that splice. */
-    private Map<UUID, Integer> correctionSpliceOwners() {
+    /** Accept a matched route distance without changing wheel travel or clearing stop orders. */
+    boolean alignPosition(long tick, double at) {
+        if (!positioned || previousTick != tick || !Double.isFinite(at)
+                || at < 0 || at > pieces.getLast().end()) return false;
+        for (var signal : signals())
+            if (signal.at() > position && signal.at() <= at && redSignals.contains(signal.id())) return false;
+        shift(tick, at - position);
+        return true;
+    }
+
+    private void shift(long tick, double offset) {
+        position += offset;
+        history.replaceAll((t, p) -> t >= tick ? p + offset : p);
+    }
+
+    /** At a junction the signal's settings belong to the path the driver selected. */
+    private Map<UUID, Integer> switchSignalOwners() {
         Map<UUID, Integer> owners = new HashMap<>();
         for (int i = 0; i + 1 < pieces.size(); i++) {
             Piece piece = pieces.get(i);
             UUID switchSignal = null;
             for (var connection : route(piece).connections()) {
-                if (piece.axis(signal(route(piece), connection.switchSignalId()).at()) == piece.end())
+                if (connection.signalled()
+                        && piece.axis(signal(route(piece), connection.switchSignalId()).at()) == piece.end())
                     switchSignal = connection.switchSignalId();
             }
             if (switchSignal != null) owners.put(switchSignal, i + 1);
@@ -385,6 +407,7 @@ public final class LkjRuntime {
             List<LkjData.Connection> junctions = new ArrayList<>();
             double boundary = end;
             for (var connection : route.connections()) {
+                if (!connection.signalled()) continue;
                 var signal = signal(route, connection.switchSignalId());
                 double at = start + (signal.at() - entry) * direction;
                 if (at > start && at <= boundary) {
@@ -394,11 +417,19 @@ public final class LkjRuntime {
                 }
             }
             pieces.add(new Piece(route.id(), start, boundary, entry, direction));
-            if (junctions.isEmpty()) return;
             UUID target;
             double targetEntry;
             int targetDirection;
-            if (junctions.size() == 1) {
+            if (junctions.isEmpty()) {
+                final int leaving = direction;
+                var transfer = route.connections().stream()
+                        .filter(c -> !c.signalled() && c.leaving().sign() == leaving).findFirst();
+                if (transfer.isEmpty()) return;
+                var choice = transfer.get().choices().getFirst();
+                target = choice.routeId();
+                targetEntry = choice.entryAt();
+                targetDirection = choice.direction().sign();
+            } else if (junctions.size() == 1) {
                 var choice = selected(junctions.getFirst());
                 target = choice.routeId();
                 targetEntry = choice.entryAt();
@@ -408,15 +439,25 @@ public final class LkjRuntime {
                 if (junctions.size() != 2 || junctions.stream().anyMatch(j -> !j.switchSignalId().equals(switchSignal)))
                     throw new IllegalArgumentException("切换点连接不唯一");
                 var branch = junctions.stream().filter(j -> j.kind() == LkjData.ChoiceKind.BRANCH).findFirst().orElseThrow();
-                var siding = junctions.stream().filter(j -> j.kind() == LkjData.ChoiceKind.SIDING).findFirst().orElseThrow();
-                UUID branchChoice = selected(branch).id(), sidingChoice = selected(siding).id();
-                var matches = route.combinations().stream().filter(c -> c.switchSignalId().equals(switchSignal)
-                        && c.branchChoiceId().equals(branchChoice) && c.sidingChoiceId().equals(sidingChoice)).toList();
-                if (matches.size() != 1) throw new IllegalArgumentException("支线与侧线组合无效");
-                var combined = matches.getFirst();
-                target = combined.routeId();
-                targetEntry = combined.entryAt();
-                targetDirection = combined.direction().sign();
+                var other = junctions.getFirst() == branch ? junctions.getLast() : junctions.getFirst();
+                var branchChoice = selected(branch);
+                if (other.kind() == LkjData.ChoiceKind.TRANSFER) {
+                    // 00 skips the numbered branches and falls through to the automatic transfer.
+                    var choice = branchChoice.number() == 0 ? other.choices().getFirst() : branchChoice;
+                    target = choice.routeId();
+                    targetEntry = choice.entryAt();
+                    targetDirection = choice.direction().sign();
+                } else {
+                    if (other.kind() != LkjData.ChoiceKind.SIDING) throw new IllegalArgumentException("支线分区重复");
+                    UUID sidingChoice = selected(other).id();
+                    var matches = route.combinations().stream().filter(c -> c.switchSignalId().equals(switchSignal)
+                            && c.branchChoiceId().equals(branchChoice.id()) && c.sidingChoiceId().equals(sidingChoice)).toList();
+                    if (matches.size() != 1) throw new IllegalArgumentException("支线与侧线组合无效");
+                    var combined = matches.getFirst();
+                    target = combined.routeId();
+                    targetEntry = combined.entryAt();
+                    targetDirection = combined.direction().sign();
+                }
             }
             route = data.route(target).orElseThrow();
             entry = targetEntry;
@@ -435,6 +476,7 @@ public final class LkjRuntime {
         List<Permission> result = new ArrayList<>();
         for (Piece piece : pieces)
             for (var junction : route(piece).connections()) {
+                if (!junction.selectable()) continue;
                 double a = piece.axis(signal(route(piece), junction.previousSignalId()).at()),
                         b = piece.axis(signal(route(piece), junction.switchSignalId()).at());
                 // A window belongs to the piece approaching B. The outgoing piece starts at B
@@ -463,6 +505,34 @@ public final class LkjRuntime {
     private LkjData.Choice selected(LkjData.Connection connection) {
         UUID id = choices.getOrDefault(connection.id(), connection.defaultChoiceId());
         return connection.choices().stream().filter(c -> c.id().equals(id)).findFirst().orElseThrow();
+    }
+
+    record Alternative(LkjData.ChoiceKind kind, Piece piece) {}
+
+    /** Resolve a different number with the same 00, transfer and combination rules as driving. */
+    List<Alternative> alternatives(int index) {
+        var piece = pieces.get(index);
+        var route = route(piece);
+        var result = new ArrayList<Alternative>();
+        for (var connection : route.connections()) {
+            if (!connection.selectable()
+                    || piece.axis(signal(route, connection.switchSignalId()).at()) != piece.end()) continue;
+            var selected = selected(connection);
+            for (var choice : connection.choices()) {
+                if (choice.equals(selected)) continue;
+                var trial = departureCandidate();
+                trial.choices.put(connection.id(), choice.id());
+                try {
+                    trial.build();
+                } catch (IllegalArgumentException invalid) {
+                    // A number without a valid continuation cannot explain the observed coordinates.
+                    continue;
+                }
+                var other = trial.pieces.get(index + 1);
+                if (!other.equals(pieces.get(index + 1))) result.add(new Alternative(connection.kind(), other));
+            }
+        }
+        return List.copyOf(result);
     }
 
     /** Internal single-choice entry; physical displays submit the captured connection identities. */
@@ -500,10 +570,17 @@ public final class LkjRuntime {
 
     public Result signal(UUID id, boolean red, boolean valid) {
         if (!valid) return Result.no("信号来源失效");
-        if (signals().stream().noneMatch(s -> s.id().equals(id))) return Result.no("信号不属于所选径路");
-        if (red) redSignals.add(id);
-        else redSignals.remove(id);
-        return Result.yes();
+        boolean matched = false;
+        for (var piece : pieces) {
+            for (var s : route(piece).signals()) {
+                if (!s.equipment().equals(id) || !piece.contains(piece.axis(s.at()))
+                        || piece.direction() != s.direction().sign()) continue;
+                if (red) redSignals.add(s.id());
+                else redSignals.remove(s.id());
+                matched = true;
+            }
+        }
+        return matched ? Result.yes() : Result.no("信号不属于所选径路");
     }
 
     public List<SignalView> signals() {
@@ -525,6 +602,25 @@ public final class LkjRuntime {
         cachedSignals =
                 found.values().stream().sorted(Comparator.comparingDouble(SignalView::at)).toList();
         return cachedSignals;
+    }
+
+    SignalView nextSignal() {
+        for (var signal : signals()) if (signal.at() > position) return signal;
+        return null;
+    }
+
+    boolean allowsHuAdvance(SignalView target) {
+        // The route end alone cannot take over the current signal's stop order.
+        if (signals().getLast().at() <= target.at()) return false;
+        Integer owner = switchSignalOwners().get(target.id());
+        for (int i = 0; i < pieces.size(); i++) {
+            var piece = pieces.get(i);
+            if (owner == null ? !piece.contains(target.at()) : i != owner) continue;
+            for (var signal : route(piece).signals())
+                if (signal.id().equals(target.id()) && signal.direction().sign() == piece.direction())
+                    return signal.allowsHuAdvance(route(piece).direction());
+        }
+        return false;
     }
 
     public double occupiedLimit() {
@@ -623,7 +719,7 @@ public final class LkjRuntime {
 
     public Snapshot snapshot() {
         var signals = signals();
-        var next = signals.stream().filter(s -> s.at() > position).findFirst().orElse(null);
+        var next = nextSignal();
         double km = kilometreAt(position);
         var mileage = new ArrayList<MileageTick>();
         if (positioned)
@@ -658,7 +754,7 @@ public final class LkjRuntime {
         double latest = Double.NEGATIVE_INFINITY;
         for (Piece piece : pieces)
             for (var connection : route(piece).connections()) {
-                if (connection.kind() != kind) continue;
+                if (connection.kind() != kind || !connection.selectable()) continue;
                 double open = piece.axis(signal(route(piece), connection.previousSignalId()).at());
                 double boundary =
                         piece.axis(signal(route(piece), connection.switchSignalId()).at());

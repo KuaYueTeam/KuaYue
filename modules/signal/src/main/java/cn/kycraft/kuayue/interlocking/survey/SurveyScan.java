@@ -29,11 +29,16 @@ public final class SurveyScan implements Workstation.Drawings {
                 var doc = PaperArchive.get(child);
                 if (!SurveyPaper.isSheet(child) || doc == null || doc.sheet.map() == null)
                     throw new IllegalArgumentException("图册内有未测绘的图幅");
-                sheets.add(doc.sheet);
+                sheets.add(snapshot(doc));
             }
-        } else if (original.sheet.map() != null) sheets.add(original.sheet);
+        } else if (original.sheet.map() != null) sheets.add(snapshot(original));
         if (sheets.isEmpty()) throw new IllegalArgumentException("原稿没有测绘数据");
         return encodeScan(sheets, atlas ? original.sheet : null);
+    }
+
+    private static SurveyDocument snapshot(PaperArchive.Document doc) {
+        SurveyCapture.refresh(doc);
+        return doc.sheet.freeze();
     }
 
     record Scan(List<SurveyDocument> sheets, SurveyDocument atlas) {}

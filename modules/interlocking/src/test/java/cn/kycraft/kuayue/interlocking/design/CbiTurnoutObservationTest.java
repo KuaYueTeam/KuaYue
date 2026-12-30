@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class CbiTurnoutObservationTest {
-    private static PointSnapshot point(PointPosition pos, boolean inverted) {
-        return new PointSnapshot("A", "p", "5号岔", Set.of("p"), pos, ON, OFF, OFF, true, inverted);
+    private static PointSnapshot point(PointPosition pos) {
+        return new PointSnapshot("A", "p", "5号岔", Set.of("p"), pos, ON, OFF, OFF, true);
     }
 
     @Test
@@ -21,7 +21,7 @@ class CbiTurnoutObservationTest {
         assertEquals("5", CbiTrackDiagram.number("5号岔"));
         assertEquals("07", CbiTrackDiagram.number("07 号道岔"));
         assertEquals("甲5", CbiTrackDiagram.number("甲5"));
-        var pos = point(PointPosition.REVERSE, true);
+        var pos = point(PointPosition.NORMAL);
         var data =
                 new StationTelemetrySnapshot(
                         List.of(), List.of(), List.of(pos), List.of(), List.of(), true, Set.of());
@@ -32,9 +32,9 @@ class CbiTurnoutObservationTest {
         assertFalse(CbiTrackDiagram.connected(normal, "B", Map.of("p", pos)));
         assertFalse(
                 CbiTrackDiagram.connected(
-                        normal, "A", Map.of("p", point(PointPosition.REVERSE, false))));
+                        normal, "A", Map.of("p", point(PointPosition.REVERSE))));
         for (var state : List.of(PointPosition.LOST, PointPosition.UNKNOWN))
-            assertFalse(CbiTrackDiagram.connected(normal, "A", Map.of("p", point(state, false))));
+            assertFalse(CbiTrackDiagram.connected(normal, "A", Map.of("p", point(state))));
     }
 
 }

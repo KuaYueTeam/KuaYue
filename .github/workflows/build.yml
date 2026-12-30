@@ -13,12 +13,18 @@ jobs:
           fetch-tags: true
           path: KuaYue
 
+      - name: Read pinned Lattice revision
+        id: lattice
+        working-directory: KuaYue/.github/ci
+        run: |
+          python3 -c 'import resolve_inputs as ci; print("sha=" + ci.load_lattice_lock()["sha"])' >> "$GITHUB_OUTPUT"
+
       - name: Checkout Lattice
         uses: actions/checkout@v4
         with:
-          repository: KasugaLibGroup/KasugaLibNext
+          repository: LatticeTeam/Lattice
           # The signal branch uses the matching Lattice train-device APIs.
-          ref: ${{ (github.head_ref || github.ref_name) == 'feat/signal-system' && 'feat/signal-system' || 'master' }}
+          ref: ${{ (github.head_ref || github.ref_name) == 'feat/signal-system' && 'feat/signal-system' || steps.lattice.outputs.sha }}
           fetch-depth: 0
           fetch-tags: true
           path: KasugaLibNext

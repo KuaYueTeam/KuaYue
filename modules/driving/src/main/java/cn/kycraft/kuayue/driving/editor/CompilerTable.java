@@ -28,6 +28,7 @@ final class CompilerTable extends UIElement {
 
     private static final int[] COLUMNS = {13, 47, 123, 187, 263, 381, 465, 548};
     private final Binding binding;
+    private final UIElement header = new UIElement();
     private int selected = -1, offset;
 
     CompilerTable(Binding binding) {
@@ -62,8 +63,12 @@ final class CompilerTable extends UIElement {
         else if (selected >= offset + 31) offset = selected - 30;
     }
 
+    void visible(boolean visible) {
+        setDisplay(visible);
+        header.setDisplay(visible);
+    }
+
     void mount(UIElement parent) {
-        var header = new UIElement();
         at(parent, header, 170, 98, 548, 20);
         paint(
                 header,

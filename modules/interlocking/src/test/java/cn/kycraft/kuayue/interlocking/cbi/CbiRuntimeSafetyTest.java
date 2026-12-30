@@ -39,7 +39,7 @@ class CbiRuntimeSafetyTest {
         for (String sec : List.of("S1", "S2", "S3", "SIDE")) {
             t.addSection(new SectionEntry(AREA, sec, sec, List.of(sec)));
         }
-        t.addPoint(new PointEntry(AREA, "P", "P", Set.of("P"), false, Set.of("S1")));
+        t.addPoint(new PointEntry(AREA, "P", "P", Set.of("P"), Set.of("S1")));
         t.addZone(new ZoneEntry(AREA, Set.of("P"), "咽喉"));
         return t;
     }
@@ -230,7 +230,7 @@ class CbiRuntimeSafetyTest {
     @Test
     void aPointWithoutAnyTrackDetectionCannotBeMoved() {
         var t = CbiInterlockingTable.empty(List.of(), Set.of(AREA));
-        t.addPoint(new PointEntry(AREA, "P", "P", Set.of("P"), false));
+        t.addPoint(new PointEntry(AREA, "P", "P", Set.of("P")));
         var e = engine(t, CbiConditionHooks.EMPTY);
         var point = new PointPort(AREA, "P", Role.CA);
         assertFalse(e.pressPort(UUID.randomUUID(), point, 1, false).accepted());
@@ -264,8 +264,8 @@ class CbiRuntimeSafetyTest {
     @Test
     void aManualDoubleSwitchMoveIsCancelledIfEitherSectionIsLost() {
         var t = table();
-        t.addPoint(new PointEntry(AREA, "P", "P", Set.of("P", "Q"), false, Set.of("S1")));
-        t.addPoint(new PointEntry(AREA, "Q", "Q", Set.of("P", "Q"), false, Set.of("S2")));
+        t.addPoint(new PointEntry(AREA, "P", "P", Set.of("P", "Q"), Set.of("S1")));
+        t.addPoint(new PointEntry(AREA, "Q", "Q", Set.of("P", "Q"), Set.of("S2")));
         var e = engine(t, CbiConditionHooks.EMPTY);
         var prefix = new ZonePort(AREA, Set.of("P"), Role.ZFA);
         var point = new PointPort(AREA, "P", Role.CA);
@@ -286,9 +286,9 @@ class CbiRuntimeSafetyTest {
     @Test
     void doublePointMembersMustBothBeProvedAndCannotTakeOpposingRoutes() {
         var t = table();
-        t.addPoint(new PointEntry(AREA, "P", "P", Set.of("P", "Q"), false,
+        t.addPoint(new PointEntry(AREA, "P", "P", Set.of("P", "Q"),
                 Set.of("S1")));
-        t.addPoint(new PointEntry(AREA, "Q", "Q", Set.of("P", "Q"), false,
+        t.addPoint(new PointEntry(AREA, "Q", "Q", Set.of("P", "Q"),
                 Set.of("S1")));
         t.addRoute(route("R", "A", "B", List.of("S1"), Map.of("P", false, "Q", false),
                 "U", "", ""));
@@ -784,7 +784,7 @@ class CbiRuntimeSafetyTest {
     void bothEndsOfAPairedGuardHoldUntilBothLocalSectionsHaveReleased() {
         var t = table();
         for (String id : List.of("Y", "Z"))
-            t.addPoint(new PointEntry(AREA, id, id, Set.of("Y", "Z"), false,
+            t.addPoint(new PointEntry(AREA, id, id, Set.of("Y", "Z"),
                     Set.of(id.equals("Y") ? "S1" : "S2")));
         t.addRoute(new RouteEntry("R", AREA, "R", true,
                 new SignalPort(AREA, "A", Role.LA), new SignalPort(AREA, "B", Role.LA),

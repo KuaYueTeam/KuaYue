@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
+import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 import cn.kycraft.lattice.core.ui.SharedFrames;
 import cn.kycraft.kuayue.storage.UsbDrives;
 import cn.kycraft.kuayue.storage.Workstation;
@@ -104,6 +106,7 @@ public final class ComputerNetwork {
         pc.desk.foreground(program);
         try {
             openApp(player, pc, program);
+            pc.updateMonitor();
         } catch (RuntimeException failure) {
             pc.desk.foreground("");
             scene(player, pc, "restore");
@@ -132,10 +135,14 @@ public final class ComputerNetwork {
 
     static void show(ServerPlayer player, OfficeDevice pc, String op, String value) {
         if (!pc.nearby(player)) return;
-        if (op.equals("open")) pc.desk.enter(player.getUUID());
+        if (op.equals("open")) {
+            pc.desk.enter(player.getUUID());
+            pc.updateMonitor();
+        }
         else if (!op.equals("install") && !pc.desk.watching(player.getUUID())) return;
         try {
             var tag = header(pc.getBlockPos(), pc.disk, op, value);
+            if (op.equals("open")) tag.putBoolean("UseMonitor", player.isShiftKeyDown());
             if (!op.equals("install")) {
                 for (var program : pc.installed) tag.putBoolean(SoftwareReg.key(program), true);
                 tag.putString("Selected", pc.selected);
@@ -190,15 +197,54 @@ public final class ComputerNetwork {
         }
     }
 
+    // The wire format accepts only one fixed raster. No file codecs, operator tokens or menu
+    // payloads cross from an application to a bystander.
+    private static Snapshot picture(OfficeDevice pc, ComputerPreview preview) {
+        var tag = new CompoundTag();
+        tag.putString("Op", "picture");
+        tag.putLong("Pos", pc.getBlockPos().asLong());
+        tag.putUUID("Screen", preview.id);
+        tag.putByteArray("Pixels", preview.pixels());
+        return new Snapshot(tag);
+    }
+
+    private static void publish(ServerPlayer player, OfficeDevice pc, CompoundTag tag) {
+        var desk = pc.desk;
+        var preview = desk.preview;
+        if (player.isSpectator() || preview == null || !tag.hasUUID("Screen")
+                || !preview.id.equals(tag.getUUID("Screen"))) return;
+        if (desk.foreground().equals("SCANNER")) {
+            if (player.containerMenu != player.inventoryMenu) return;
+        } else if (!(player.containerMenu instanceof ModularUIContainerMenu menu)
+                || menu.containerId != desk.menu(player.getUUID()) || !(menu.uiHolder instanceof SharedPanel.Holder)) return;
+        var level = player.serverLevel();
+        if (!preview.publish(player.getUUID(), level.getGameTime(), tag.getByteArray("Pixels"))) return;
+        var image = picture(pc, preview);
+        for (var observer : level.players()) {
+            if (pc.nearby(observer)) PacketDistributor.sendToPlayer(observer, image);
+        }
+    }
+
     static void handle(ServerPlayer player, CompoundTag tag) {
         var pos = BlockPos.of(tag.getLong("Pos"));
-        if (!tag.hasUUID("Disk") || !player.level().hasChunkAt(pos)
-                || !(player.level().getBlockEntity(pos) instanceof OfficeDevice pc)
-                || !pc.computer() || !pc.nearby(player) || !pc.disk.equals(tag.getUUID("Disk"))) return;
+        if (!player.level().hasChunkAt(pos) || !(player.level().getBlockEntity(pos) instanceof OfficeDevice pc)
+                || !pc.computer() || !pc.nearby(player)) return;
+        if (tag.getString("Op").equals("monitor")) {
+            var preview = pc.desk.preview;
+            if (preview != null && preview.pixels() != null && tag.hasUUID("Screen")
+                    && preview.id.equals(tag.getUUID("Screen")))
+                PacketDistributor.sendToPlayer(player, picture(pc, preview));
+            return;
+        }
+        if (!tag.hasUUID("Disk") || !pc.disk.equals(tag.getUUID("Disk"))) return;
         var view = pc.desk.view(player.getUUID());
         try {
             if (!tag.getString("Op").equals("install")) {
                 if (view == null || !tag.hasUUID("View") || !view.attachment.id().equals(tag.getUUID("View"))) return;
+                if ("picture".equals(tag.getString("Op"))) {
+                    publish(player, pc, tag);
+                    return;
+                }
                 if ("retryOpen".equals(tag.getString("Op"))) {
                     show(player, pc, "open", "");
                     return;
@@ -232,9 +278,16 @@ public final class ComputerNetwork {
                     }
                     return;
                 }
+                case "shutdown" -> {
+                    for (var other : viewers(pc)) scene(other, pc, "shutdown");
+                    pc.desk.powerOff();
+                    pc.updateMonitor();
+                    return;
+                }
                 case "operate" -> {
                     var commands = tag.getList("Commands", Tag.TAG_COMPOUND);
                     pc.desk.apply(commands);
+                    pc.updateMonitor();
                     scheduleGame(pc);
                     for (var other : viewers(pc)) {
                         var patch = header(pos, pc.disk, "patch", "");

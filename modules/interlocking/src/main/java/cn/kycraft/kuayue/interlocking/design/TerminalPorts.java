@@ -13,6 +13,20 @@ final class TerminalPorts {
 
     record Pin(String template, String member, Port port, Direction direction) {}
 
+    private static String mark(InterlockingProject.ExternalBinding binding) {
+        return cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key(CombinationTemplate.JSON.toJson(binding));
+    }
+
+    static void connectGenerated(InterlockingProject.Edits edits, String key, InterlockingProject.ExternalBinding binding) {
+        edits.externalBindings.put(key, binding);
+        edits.diagram.externalOrigins().put(key, mark(binding));
+    }
+
+    static boolean generated(InterlockingProject.Edits edits, String key, InterlockingProject.ExternalBinding binding) {
+        String original = edits.diagram.externalOrigins().get(key);
+        return original != null && original.equals(mark(binding));
+    }
+
     /** Local YX contacts only. No remote station, cable or live repeater is required to compile. */
     static List<Pin> directionPins(Profile profile) {
         if (!profile.directionCircuit()) return List.of();
@@ -31,12 +45,7 @@ final class TerminalPorts {
     }
 
     private static boolean driven(InterlockingProject p, Page page) {
-        for (var driver : p.combinations.drivers.getOrDefault(page, List.of())) {
-            var output = p.graph(driver).output();
-            int slot = output.bindings.indexOf(page.member());
-            if (slot >= 0 && output.sources.get(slot) != 0) return true;
-        }
-        return false;
+        return p.combinations.connected(page) != null;
     }
 
     private static List<Pin> expected(Profile profile) {
@@ -92,7 +101,8 @@ final class TerminalPorts {
                     || profile.axle() && !heads.add(t.head().id()))
                 throw new IllegalArgumentException("重复端子或计轴头");
         }
-        var owners = new HashMap<String, UUID>();
+        boolean wired = false;
+        var axleHeads = new HashMap<String, UUID>();
         for (var entry : p.edits.externalBindings.entrySet()) {
             var binding = entry.getValue();
             var ch = binding.channel();
@@ -108,6 +118,8 @@ final class TerminalPorts {
                     throw new IllegalArgumentException("闭塞端子不能改接公共输入");
                 continue;
             }
+            // Check the actual terminal and pin. A combination's name or generated
+            // location does not constrain which compatible terminal it can use.
             if (local.port().isLineSide()) {
                 UUID id = local.terminalId();
                 var profile = profiles.get(id);
@@ -132,7 +144,9 @@ final class TerminalPorts {
             }
             UUID id = local.terminalId();
             var pins = remaining.get(id);
-            var assigned = owners.putIfAbsent(page.owner(), id);
+            wired = true;
+            // The compiler reads the three axle states from one physical head.
+            var assigned = local.port() == Port.AXLE ? axleHeads.putIfAbsent(page.owner(), id) : null;
             if (pins == null
                     || assigned != null && !assigned.equals(id)
                     || !ch.dimension().equals(dimensions.get(id))
@@ -147,7 +161,7 @@ final class TerminalPorts {
             throw new IllegalArgumentException(
                     missing.getValue() + " 缺少方向接点 " + missing.getKey().port());
         }
-        if ((stage == Stage.COMPILE || !owners.isEmpty())
+        if ((stage == Stage.COMPILE || wired)
                 && remaining.values().stream().anyMatch(pins -> !pins.isEmpty()))
             throw new IllegalArgumentException("缺少闭塞外线或计轴接点");
     }

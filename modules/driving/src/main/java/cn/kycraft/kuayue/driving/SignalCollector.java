@@ -35,8 +35,7 @@ public final class SignalCollector implements TrainSignalProvider {
     public SignalCollector(UUID id, MonitorEquipmentBlock.Kind kind) {
         this.id = Objects.requireNonNull(id);
         this.kind = Objects.requireNonNull(kind);
-        if (kind == MonitorEquipmentBlock.Kind.HOST)
-            throw new IllegalArgumentException("host is not a collector");
+        if (!speedSupported()) throw new IllegalArgumentException("Not a speed collector");
     }
 
     public UUID id() {
@@ -48,7 +47,21 @@ public final class SignalCollector implements TrainSignalProvider {
     }
 
     public boolean speedSupported() {
-        return kind != MonitorEquipmentBlock.Kind.HOST;
+        return kind != MonitorEquipmentBlock.Kind.HOST && kind != MonitorEquipmentBlock.Kind.GPS;
+    }
+
+    // A native shadow has no trustworthy Create train.speed, even when its position is stationary.
+    static MonitorEquipmentBlock.Kind carrier(Train train) {
+        if (cn.kycraft.lattice.create.compat.drive.NativeTdsCarrier.owns(train))
+            return MonitorEquipmentBlock.Kind.SIMURAIL;
+        if (cn.kycraft.lattice.create.content.train.drive.CreateDriveAdapter.isLoconauticsShadow(train))
+            return MonitorEquipmentBlock.Kind.LOCONAUTICS;
+        return MonitorEquipmentBlock.Kind.CREATE;
+    }
+
+    boolean supports(MonitorEquipmentBlock.Kind carrier) {
+        return kind == carrier || carrier == MonitorEquipmentBlock.Kind.CREATE
+                && kind == MonitorEquipmentBlock.Kind.LATTICE;
     }
 
     public String label() {
@@ -57,7 +70,7 @@ public final class SignalCollector implements TrainSignalProvider {
             case LATTICE -> "Lattice采集箱";
             case LOCONAUTICS -> "Loconautics采集箱";
             case SIMURAIL -> "Simurail采集箱";
-            case HOST -> throw new IllegalStateException("host is not a collector");
+            case HOST, GPS -> throw new IllegalStateException("Not a speed collector");
         };
     }
 
@@ -110,18 +123,32 @@ public final class SignalCollector implements TrainSignalProvider {
                         id,
                         new cn.kycraft.lattice.create.content.train.security.TrainSecuritySystem.Capability(
                                 label(), this));
+        // TDS needs an incumbent to start its voting group. Every connected board
+        // in the group contributes, including replacements for a missing incumbent.
+        // Re-register the incumbent too, so a reloaded carriage uses the live board's group.
+        if (security.providers(location).stream().noneMatch(p -> p.selected() && !p.id().equals(id)))
+            security.selectProvider(location, id);
         resetTransientInput();
+    }
+
+    private String motionBackend() {
+        // Both boards measure the same Create motion frame. Traction mode only changes the grade model.
+        return kind == MonitorEquipmentBlock.Kind.LATTICE ? "CREATE" : kind.name();
     }
 
     public void publish(Train train, long tick) {
         if (connection == null || !connection.active()) return;
+        if (!supports(carrier(train))) {
+            offline();
+            return;
+        }
         var manager = cn.kycraft.lattice.create.content.train.device.TrainDeviceManager.getManager(train);
         var circuit = manager.carriage(connection.location()).circuit();
         var actual =
                 cn.kycraft.lattice.create.compat.drive.ActualTrainSpeed.input(
                         train,
                         connection.location(),
-                        kind.name(),
+                        motionBackend(),
                         circuit.selectedCab(connection.location()),
                         circuit.cabPlacements(connection.location()));
         // CreateDriveAdapter uses this same resolved execution to decide whether the fixed
@@ -172,7 +199,7 @@ public final class SignalCollector implements TrainSignalProvider {
     }
 
     private Map<String, String> codes(Train train, boolean forward) {
-        return ReferenceRailContact.find(train, connection.location(), kind.name(), motion.frame(), forward)
+        return ReferenceRailContact.find(train, connection.location(), motionBackend(), motion.frame(), forward)
                 .map(contact -> TrainSignalCollector.codesAt(contact.graph(), contact.point()))
                 .orElseGet(Map::of);
     }
@@ -221,7 +248,7 @@ public final class SignalCollector implements TrainSignalProvider {
         transitions.clear();
     }
 
-    /** Selecting this source starts with its current valid level, never queued historical edges. */
+    /** Reconnecting starts with its current valid level, never queued historical edges. */
     @Override
     public void resetTransientInput() {
         publishedModel = null;
@@ -230,7 +257,7 @@ public final class SignalCollector implements TrainSignalProvider {
 
     @Override
     public String redundancyGroup() {
-        return "kuayue:" + kind.name();
+        return "kuayue:lkj";
     }
 
     @Override

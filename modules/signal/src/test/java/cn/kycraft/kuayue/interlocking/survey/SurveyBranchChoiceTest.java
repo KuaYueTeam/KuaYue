@@ -60,7 +60,7 @@ class SurveyBranchChoiceTest {
     @Test
     void conflictingMarkPreventsCommittingAnAdoptedMainline() {
         var d = parallelApproaches();
-        var route = new SurveyDocument.Route(new RouteService(d.selection.line, RouteService.Direction.DOWN, 0));
+        var route = new SurveyDocument.Route(new RouteService(d.selection.line, false, 0));
         d.routes.add(route);
         route.mileage.add(mark(d.map.pointAt("stock", 25), 10_000));
         route.mileage.add(mark(d.map.pointAt("stock", 50), 90_000));

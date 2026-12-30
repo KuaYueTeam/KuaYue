@@ -46,6 +46,9 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         LkjSettings.Confirmation confirmation = LkjSettings.Confirmation.NONE;
         WorkFiles files = new WorkFiles();
         LkjRuntime runtime;
+        Optional<LkjGpsData> gps = Optional.empty();
+        long gpsReferenceTick = Long.MIN_VALUE;
+        String gpsError = "";
         LkjNotices notices = new LkjNotices(null);
         boolean everArmed, shunting, filesValid;
         boolean persistenceDirty = true, startupPending = true;
@@ -124,6 +127,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             if (security != null && location != null)
                 security.minimumSources(location, Integer.parseInt(fields.get(LkjPerformance.MIN_SOURCES)));
             memory.maintenance = List.copyOf(fields);
+            if (memory.runtime != null) LkjPerformance.applyWindows(memory.runtime, memory.maintenance);
             memory.manual = manual;
             memory.persistenceDirty = true;
             updatePerformance(Double.NaN);
@@ -142,8 +146,16 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         if (change && state.settings.invalidField().isEmpty()) configureGameVehicle();
     }
     private CarriageEventBus.Message<TrainInputEvents.TrackCodes> carriers;
+    private CarriageEventBus.Message<GpsReceiver.Reading> coordinates;
+    private final LkjGpsPosition gps = new LkjGpsPosition();
+    private UUID departureDisplay;
+    private long manualCorrectionTick = Long.MIN_VALUE;
+    private long gpsCorrectionTick = Long.MIN_VALUE;
     private LkjData.LineDirection signalBand = LkjData.LineDirection.DOWN;
     private LkjCabSignal cabSignal = LkjCabSignal.NONE;
+    private record Approach(long tick, UUID provider, LkjRuntime.SignalView signal) {}
+    private static final double HU_ADVANCE_METRES = 50;
+    private Approach approach;
 
     private void receiveCode() {
         cabSignal = LkjCabSignal.NONE;
@@ -162,6 +174,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     public void signalBand(LkjData.LineDirection band) {
         Objects.requireNonNull(band);
         if (signalBand == band) return;
+        approach = null;
         signalBand = band;
         memory.persistenceDirty = true;
         receiveCode();
@@ -272,6 +285,15 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         return memory.filesValid;
     }
 
+    /** Positioning geometry for the currently loaded batch, independent of pending file transfers. */
+    public Optional<LkjGpsData> gpsData() {
+        return memory.gps;
+    }
+
+    String gpsLoadError() {
+        return memory.gpsError;
+    }
+
     public WorkFiles files() {
         return memory.files;
     }
@@ -370,6 +392,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                         acquisitionError = m.payload().reason();
                         sourceValid = false;
                         carriers = null;
+                        approach = null;
                         gradeModel = TrainGradeModel.unsupported();
                         state.lkjCurve.selectGradeModel(gradeModel);
                         speedTick = Long.MIN_VALUE;
@@ -380,6 +403,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                     }
                 });
         bus.subscribe(TrainInputEvents.TRACK_CODES, m -> carriers = m);
+        bus.subscribe(GpsReceiver.POSITION, m -> coordinates = m);
         bus.subscribe(TrainInputEvents.JOINT, joints::add);
         bus.subscribe(
                 TrainInputEvents.SIGNAL_TEST,
@@ -436,6 +460,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     }
 
     public void unbindDisplay(UUID display) {
+        if (display.equals(departureDisplay)) departureDisplay = null;
         memory.displays.remove(display);
         displayLocations.remove(display);
         memory.persistenceDirty = true;
@@ -449,6 +474,20 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
 
     public boolean stoppedForMaintenance() {
         return validSpeed() && Math.abs(signedSpeed) <= STOP_THRESHOLD;
+    }
+
+    // File service can run before the first collector has been commissioned. A separate
+    // standstill check must never supply a speed pulse or authorize driving parameters.
+    String fileMaintenanceError() {
+        if (hasSpeedSample() && Math.abs(signedSpeed) > STOP_THRESHOLD)
+            return "停车后方可维护主机文件";
+        if (manager == null || location == null || manager.getTrain() == null)
+            return stoppedForMaintenance() ? "" : "无法确认列车停稳";
+        var train = manager.getTrain();
+        var speed = cn.kycraft.lattice.create.compat.drive.ActualTrainSpeed.sample(
+                train, location, SignalCollector.carrier(train).name());
+        if (speed.isEmpty() || !Double.isFinite(speed.getAsDouble())) return "无法确认列车停稳";
+        return Math.abs(speed.getAsDouble()) <= STOP_THRESHOLD ? "" : "停车后方可维护主机文件";
     }
 
     public String deviceError(UUID display) {
@@ -505,8 +544,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
                         settings.trainLengthMeters(),
                         direction);
         if (!configured.accepted()) return configured;
-        memory.runtime.windows(
-                LkjConfig.automaticWindowMeters(), LkjConfig.manualWindowMeters());
+        LkjPerformance.applyWindows(memory.runtime, memory.maintenance);
         if (routeOrStationChanged
                 || !settings.get(LkjSettings.Field.TRAIN_TYPE).equals(state.settings.get(LkjSettings.Field.TRAIN_TYPE))
                 || !settings.get(LkjSettings.Field.TRAIN_NUMBER).equals(state.settings.get(LkjSettings.Field.TRAIN_NUMBER))
@@ -529,6 +567,8 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         }
         updateNotices();
         if (!memory.runtime.positioned() && validSpeed() && Math.abs(signedSpeed) <= STOP_THRESHOLD) {
+            departureDisplay = display;
+            gps.reset();
             memory.everArmed = false;
             memory.speedFault = false;
             output = CLEAR;
@@ -545,6 +585,10 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
     }
 
     public LkjRuntime.Result start(UUID display) {
+        return start(display, null);
+    }
+
+    private LkjRuntime.Result start(UUID display, LkjGpsPosition.Match crossing) {
         var allowed = permission(display);
         if (!allowed.accepted()) return allowed;
         if (!inputError.isEmpty()) return LkjRuntime.Result.no(inputError);
@@ -566,6 +610,8 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         try {
             var result = trial.start(lastTick, positionedSpeed);
             if (!result.accepted()) return result;
+            if (crossing != null && !trial.alignPosition(lastTick, crossing.at()))
+                return LkjRuntime.Result.no("开车对标位置无效");
             receiveCode();
             buildCurve(trial, orders, curve);
             if (curve.pointZero(true) == null) return LkjRuntime.Result.no("开车失败，首条监控曲线不可用");
@@ -573,6 +619,9 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             return LkjRuntime.Result.no("开车失败，线路或制动数据无效");
         }
         memory.runtime = trial;
+        departureDisplay = null;
+        memory.gpsReferenceTick = lastTick;
+        gps.reset();
         memory.history.reset();
         memory.reference = reference;
         memory.signalControl = orders;
@@ -594,6 +643,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         if (!validSpeed() || Math.abs(signedSpeed) > STOP_THRESHOLD) return LkjRuntime.Result.no("停车后方可进入调车");
         memory.authorizedDisplayId = null;
         memory.shunting = true;
+        departureDisplay = null;
         memory.speedFault = false;
         clearConfirmation();
         memory.everArmed = false;
@@ -623,6 +673,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         if (!allowed.accepted()) return allowed;
         if (memory.runtime == null || !validSpeed()) return LkjRuntime.Result.no("输入不可用");
         var result = memory.runtime.manual(lastTick, direction);
+        if (result.accepted()) manualCorrectionTick = lastTick;
         publishCorrection(result, lastTick);
         return result;
     }
@@ -639,15 +690,18 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         var allowed = permission(display);
         if (!allowed.accepted()) return allowed;
         if (heldService()) return LkjRuntime.Result.no("请先缓解常用制动");
-        if (!validSpeed() || Math.abs(signedSpeed) > STOP_THRESHOLD)
-            return LkjRuntime.Result.no("停车且速度有效后重启");
+        String error = fileMaintenanceError();
+        if (!error.isEmpty()) return LkjRuntime.Result.no(error);
+        // Loading a batch also clears protection state. Missing input may not release it.
+        if (!validSpeed() && (memory.everArmed || memory.speedFault || output.emergency()))
+            return LkjRuntime.Result.no("请恢复速度信号后重启");
         memory.signalControl.reset();
         memory.startupSequence++;
         memory.persistenceDirty = true;
         memory.confirmation = LkjSettings.Confirmation.NONE;
-        var result = LkjDataCodec.load(memory.files);
-        memory.filesValid = result.valid();
-        memory.runtime = result.valid() ? new LkjRuntime(result.data()) : null;
+        departureDisplay = null;
+        gps.reset();
+        var result = LkjHostStorage.loadFiles(memory);
         memory.history.reset();
         if (result.valid()) {
             memory.speedFault = false;
@@ -660,7 +714,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             bus.emit(
                     LkjHostEvents.STARTUP, new LkjHostEvents.Startup(id, result.valid()), lastTick);
         publishInitialization();
-        return result.valid() ? LkjRuntime.Result.yes()
+        return result.valid() ? new LkjRuntime.Result(true, memory.gpsError)
                 : LkjRuntime.Result.no("重启完成，线路装载失败：" + (result.issues().isEmpty()
                         ? "数据不完整" : result.issues().getFirst().message()));
     }
@@ -735,6 +789,65 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         return hasSpeedSample() && inputError.isEmpty();
     }
 
+    private LkjGpsPosition.Match receivePosition() {
+        var runtime = memory.runtime;
+        if (runtime == null || runtime.initialRoute() == null || memory.gps.isEmpty()
+                || !validSpeed() || memory.speedFault || memory.shunting || signalInputUnavailable
+                || coordinates == null || coordinates.occurredTick() != lastTick || motion == null
+                || (!runtime.positioned() && departureDisplay == null)) {
+            gps.reset();
+            return null;
+        }
+        var reference = runtime.positioned() ? memory.reference : motion.cab();
+        var fix = coordinates.payload().at(reference, location.carriageId());
+        if (fix == null || !reference.frame().equals(motion.frame())) {
+            gps.reset();
+            return null;
+        }
+        var match = gps.sample(lastTick, coordinates.sourceId(), reference, fix,
+                reference.speed(motion), runtime, memory.gps.get());
+        if (match == null) return null;
+        if (!match.warning().isEmpty()) {
+            bus.emit(LkjHostEvents.ROUTE_WARNING, match.warning(), lastTick);
+            bus.emit(LkjHostEvents.VOICE, new LkjHostEvents.Voice(id, match.warning()), lastTick);
+            return null;
+        }
+        if (!runtime.positioned()) {
+            if (match.crosses(runtime.departureAt())) start(departureDisplay, match);
+            return null;
+        }
+        return match;
+    }
+
+    private boolean correctGps(LkjGpsPosition.Match match) {
+        var runtime = memory.runtime;
+        if (match == null || memory.gpsReferenceTick == Long.MIN_VALUE
+                || lastTick - memory.gpsReferenceTick < LkjGpsPosition.INTERVAL
+                || Math.abs(match.at() - runtime.position()) < 1e-6
+                || !LkjGpsPosition.interval(runtime, match)
+                || !runtime.alignPosition(lastTick, match.at())) return false;
+        gpsCorrectionTick = memory.gpsReferenceTick = lastTick;
+        memory.persistenceDirty = true;
+        publishCorrection(LkjRuntime.Result.yes(), lastTick);
+        return true;
+    }
+
+    // A carrier change belongs to the signal approached on the preceding sample. If wheels
+    // or a correction already passed it, HU must not skip another short section.
+    private boolean advanceOnHu(Approach before, LkjGpsPosition.Match fix) {
+        var runtime = memory.runtime;
+        if (before == null || before.tick() != lastTick - 1 || cabSignal != LkjCabSignal.HU
+                || !before.provider().equals(carriers.sourceId()) || signalInputUnavailable
+                || signedSpeed <= 0 || runtime.lastDisplacement() <= 0) return false;
+        var signal = runtime.nextSignal();
+        if (signal == null || !signal.equals(before.signal()) || signal.at() - runtime.position() >= HU_ADVANCE_METRES
+                || fix != null && fix.at() < signal.at() || !runtime.allowsHuAdvance(signal)) return false;
+        if (!runtime.alignPosition(lastTick, signal.at())) return false;
+        memory.persistenceDirty = true;
+        publishCorrection(LkjRuntime.Result.yes(), lastTick);
+        return true;
+    }
+
     public void tick(long tick) {
         if (lastTick == tick) return;
         lastTick = tick;
@@ -749,8 +862,7 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
             memory.authorizedDisplayId = null;
             memory.persistenceDirty = true;
         }
-        if (memory.runtime != null) memory.runtime.windows(
-                LkjConfig.automaticWindowMeters(), LkjConfig.manualWindowMeters());
+        if (memory.runtime != null) LkjPerformance.applyWindows(memory.runtime, memory.maintenance);
         if (motion != null && speedTick == tick && memory.reference != null) {
             if (memory.reference.frame().equals(motion.frame())) signedSpeed = memory.reference.speed(motion);
             else {
@@ -786,6 +898,9 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         }
         // A new consist invalidates the axle reference, even if speed pulses never stopped.
         if (hasSpeedSample()) memory.lastSpeedTick = tick;
+        // Track code is sampled before movement. A joint crossed during this step can
+        // arrive with HU on the next tick, after the wheels already passed this signal.
+        var approached = memory.runtime != null && memory.runtime.positioned() ? memory.runtime.nextSignal() : null;
         if (validSpeed()) {
             double magnitude = Math.abs(signedSpeed);
             updatePerformance(gap ? Double.NaN : (magnitude - previousMagnitude) * 20);
@@ -800,7 +915,10 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         pendingRequests.clear();
         for (var request : commands)
             if (request.payload().action() != LkjHostEvents.Action.RELEASE_BRAKE) handle(request);
+        var fix = receivePosition();
         receiveCode();
+        var before = approach;
+        approach = null;
         var restriction = LkjSpeedRestriction.NONE;
         if (!validSpeed()) {
             if (memory.everArmed && memory.runtime != null) memory.runtime.missingInput();
@@ -813,19 +931,25 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         } else if (!gradeModel.supported() || memory.runtime == null || !memory.runtime.positioned()) {
             unavailable(Status.CURVE_UNAVAILABLE);
         } else {
+            boolean corrected = manualCorrectionTick == tick;
+            boolean crossed = false;
             for (var joint : List.copyOf(joints)) {
-                if (memory.reference == null || !memory.reference.accepts(joint.payload())) continue;
-                publishCorrection(
-                        memory.runtime.joint(
-                                joint.payload().eventId(),
-                                joint.occurredTick(),
-                                memory.reference.passageDirection(joint.payload())),
-                        joint.occurredTick());
+                if (memory.reference == null || !memory.reference.accepts(joint.payload())
+                        || joint.occurredTick() <= gpsCorrectionTick) continue;
+                int direction = memory.reference.passageDirection(joint.payload());
+                crossed |= direction > 0 && joint.occurredTick() >= tick - 1 && joint.occurredTick() <= tick
+                        && !memory.runtime.handledJoint(joint.payload().eventId());
+                var result = memory.runtime.joint(joint.payload().eventId(), joint.occurredTick(), direction);
+                corrected |= result.accepted();
+                publishCorrection(result, joint.occurredTick());
             }
+            if (!corrected && (correctGps(fix) || crossed && advanceOnHu(before, fix))) pathMayChange = true;
             try {
                 if (pathMayChange) updateNotices();
                 refreshCurve();
                 restriction = evaluate();
+                if (!signalInputUnavailable && (cabSignal == LkjCabSignal.U || cabSignal == LkjCabSignal.UU))
+                    approach = new Approach(tick, carriers.sourceId(), approached);
                 evaluationResult(null);
             } catch (RuntimeException invalid) {
                 evaluationResult(invalid);
@@ -1085,7 +1209,11 @@ public final class LkjMonitorHost implements TrainMonitoringCore, AutoCloseable 
         previousMagnitude = Double.NaN;
         motion = null;
         carriers = null;
+        coordinates = null;
+        departureDisplay = null;
+        gps.reset();
         cabSignal = LkjCabSignal.NONE;
+        approach = null;
         inputError = "";
         acquisitionError = "";
         deviceErrors = Map.of();

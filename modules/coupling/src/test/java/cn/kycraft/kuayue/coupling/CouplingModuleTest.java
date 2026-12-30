@@ -38,6 +38,23 @@ class CouplingModuleTest {
     }
 
     @Test
+    void socketRequestCarriesTheModifierAtTheInstantOfUse() {
+        var id = UUID.randomUUID();
+        var buffer = new FriendlyByteBuf(Unpooled.buffer());
+        try {
+            var codec = TrainCouplingPayloads.SocketRequest.STREAM_CODEC;
+            for (boolean detach : new boolean[] {false, true, false}) {
+                var request = new TrainCouplingPayloads.SocketRequest(id, detach);
+                codec.encode(buffer, request);
+                assertEquals(request, codec.decode(buffer));
+                assertFalse(buffer.isReadable());
+            }
+        } finally {
+            buffer.release();
+        }
+    }
+
+    @Test
     void conductorLocationRoundTripsThroughNbt() {
         UUID trainId = UUID.randomUUID();
         ConductorLocation original = new ConductorLocation(trainId, 2, true);

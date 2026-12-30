@@ -1,6 +1,6 @@
 {
   "format": "kuayue:template",
-  "version": 1,
+  "version": 2,
   "data": {
     "uuid": "fc4bf52f-1d0d-4dad-9e55-98cd768a49a5",
     "id": "DD",
@@ -115,34 +115,11 @@
                 "combine": "",
                 "outputType": "",
                 "merged": false,
-                "extra": {},
+                "extra": {
+                  "2": "反位表示"
+                },
                 "also": [],
                 "rows": [],
-                "bindings": [],
-                "hiddenWires": {},
-                "initial": false,
-                "setDelayTicks": 0,
-                "resetDelayTicks": 0,
-                "conflict": "RESET"
-              },
-              {
-                "id": 2,
-                "op": "READ",
-                "target": "host",
-                "port": "反位表示",
-                "reader": "POINTS",
-                "x": 335,
-                "y": 845,
-                "sources": [],
-                "range": "",
-                "combine": "",
-                "outputType": "",
-                "merged": false,
-                "extra": {},
-                "also": [],
-                "rows": [],
-                "bindings": [],
-                "hiddenWires": {},
                 "initial": false,
                 "setDelayTicks": 0,
                 "resetDelayTicks": 0,
@@ -159,8 +136,9 @@
     "searches": [],
     "opposite": [],
     "samples": {},
-    "definitions": {},
-    "graphs": {},
-    "inputs": {}
+    "program": {
+      "ports": {},
+      "nets": {}
+    }
   }
 }

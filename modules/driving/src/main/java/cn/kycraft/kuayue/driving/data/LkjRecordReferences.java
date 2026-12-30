@@ -29,7 +29,7 @@ public final class LkjRecordReferences {
             return List.copyOf(options);
         }
         if (reference == ROUTE)
-            return LkjCompileScope.prepare(project).routes().stream()
+            return project.routes().stream().filter(r -> project.journeyFor(r.id()).map(j -> !j.inactive()).orElse(true))
                     .map(target -> new Option(target.id().toString(), ROUTE, ""))
                     .toList();
         if (reference == CONNECTION) {
@@ -40,9 +40,14 @@ public final class LkjRecordReferences {
                         new Option(
                                 Integer.toString(i + 1),
                                 CONNECTION,
-                                number(route, connection.previousSignalId())
-                                        + " → "
-                                        + number(route, connection.switchSignalId())));
+                                connection.signalled()
+                                        ? number(route, connection.previousSignalId())
+                                                + " → "
+                                                + (LkjStationTransfer.ahead(connection)
+                                                        ? connection.choices().stream().filter(c -> !c.routeId().equals(route.id()))
+                                                                .map(Choice::name).findFirst().orElse("出站")
+                                                        : number(route, connection.switchSignalId()))
+                                        : "跨线转移"));
             }
             return List.copyOf(options);
         }
@@ -90,6 +95,7 @@ public final class LkjRecordReferences {
     }
 
     private static String number(Route route, UUID id) {
+        if (id == null) return "—";
         return route.signals().stream()
                 .filter(signal -> signal.id().equals(id))
                 .map(Signal::number)

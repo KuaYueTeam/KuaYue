@@ -159,12 +159,23 @@ public record Td5Layout(
             Map<String, String> paired,
             Td5Layout previous,
             Map<String, BlockKind> blockModes) {
-        var next = new Td5Planner(doc, plan, names, paired, blockModes).generate();
+        return generate(doc, plan, names, paired, previous, blockModes, new LinkedHashMap<>());
+    }
+
+    /** Label ownership is an authoring hint. The installed TD5 needs only the finished lettering. */
+    public static Td5Layout generate(
+            SurveyDocument doc, InterlockingPlan plan, Map<String, String> names,
+            Map<String, String> paired, Td5Layout previous, Map<String, BlockKind> blockModes,
+            Map<String, List<Integer>> lettering) {
+        var next = new Td5Planner(doc, plan, names, paired, blockModes).generate(lettering);
         if (previous != null && previous.area().equals(next.area())) {
             previous.elements.forEach(
                     (id, e) -> {
                         if (e.source().equals("manual")) next.elements.put(id, e);
                     });
+            for (var f : previous.fixtures)
+                if (previous.elements.containsKey(f.element()) && "manual".equals(previous.elements.get(f.element()).source()))
+                    next.fixtures.add(f);
             for (var strip : previous.strips)
                 if (strip.track().isEmpty() && next.elements.containsKey(strip.element()))
                     next.strips.add(strip);

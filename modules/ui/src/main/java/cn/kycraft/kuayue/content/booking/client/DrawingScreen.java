@@ -118,6 +118,10 @@ final class DrawingScreen extends Screen {
 
     @Override public void render(GuiGraphics g, int x, int y, float t) {
         renderBackground(g, x, y, t);
+        pc.present(g, () -> paint(g, x, y, t));
+    }
+
+    private void paint(GuiGraphics g, int x, int y, float t) {
         int rim = Math.clamp(Math.min(left, 2 * top / 3), 0, 8);
         if (rim >= 5) new ComputerSkin.Monitor(left, top, 300, 212, 1, rim).draw(g);
         TrsSkin.windowChrome(g, left, top, 300, 212);
@@ -132,7 +136,7 @@ final class DrawingScreen extends Screen {
         TrsSkin.textIn(g, font, (page + 1) + " / " + Math.max(1, (drawings.size() + 4) / 5),
                 left + 65, top + 156, 18, TrsSkin.BLACK);
         TrsSkin.sunken(g, left + 5, top + 182, 290, 24);
-        String message = status.isEmpty() ? "原稿留在扫描仪内。单图用纸，图册用空白路网图。" : status;
+        String message = status.isEmpty() ? "扫描只含已保存内容，原稿保留。单图用纸，图册用空白路网图。" : status;
         TrsSkin.textIn(g, font, font.plainSubstrByWidth(message, 278), left + 11, top + 182, 24, TrsSkin.BLACK);
         for (var widget : renderables) widget.render(g, x, y, t);
     }

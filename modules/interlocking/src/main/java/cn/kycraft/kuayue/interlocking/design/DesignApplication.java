@@ -112,11 +112,14 @@ public final class DesignApplication {
         private byte[] choices = new byte[0];
         private String name = "";
         long revision;
+        // Opening even the same path starts a new document. Edits, saves and undo do not.
+        long document;
+        String scanTitle = "";
         long lastPrintTick = Long.MIN_VALUE;
     }
     private final State state;
 
-    private Preview preview(List<SurveyDocument> incoming, byte[] data) {
+    private Preview preview(List<SurveyDocument> incoming, byte[] data) throws IOException {
         if (current() == null) throw new IllegalArgumentException("请先打开工程");
         var edits = data.length == 0 ? current().edits.copy() : DesignFiles.decodeEdits(data);
         if (edits.draft != null) throw new IllegalArgumentException("模板不能更新底图");
@@ -131,10 +134,13 @@ public final class DesignApplication {
             var previous = seen.putIfAbsent(sheet.id(), sheet);
             if (previous != null && !previous.equals(sheet))
                 throw new IllegalArgumentException("同一图幅有不同扫描件，请只保留一份 " + sheet.name());
-            available.put(sheet.id(), sheet);
+            var old = available.get(sheet.id());
+            available.put(sheet.id(), old == null ? sheet : sheet.inScanOrderOf(old));
         }
         if (seen.isEmpty()) throw new IllegalArgumentException("扫描件中没有可更新或新增的图幅");
-        return new Preview(before, new InterlockingProject(List.copyOf(available.values()), edits.copy()));
+        var candidate = edits.copy();
+        if (!edits.instances.isEmpty()) DesignProposal.identifyStandardParts(before, candidate, standards().values());
+        return new Preview(before, new InterlockingProject(List.copyOf(available.values()), candidate));
     }
 
     public DesignApplication(Host host) {
@@ -153,6 +159,10 @@ public final class DesignApplication {
         if (!VolumeFile.selected(name)) return name;
         var leaf = VolumeFile.leaf(VolumeFile.parse(name).path());
         return leaf.substring(0, leaf.length() - 4);
+    }
+
+    private String outputTitle() {
+        return state.name.isEmpty() ? state.scanTitle : projectTitle(state.name);
     }
 
     public InterlockingProject current() {
@@ -181,6 +191,11 @@ public final class DesignApplication {
                     REDO_SURVEY, STORE_TEMPLATE, DELETE_TEMPLATE, IMPORT_TEMPLATE -> true;
             default -> false;
         }) state.revision++;
+        if (!result.error() && (operation == Operation.IMPORT || operation == Operation.OPEN)) {
+            state.document = state.revision;
+            state.scanTitle = operation == Operation.IMPORT && VolumeFile.selected(target)
+                    ? projectTitle(target) : "";
+        }
         if (operation == Operation.LIST && current() != null)
             return currentView(result.error() ? result.message() : "已接入当前工程", result.error(), result.catalog());
         return result;
@@ -261,7 +276,8 @@ public final class DesignApplication {
                     state.pending = null;
                     send = accepted;
                     applied = true;
-                    message = "已应用底图，保存后生效";
+                    message = accepted.edits.instances.isEmpty() && accepted.edits.panels.isEmpty()
+                            ? "已应用底图，保存后生效" : "已应用底图，原电路和盘面未改动，请在组合图核对变更";
                 }
                 case UNDO_SURVEY, REDO_SURVEY -> {
                     boolean forward = operation == Operation.REDO_SURVEY;
@@ -360,7 +376,7 @@ public final class DesignApplication {
                     message =
                             exchange
                                     ? "已导出到 " + (file == null ? pack.root() : file.label())
-                                    : "已保存模板 " + pack.main().name;
+                                    : "已保存到本机库 · " + pack.main().name;
                 }
                 case SAVE, PRINT, PRINT_BLOCK_CABINET, EXPORT_CBI_PLAN -> {
                     if (current() == null || state.pending != null)
@@ -376,8 +392,8 @@ public final class DesignApplication {
                                 + (file == null ? path : file.label());
                     } else if (operation == Operation.PRINT_BLOCK_CABINET) {
                         var cabinet = Station6502.blockCabinet(replacement, host.builtin().values());
-                        message = host.print(projectTitle(state.name) + " 64D 闭塞柜", cabinet);
-                    } else if (operation == Operation.PRINT) message = host.print(projectTitle(state.name), replacement);
+                        message = host.print(outputTitle() + " 64D 闭塞柜", cabinet);
+                    } else if (operation == Operation.PRINT) message = host.print(outputTitle(), replacement);
                     else {
                         if (file == null) disk.save(target, replacement);
                         else new DesignFiles(drive).savePath(file.path(), replacement);

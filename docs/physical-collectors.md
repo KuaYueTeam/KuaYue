@@ -2,11 +2,11 @@
 
 > **阶段文档，部分内容可能已过时。** 系统完成后再统一重写 Wiki。
 
-Loconautics 和 Simurail 的采集板使用现有的 `ActualTrainSpeed` 读取原生纵向速度，经车厢范围的 TDS 事件总线送到所选 LKJ 主机。速度事件以米每秒表示，采集板快照和 LKJ 输入使用千米每小时，转换为速度绝对值乘以 3.6。
+Loconautics 和 Simurail 的采集板使用现有的 `ActualTrainSpeed` 读取原生纵向速度，经车厢范围的 TDS 事件总线送到同车厢的 LKJ 主机。速度事件以米每秒表示，采集板快照和 LKJ 输入使用千米每小时，转换为速度绝对值乘以 3.6。
 
 ## 安装与数据链路
 
-在物理车体内放置对应的采集箱并安装对应采集板，同时放置 LKJ 主机并安装主机板。设备由 `MountedCabDevices` 发现，`MonitorDeviceSystem` 建立运行时连接。采集源按车厢选择，安装采集板本身不会自动接管其他采集源。
+在物理车体内放置对应的采集箱并安装对应采集板，同时放置 LKJ 主机并安装主机板。设备由 `MountedCabDevices` 发现，`MonitorDeviceSystem` 建立运行时连接。同车厢所有未旁路的适配板卡自动参与采集。速度按本次采样的方向、值和车辆基准表决，达到最少相同路数后，同票时沿用仍有效的当前路。定位基准、机车码、绝缘节和动力模型一起随该路提供。
 
 Loconautics 通过 Create 影子列车确定车厢身份。物理状态下读取刚体线速度在车辆纵轴上的投影，逻辑或 ghost 状态下沿用原生逻辑速度的单位转换。Simurail 通过物理车体建立稳定的车厢身份，读取刚体线速度在转向架纵轴上的投影。
 
@@ -14,7 +14,7 @@ Loconautics 通过 Create 影子列车确定车厢身份。物理状态下读取
 
 ## 牵引、制动和称重
 
-玩家操作见[车厢称重仪和 LKJ 检修参数](railway-computer.md#查看车厢重量和维护-lkj-加减速度)。自动模式按已选采集板上报的动力模型选择数据源，检修设定按独立主机保存。
+玩家操作见[车厢称重仪和 LKJ 检修参数](railway-computer.md#查看车厢重量和维护-lkj-加减速度)。自动模式按当次表决通过的采集板上报的动力模型选择数据源，检修设定按独立主机保存。
 
 - 航空学的逻辑车在有动力、同向提速且未制动时，取对应 `SableTrain.accel()` 除以 `TrainPropulsion.MPS2_TO_BPT2`。该字段也会用于制动和保持，不能在所有工况下当作牵引加速度。刚体车按采集板连续两拍纵向速度的绝对值之差乘以 20 计算正加速度。无有效牵引读数时显示 `DYNAMICS_BASE_ACCELERATION` 基准值。
 - 常用制动减速度读取 `TrainPropulsion.brakeDecelLimit()`。当前航空学实现已单独处理牵引质量，基础制动参数不乘质量系数。LKJ 不再按司机填的总重换算一次。线路坡度继续交给采集器的坡道模型。
@@ -39,7 +39,7 @@ KUAYUE_CDS_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestS
 ./gradlew :modules:driving:test
 ```
 
-`PhysicalCollectorIntegrationGameTest` 在真实物理车体内安装板卡并选择采集源，只给原生刚体施加初始速度。测试探针在正常采集和事件分发阶段之后读取同一次采样，比较原生速度、采集板和 LKJ 输入，并检查设备采集 tick 继续推进至少五个 tick。测试不会主动调用 `prepareControl` 或直接写入采集输入。
+`PhysicalCollectorIntegrationGameTest` 在真实物理车体内安装板卡后自动接入，只给原生刚体施加初始速度。测试探针在正常采集和事件分发阶段之后读取同一次采样，比较原生速度、采集板和 LKJ 输入，并检查设备采集 tick 继续推进至少五个 tick。测试不会主动调用 `prepareControl` 或直接写入采集输入。
 
 Simurail 使用单转向架车体，Loconautics 使用原生默认车辆并使其脱轨，以验证刚体速度采集与脱轨后的刷新，同时检查驾驶控制仍不可用。这组测试覆盖速度链路，未覆盖完整线路运行、信号机显示、编组变化或客户端界面验收。
 

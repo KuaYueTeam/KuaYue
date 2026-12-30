@@ -48,10 +48,10 @@ class Phase6SurveyImportRegressionTest {
                                                 0,
                                                 true))),
                         Set.of());
-        var source = new SurveyDocument.Route(new RouteService(lineId, RouteService.Direction.DOWN, 0));
+        var source = new SurveyDocument.Route(new RouteService(lineId, false, 0));
         source.adopted = new SurveyDocument.RoutePlan();
         source.adopted.path = List.of(new SurveyRails.Leg("e1", 0, 200));
-        source.centres.add(new SurveyDocument.Located(rail.point(80)));
+        doc.centres.add(new SurveyDocument.Located(rail.point(80)));
         doc.routes.add(source);
 
         var project =
@@ -60,6 +60,7 @@ class Phase6SurveyImportRegressionTest {
         var route = project.routes().getFirst();
         assertEquals(1, route.signals().size());
         assertNotNull(route.signals().getFirst().id());
+        assertNotNull(route.signals().getFirst().sourceSignalId());
         var sp = route.stations().getFirst();
         assertTrue(Double.isFinite(sp.alignmentAt()));
         assertEquals(80, sp.alignmentAt(), 1e-6);
@@ -94,10 +95,10 @@ class Phase6SurveyImportRegressionTest {
                                         e2,
                                         "S2")),
                         Set.of());
-        var source = new SurveyDocument.Route(new RouteService(lineId, RouteService.Direction.DOWN, 0));
+        var source = new SurveyDocument.Route(new RouteService(lineId, false, 0));
         source.adopted = new SurveyDocument.RoutePlan();
         source.adopted.path = List.of(new SurveyRails.Leg("e1", 0, 200));
-        source.centres.add(new SurveyDocument.Located(rail.point(80)));
+        doc.centres.add(new SurveyDocument.Located(rail.point(80)));
         doc.routes.add(source);
 
         var project =
@@ -106,6 +107,9 @@ class Phase6SurveyImportRegressionTest {
         var sp = project.routes().getFirst().stations().getFirst();
         assertTrue(Double.isFinite(sp.alignmentAt()));
         assertEquals(120, sp.alignmentAt(), 1e-6);
-        assertEquals(e1, sp.alignmentSignalId());
+        var firstExit = project.routes().getFirst().signals().stream()
+                .filter(s -> e1.equals(s.sourceSignalId())).findFirst().orElseThrow();
+        assertEquals(firstExit.id(), sp.alignmentSignalId());
+        assertNotEquals(e1, sp.alignmentSignalId());
     }
 }

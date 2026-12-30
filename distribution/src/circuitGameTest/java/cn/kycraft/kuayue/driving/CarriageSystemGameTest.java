@@ -476,12 +476,24 @@ public class CarriageSystemGameTest {
         var b = new EndPort(TrainLine.RESERVOIR);
         mount.install(Direction.EAST, a, false);
         mount.install(Direction.WEST, b, false);
-        level.getBlockState(pos).useWithoutItem(level, player, left);
-        h.assertTrue(a.mate() == null && b.mate() == null, "Selecting a hose cannot couple it");
-        level.getBlockState(pos).useWithoutItem(level, player, right);
+        var leftHose = new net.minecraft.world.phys.BlockHitResult(
+                left.getLocation().add(0, -.30, 0), Direction.SOUTH, pos, false);
+        var rightHose = new net.minecraft.world.phys.BlockHitResult(
+                right.getLocation().add(0, -.30, 0), Direction.SOUTH, pos, false);
+        level.getBlockState(pos).useWithoutItem(level, player, leftHose);
+        h.assertTrue(a.mate() == null && b.mate() == null && a.open() && b.open(),
+                "Selecting the loose hose must leave both cocks open");
+        level.getBlockState(pos).useWithoutItem(level, player, rightHose);
         h.assertTrue(a.passes(b), "Crossed hoses must still pass air");
         level.getBlockState(pos).useWithoutItem(level, player, left);
-        h.assertTrue(a.mate() == null && b.mate() == null, "One click disconnects both ends");
+        h.assertTrue(a.coupled(b) && !a.open() && b.open() && !a.passes(b),
+                "Closing a cock must interrupt flow without separating the hoses");
+        level.getBlockState(pos).useWithoutItem(level, player, left);
+        h.assertTrue(a.passes(b), "Reopening the cock must restore flow");
+        player.setShiftKeyDown(true);
+        level.getBlockState(pos).useWithoutItem(level, player, left);
+        player.setShiftKeyDown(false);
+        h.assertTrue(a.mate() == null && b.mate() == null, "Sneak use disconnects both ends");
         level.setBlock(
                 pos,
                 EndFittingBlock.of(TrainLine.CONTROL)
@@ -513,6 +525,11 @@ public class CarriageSystemGameTest {
                 "Only a finished jumper takes a cable");
         player.getInventory().selected = 1;
         level.getBlockState(pos).useWithoutItem(level, player, right);
+        h.assertTrue(first.passes(second) && player.getInventory().countItem(EndFittings.CABLE.get()) == 1,
+                "Ordinary use must keep the jumper in place");
+        player.setShiftKeyDown(true);
+        level.getBlockState(pos).useWithoutItem(level, player, right);
+        player.setShiftKeyDown(false);
         h.assertTrue(
                 !first.passes(second)
                         && player.getInventory().countItem(EndFittings.CABLE.get()) == 2,

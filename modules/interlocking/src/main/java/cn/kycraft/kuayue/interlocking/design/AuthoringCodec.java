@@ -13,8 +13,8 @@ import java.util.function.Supplier;
 /** Stable authoring file DTOs. Runtime objects and undo snapshots have independent contracts. */
 final class AuthoringCodec {
     private static final Gson JSON = new Gson();
-    private static final int VERSION = 1;
-    private static final int EDITS_VERSION = 5;
+    private static final int VERSION = 2;
+    static final int EDITS_VERSION = 7;
 
     static <T> T decode(String kind, Supplier<T> reader) {
         try {
@@ -57,14 +57,16 @@ final class AuthoringCodec {
         return decode("联锁工程", () -> {
             if (!"kuayue:interlocking-edits".equals(root.getString("Format"))
                     || !RailwayNbt.isVersion(root, EDITS_VERSION))
-                throw new IllegalArgumentException("Unsupported authoring format or version");
+                throw new IllegalArgumentException("不支持此版本的联锁电路，请从测绘图重新生成工程");
             return RailwayNbt.model(root.get("Data"), EditsData.class).toModel();
         });
     }
 
     static net.minecraft.nbt.CompoundTag templateTag(CombinationTemplate.Pack pack) {
-        return RailwayNbt.document("kuayue:combination",
+        var tag = RailwayNbt.document("kuayue:combination",
                 new TemplateFile(pack.root(), map(pack.templates(), TemplateData::from)));
+        RailwayNbt.stamp(tag, VERSION);
+        return tag;
     }
 
     static byte[] template(CombinationTemplate.Pack pack) {
@@ -77,14 +79,16 @@ final class AuthoringCodec {
 
     static CombinationTemplate.Pack template(net.minecraft.nbt.CompoundTag tag) {
         return decode("组合模板", () -> {
-            var file = RailwayNbt.decode(tag, "kuayue:combination", TemplateFile.class);
+            if (!"kuayue:combination".equals(tag.getString("Format")) || !RailwayNbt.isVersion(tag, VERSION))
+                throw new IllegalArgumentException("不支持的组合格式或版本");
+            var file = RailwayNbt.model(tag.get("Data"), TemplateFile.class);
             return new CombinationTemplate.Pack(file.root, map(file.templates, TemplateData::toModel)).checked();
         });
     }
 
     private static void version(String actual, int version, String expected) {
         if (!expected.equals(actual) || version != VERSION)
-            throw new IllegalArgumentException("Unsupported authoring format or version");
+            throw new IllegalArgumentException("内置组合模板格式或版本不受支持");
     }
 
     private static <K, V, R> Map<K, R> map(Map<K, V> source, Function<V, R> convert) {
@@ -107,10 +111,9 @@ final class AuthoringCodec {
             List<String> also,
             int x,
             int y,
+            int facing,
             List<Integer> sources,
             List<LogicGraph.Rule> rows,
-            List<String> bindings,
-            Map<String, Integer> hiddenWires,
             boolean initial,
             int setDelayTicks,
             int resetDelayTicks,
@@ -130,10 +133,9 @@ final class AuthoringCodec {
                     n.also,
                     n.x,
                     n.y,
+                    n.facing,
                     n.sources,
                     n.rows,
-                    n.bindings,
-                    n.hiddenWires(),
                     n.initial,
                     n.setDelayTicks,
                     n.resetDelayTicks,
@@ -143,6 +145,7 @@ final class AuthoringCodec {
         LogicGraph.Node toModel() {
             if (op == null) throw new IllegalArgumentException("节点 #" + id + " 使用未知运算");
             var n = new LogicGraph.Node(id, op, target, port, x, y);
+            n.facing = facing;
             n.range = range;
             n.combine = combine;
             n.outputType = outputType;
@@ -156,9 +159,6 @@ final class AuthoringCodec {
             n.sources.addAll(sources);
             n.rows.clear();
             n.rows.addAll(rows);
-            n.bindings.clear();
-            n.bindings.addAll(bindings);
-            n.hiddenWires(hiddenWires);
             n.initial = initial;
             n.setDelayTicks = setDelayTicks;
             n.resetDelayTicks = resetDelayTicks;
@@ -167,15 +167,22 @@ final class AuthoringCodec {
         }
     }
 
-    record GraphData(List<NodeData> nodes, int sequence) {
+    record GraphData(List<NodeData> nodes, int sequence, Map<Integer, LogicGraph.Lead> leads) {
         static GraphData from(LogicGraph g) {
-            return new GraphData(g.nodes.stream().map(NodeData::from).toList(), g.sequence());
+            return new GraphData(g.nodes.stream().map(NodeData::from).toList(), g.sequence(),
+                    g.leads.isEmpty() ? null : Map.copyOf(g.leads));
         }
 
         LogicGraph toModel() {
             var g = new LogicGraph();
             g.nodes.addAll(nodes.stream().map(NodeData::toModel).toList());
             g.sequence(sequence);
+            if (leads != null) leads.forEach((output, lead) -> {
+                var reader = g.get(output);
+                if (lead == null || reader == null || reader.op != LogicGraph.Op.READ)
+                    throw new IllegalArgumentException("无效的读取接点 " + output);
+                g.leads.put(output, lead);
+            });
             return g;
         }
     }
@@ -304,6 +311,51 @@ final class AuthoringCodec {
         }
     }
 
+    /** One net per destination. Ports belong to a definition, station wiring to an instance. */
+    record Net(String id, String name, LogicGraph.Op kind, boolean published, RelayKind relay,
+               GraphData drawing) {}
+
+    record Program(Map<String, CombinationTemplate.DigitalPort> ports, Map<String, Net> nets) {
+        static Program from(Map<String, CombinationTemplate.DigitalPort> ports,
+                            Map<String, InterlockingProject.Member> declarations,
+                            Map<String, LogicGraph> drawings) {
+            var nets = new LinkedHashMap<String, Net>();
+            var keys = new LinkedHashSet<>(declarations.keySet());
+            keys.addAll(drawings.keySet());
+            for (var key : keys) {
+                var m = declarations.get(key);
+                var graph = drawings.get(key);
+                nets.put(key, new Net(m == null ? null : m.id(), m == null ? null : m.name(),
+                        m == null ? null : m.type(), m != null && !m.hidden(),
+                        m == null ? null : m.relay(), graph == null ? null : GraphData.from(graph)));
+            }
+            return new Program(ports, nets);
+        }
+
+        void load(Map<String, CombinationTemplate.DigitalPort> sockets,
+                  Map<String, InterlockingProject.Member> declarations,
+                  Map<String, LogicGraph> drawings) {
+            ports.forEach((path, port) -> {
+                if (!InterlockingProject.Page.parse(path).member().startsWith("#"))
+                    throw new IllegalArgumentException("数字端口地址无效 " + path);
+                sockets.put(path, port);
+            });
+            nets.forEach((key, net) -> {
+                var page = InterlockingProject.Page.parse(key);
+                if (page.member().isBlank() || net.kind == null && net.drawing == null
+                        || net.kind != null && (!net.kind.sink() || page.member().startsWith("#")))
+                    throw new IllegalArgumentException("电路缺少有效的接收端 " + key);
+                if (net.kind != null) declarations.put(key, new InterlockingProject.Member(
+                        page.member(), net.id, net.name, net.kind, !net.published, net.relay));
+                if (net.drawing != null) {
+                    var graph = net.drawing.toModel();
+                    if (page.member().startsWith("#")) InputCircuit.check(page, graph);
+                    drawings.put(key, graph);
+                }
+            });
+        }
+    }
+
     record TemplateData(
             String uuid,
             String id,
@@ -318,9 +370,7 @@ final class AuthoringCodec {
             Set<String> opposite,
             Map<String, List<String>> samples,
             Map<String, CombinationTemplate.Role> roles,
-            Map<String, InterlockingProject.Member> definitions,
-            Map<String, GraphData> graphs,
-            Map<String, CombinationTemplate.Input> inputs) {
+            Program program) {
         static TemplateData from(CombinationTemplate g) {
             return new TemplateData(
                     g.uuid,
@@ -336,9 +386,7 @@ final class AuthoringCodec {
                     g.opposite,
                     g.samples,
                     g.roles,
-                    g.definitions,
-                    map(g.graphs, GraphData::from),
-                    g.inputs);
+                    Program.from(g.inputs, g.definitions, g.graphs));
         }
 
         CombinationTemplate toModel() {
@@ -356,14 +404,13 @@ final class AuthoringCodec {
             g.opposite.addAll(opposite);
             g.samples.putAll(samples);
             g.roles.putAll(roles);
-            g.definitions.putAll(definitions);
-            g.graphs.putAll(map(graphs, GraphData::toModel));
-            g.inputs.putAll(inputs);
+            program.load(g.inputs, g.definitions, g.graphs);
             return g;
         }
     }
 
     record EditsData(
+            DiagramData diagram,
             Map<String, EditsData> parked,
             Map<String, String> generatedAreas,
             boolean blockCabinet,
@@ -376,13 +423,10 @@ final class AuthoringCodec {
             Set<String> detachedOutputs,
             Map<String, TemplateData> templates,
             Map<String, CombinationTemplate.Instance> instances,
-            Map<String, CombinationTemplate.Input> inputs,
             Map<String, InterlockingProject.ExternalBinding> externalBindings,
             Map<String, String> names,
-            Map<String, String> normal,
             Map<String, Integer> frog,
             Map<String, InterlockingProject.Group> groups,
-            Map<String, InterlockingProject.Member> definitions,
             Map<String, String> directionOutlets,
             Map<String, String> departureOutlets,
             Set<String> removed,
@@ -393,9 +437,10 @@ final class AuthoringCodec {
             StationData station,
             Set<String> enemies,
             Map<String, String> outputs,
-            Map<String, GraphData> graphs) {
+            Program program) {
         static EditsData from(InterlockingProject.Edits g) {
             return new EditsData(
+                    g.diagram,
                     g.parked.isEmpty() ? null : map(g.parked, EditsData::from),
                     g.generatedAreas.isEmpty() ? null : g.generatedAreas,
                     g.blockCabinet,
@@ -408,13 +453,10 @@ final class AuthoringCodec {
                     g.detachedOutputs,
                     map(g.templates, TemplateData::from),
                     g.instances,
-                    g.inputs,
                     g.externalBindings,
                     g.names,
-                    g.normal,
                     g.frog,
                     g.groups,
-                    g.definitions,
                     g.directionOutlets,
                     g.departureOutlets,
                     g.removed,
@@ -425,11 +467,12 @@ final class AuthoringCodec {
                     StationData.from(g.station),
                     g.enemies,
                     g.outputs,
-                    map(g.graphs, GraphData::from));
+                    Program.from(g.inputs, g.definitions, g.graphs));
         }
 
         InterlockingProject.Edits toModel() {
             var g = new InterlockingProject.Edits();
+            if (diagram != null) diagram.copyTo(g.diagram);
             if (generatedAreas != null) g.generatedAreas.putAll(generatedAreas);
             if (parked != null) g.parked.putAll(map(parked, EditsData::toModel));
             g.blockCabinet = blockCabinet;
@@ -444,7 +487,6 @@ final class AuthoringCodec {
             g.detachedOutputs.addAll(detachedOutputs);
             g.templates.putAll(map(templates, TemplateData::toModel));
             g.instances.putAll(instances);
-            g.inputs.putAll(inputs);
             if (externalBindings == null)
                 throw new IllegalArgumentException("联锁工程缺少外线表 externalBindings");
             externalBindings.forEach(
@@ -461,10 +503,8 @@ final class AuthoringCodec {
                                         v.terminalDevice()));
                     });
             g.names.putAll(names);
-            g.normal.putAll(normal);
             g.frog.putAll(frog);
             g.groups.putAll(groups);
-            g.definitions.putAll(definitions);
             g.directionOutlets.putAll(directionOutlets);
             g.departureOutlets.putAll(departureOutlets);
             g.removed.addAll(removed);
@@ -475,7 +515,7 @@ final class AuthoringCodec {
             copyStation(station, g.station);
             g.enemies.addAll(enemies);
             g.outputs.putAll(outputs);
-            g.graphs.putAll(map(graphs, GraphData::toModel));
+            program.load(g.inputs, g.definitions, g.graphs);
             return g;
         }
     }

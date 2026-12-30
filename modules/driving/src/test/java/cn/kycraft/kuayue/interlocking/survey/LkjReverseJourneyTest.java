@@ -162,7 +162,7 @@ public class LkjReverseJourneyTest {
         var block = reverse.signals().stream().filter(s -> s.number().equals("反通甲")).findFirst().orElseThrow();
         p = LkjProjectEdits.edit(p, reverse.id(), LkjProjectEdits.Kind.SIGNAL, reverse.signals().indexOf(block),
                 Map.of("number", "手编", "at", Double.toString(block.at()),
-                        "kind", "BLOCK", "direction", block.direction().name(), "station", ""));
+                        "kind", "BLOCK", "direction", block.direction().name(), "station", "", "automatic", "false", "huAdvance", "DEFAULT"));
         p = LkjProjectEdits.renumber(p, normal.id(), "11", "");
         p = append(p, docs);
         var other = p.journeys().get(2);
@@ -192,21 +192,12 @@ public class LkjReverseJourneyTest {
         var options = LkjSurveyImport.options(docs);
         var up = options.stream().filter(o -> o.direction() == UP).findFirst().orElseThrow();
         var down = options.stream().filter(o -> o.direction() == DOWN).findFirst().orElseThrow();
-        return LkjSurveyImport.refresh(p, docs, up.id(), down.id(), normal);
+        return LkjSurveyImport.refresh(reviewed(p, docs), up.id(), down.id(), normal);
     }
 
     @Test
     void twoMainPathsOnTheSameCardRetainAllReverseStockPathsAcrossRefresh() throws Exception {
-        var docs = LkjStockImportTest.papers(80);
-        for (var d : docs) {
-            var side = d.map.rails.get(2);
-            var up = d.routes.getLast();
-            var legs = new ArrayList<>(up.adopted.path);
-            legs.set(1, new SurveyRails.Leg(side.edge(), side.hi(), side.lo()));
-            up.adopted.path = legs;
-            up.centres.clear();
-            up.centres.add(new SurveyDocument.Located(side.point(40)));
-        }
+        var docs = LkjStockImportTest.papers(80, 2, true);
         var p = append(Project.empty("同卡异线"), docs);
         var normal = p.journeys().getFirst();
         var reverse = p.reverseOf(normal.id()).orElseThrow();

@@ -31,9 +31,11 @@ import cn.kycraft.lattice.create.compat.createconsist.TrainAssemblies;
 import cn.kycraft.lattice.create.content.train.device.TrainDeviceManager;
 import com.simibubi.create.AllBlocks;
 import com.simibubi.create.Create;
+import com.simibubi.create.content.contraptions.ContraptionHandler;
 import com.simibubi.create.content.trains.entity.Carriage;
 import com.simibubi.create.content.trains.entity.CarriageBogey;
 import com.simibubi.create.content.trains.entity.CarriageContraption;
+import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import net.createmod.catnip.data.Pair;
 import net.minecraft.core.BlockPos;
@@ -43,6 +45,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -54,6 +57,7 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import org.jetbrains.annotations.NotNull;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -82,6 +86,47 @@ public final class CouplingMajorMinorGameTest {
     }
 
     private CouplingMajorMinorGameTest() {}
+
+    /** Both wrench shortcuts must be able to hit the end far from the entity's section. */
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe")
+    public static void wrenchFindsRotatedAndPitchedCarriageEnd(GameTestHelper h) {
+        var level = h.getLevel();
+        var player = h.makeMockPlayer(GameType.SURVIVAL);
+        var car = new Carriage(new CarriageBogey(AllBlocks.SMALL_BOGEY.get(), false, null), null, 0);
+        var train = new Train(UUID.randomUUID(), null, null, new ArrayList<>(List.of(car)),
+                new ArrayList<>(), false, 0);
+        var body = new CarriageContraption(Direction.SOUTH);
+        var end = new BlockPos(0, 0, 48);
+        body.anchor = h.absolutePos(BlockPos.ZERO).above(24);
+        body.bounds = new AABB(0, 0, 0, 1, 1, 49);
+        body.getBlocks().put(end, new StructureTemplate.StructureBlockInfo(end, Blocks.IRON_BLOCK.defaultBlockState(), null));
+        var entity = CarriageContraptionEntity.create(level, body);
+        var loaded = ContraptionHandler.loadedContraptions.get(level);
+        try {
+            Create.RAILWAYS.addTrain(train);
+            entity.setCarriage(car);
+            entity.setPos(body.anchor.getCenter());
+            entity.yaw += 90;
+            entity.pitch = 15;
+            h.assertTrue(level.addFreshEntity(entity), "Add the carriage");
+            loaded.put(entity.getId(), new WeakReference<>(entity));
+            Vec3 target = entity.toGlobalVector(end.getCenter(), 1);
+            player.setPos(target.x, target.y - player.getEyeHeight(), target.z - 3);
+            player.setYRot(0);
+            player.setXRot(0);
+            var hit = CouplingInteractionValidator.findAimedCarriage(player, 1);
+            h.assertTrue(hit != null && train.id.equals(hit.trainId()) && hit.carriageIndex() == 0
+                    && end.equals(hit.localPos()) && hit.nearTargetEnd(), "Wrench selects the live far end");
+            player.setPos(player.position().add(0, 0, -8));
+            h.assertTrue(CouplingInteractionValidator.findAimedCarriage(player, 1) == null, "Reach is unchanged");
+        } finally {
+            loaded.remove(entity.getId());
+            entity.discard();
+            Create.RAILWAYS.removeTrain(train.id);
+        }
+        h.succeed();
+    }
 
     /**
      * A12-013: Assembling only the paid half vs only the unpaid half of a shared cable block, plus

@@ -13,13 +13,31 @@ import net.minecraft.world.phys.*;
 
 import java.util.UUID;
 
-/** A mounted socket or one of two facing halves of a stationary fitting. */
+/**
+ * A mounted socket or one of two facing halves of a stationary fitting.
+ * A ray hitting an air cock sets {@code valveHandle}. A hanging hose below it selects the
+ * connection point. Coordinates are local to the carriage, or world coordinates for a fixed fitting.
+ */
 public record SocketHit(
         Level level,
         CarriageContraptionEntity entity,
         CarriagePorts.Mount fitting,
         Direction assembly,
-        int index) {
+        int index,
+        boolean valveHandle) {
+
+    /** Resolves an endpoint by its address, with no aimed valve handle. */
+    public SocketHit(Level level, CarriageContraptionEntity entity, CarriagePorts.Mount fitting,
+            Direction assembly, int index) {
+        this(level, entity, fitting, assembly, index, false);
+    }
+
+    // An unconnected hose hangs below the cock. Only its free end starts a connection.
+    private SocketHit aimedAt(Vec3 local) {
+        boolean handle = port().line().valve() && local.y >= fitting.outlet(assembly).y - .118;
+        return new SocketHit(level, entity, fitting, assembly, index, handle);
+    }
+
     public static SocketHit pick(Player player, float partial) {
         var hit =
                 CarriagePartPicker.<CarriagePorts.Mount>pick(
@@ -66,7 +84,8 @@ public record SocketHit(
                             }
                         });
         if (hit == null) return null;
-        return moving(hit.entity(), hit.part());
+        var socket = moving(hit.entity(), hit.part());
+        return socket == null ? null : socket.aimedAt(hit.local());
     }
 
     private static SocketHit moving(CarriageContraptionEntity entity, CarriagePorts.Mount fitting) {
@@ -80,6 +99,12 @@ public record SocketHit(
         return i < 0
                 ? null
                 : new SocketHit(entity.level(), entity, fitting, cc.getAssemblyDirection(), i);
+    }
+
+    /** Distinguishes the valve body from a dangling hose on a stationary car. */
+    public static SocketHit fixed(Level level, BlockPos pos, Direction out, Vec3 point) {
+        var socket = fixed(level, pos, out);
+        return socket == null ? null : socket.aimedAt(point);
     }
 
     public static SocketHit fixed(Level level, BlockPos pos, Direction out) {
@@ -191,7 +216,8 @@ public record SocketHit(
         }
     }
 
-    public static void use(Player player, UUID requested) {
+    /** Applies the requested use or detach gesture only to the port hit by the server's own ray. */
+    public static void use(Player player, UUID requested, boolean detach) {
         if (requested == null
                 || !(player instanceof ServerPlayer serverPlayer)
                 || !serverPlayer.isAlive()
@@ -201,6 +227,6 @@ public record SocketHit(
         }
         var aimed = pick(serverPlayer, 1);
         if (aimed != null && aimed.port().id().equals(requested))
-            PortInteraction.operate(serverPlayer, aimed);
+            PortInteraction.operate(serverPlayer, aimed, detach);
     }
 }

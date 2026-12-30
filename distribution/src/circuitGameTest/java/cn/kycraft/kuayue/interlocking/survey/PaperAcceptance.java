@@ -196,7 +196,7 @@ public class PaperAcceptance {
         player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
         var tool =
                 switch (mode) {
-                    case SURVEY -> SurveyToolState.Tool.SURVEY;
+                    case SURVEY -> SurveyToolState.Tool.VIEW;
                     case TRACK -> SurveyToolState.Tool.STOCK;
                     case ROUTE -> SurveyToolState.Tool.MAINLINE;
                     case MILEAGE -> SurveyToolState.Tool.MILEAGE;
@@ -204,23 +204,31 @@ public class PaperAcceptance {
         var session = StockSurvey.get(player);
         if (session.draft != null && session.tool != tool)
             throw new IllegalStateException("先完成或取消当前测绘草稿");
-        while (session.tool != tool) session.cycle(1);
+        if (session.editor) session.closeEditor();
+        session.selectTool(tool.ordinal());
         player.setPos(pos.getX() + .5, pos.getY() + 1.1, pos.getZ() + .5);
         player.setYRot(-90);
         player.setShiftKeyDown(sneak);
         var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
-        if (!handheld && (mode == Mode.TRACK || mode == Mode.ROUTE))
-            fieldMenu(sheet, mode, pos, sneak);
+        if (!handheld && mode != Mode.SURVEY)
+            fieldMenu(sheet, mode, pos, sneak || mode == Mode.MILEAGE);
         else sheet.onItemUseFirst(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
         player.setShiftKeyDown(false);
     }
 
     void at(ItemStack s, Mode mode, BlockPos pos, String op, String arg) {
         click(s, mode, pos, mode == Mode.ROUTE || mode == Mode.TRACK);
+        if (mode == Mode.SURVEY && op.equals("station")) {
+            var session = StockSurvey.get(player);
+            check(session.editor, "从已测绘的图打开编辑器");
+            SurveyEditorActions.handle(player, session, "station\t" + arg.replace('\n', '\t'), PaperArchive.get(s).revision);
+            session.closeEditor();
+            return;
+        }
         check(
                 player.containerMenu
                         instanceof com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu,
-                "现场打开 " + op);
+                "现场打开 " + op + " " + pos.toShortString());
         var menu =
                 (com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu) player.containerMenu;
         ((PaperMenu) menu.uiHolder).action(player, op, arg);
@@ -258,25 +266,31 @@ public class PaperAcceptance {
         check((StationSheet.of(item).document.selection.line != null), "正式卡登记");
     }
 
+    private SurveyRails.Point entryPoint(StationSheet sheet, BlockPos pos) {
+        var device = ((SmartBlockEntity) player.serverLevel().getBlockEntity(pos))
+                .getBehaviour(TrackTargetingBehaviour.TYPE);
+        var loc = device.determineGraphLocation();
+        var point = CreateSurveyRails.point(loc);
+        return sheet.map().gates.stream().filter(SurveyRails.Gate::entry)
+                .map(SurveyRails.Gate::point).filter(p -> PaperNetwork.matches(p, point))
+                .findFirst().orElseThrow();
+    }
+
     void route(ItemStack s, BlockPos start, BlockPos end) {
-        if (PlayerRoutePreferences.read(player, StationSheet.of(s).document.selection.line) == null)
-            at(s, Mode.ROUTE, start, "routeChoice", "down");
-        click(s, Mode.ROUTE, start, false);
-        click(s, Mode.ROUTE, end, false);
-        var draft = StationSheet.of(s).visit(false);
-        test.assertTrue(
-                draft != null && (draft.draft != null && !draft.draft.preview.isEmpty()),
-                "现场生成预览 "
-                        + StationSheet.of(s).name()
-                        + " "
-                        + start.toShortString()
-                        + " → "
-                        + end.toShortString()
-                        + " "
-                        + (draft == null ? "无经过" : draft.draft));
-        evidence.add("现场生成预览");
-        click(s, Mode.ROUTE, end, false);
-        check(!pathOf(StationSheet.of(s).visit(false)).isEmpty(), "再点终端采用");
+        var sheet = StationSheet.of(s);
+        if (sheet.isStation()) {
+            var from = entryPoint(sheet, start);
+            var to = entryPoint(sheet, end);
+            var stroke = new SurveyLinePreview(sheet, from);
+            stroke.finish(to);
+            check(stroke.complete(), "进站机间正线唯一");
+            SurveyLinePreview.replay(sheet, from, stroke.choices(), to).adopt(sheet.selectedService(), null);
+            sheet.save(s);
+            check(!pathOf(StationSheet.of(s).visit(false)).isEmpty(), "按实测径路采用正线");
+            return;
+        }
+        var msg = sheet.annotate(Mark.START, entryPoint(sheet, start), "", player.getLookAngle(), true);
+        check(msg.contains("自动推导") && sheet.document.routes.isEmpty(), "区间禁止手选端点");
     }
 
     void link(ItemStack a, BlockPos aPos, ItemStack b, BlockPos bPos) {
@@ -479,6 +493,13 @@ public class PaperAcceptance {
         chest.setChanged();
     }
 
+    private static double inferredLength(PaperNetwork net, ItemStack paper) {
+        var id = StationSheet.of(paper).id();
+        return net.links.stream().flatMap(link -> link.sections().stream())
+                .filter(v -> v.source().id().equals(id)).mapToDouble(v -> length(pathOf(v.route())))
+                .findFirst().orElseThrow();
+    }
+
     void survey() {
         var a = survey("柳河", "LH", 22, 0);
         var b = survey("东河", "DH", 88, 0);
@@ -541,11 +562,11 @@ public class PaperAcceptance {
                         new Object[] {bcUp, wc, eb})) {
             var item = (ItemStack) pair[0];
             var start = (BlockPos) pair[1];
-            at(item, Mode.ROUTE, start, "routeChoice", "up");
             route(item, start, (BlockPos) pair[2]);
         }
-        var directDistance = length(pathOf(StationSheet.of(abUp).visit(false)));
-        var curvedDistance = length(pathOf(StationSheet.of(ab).visit(false)));
+        var bothTracks = new PaperNetwork(List.of(a, b, ab, abUp));
+        var directDistance = inferredLength(bothTracks, abUp);
+        var curvedDistance = inferredLength(bothTracks, ab);
         check(
                 curvedDistance > directDistance + .1,
                 "分股实长为 " + curvedDistance + " / " + directDistance);
@@ -560,14 +581,11 @@ public class PaperAcceptance {
                 new PaperNetwork(List.of(a, b, ab, abUp)).links.size(),
                 "22-separate-tracks");
         image("22-separate-tracks", List.of(a, ab, abUp, b));
-        // Warnings in the next fixture refer to a single adopted route on each station.
-        for (var item : List.of(a, b, c))
-            at(
-                    item,
-                    Mode.ROUTE,
-                    item == a ? westA : item == b ? westB : westC,
-                    "routeChoice",
-                    "down");
+        for (var item : List.of(a, b, c)) {
+            var sheet = StationSheet.of(item);
+            sheet.document.selection.route = sheet.document.routes.getFirst().id;
+            sheet.save(item);
+        }
         var warningItems =
                 List.of(
                         PaperArchive.copy(a),
@@ -639,7 +657,7 @@ public class PaperAcceptance {
         check(!new PaperNetwork(List.of(a, PaperArchive.copy(a))).conflicts.isEmpty(), "同图两版入册标红");
         var v =
                 net.visits.stream()
-                        .filter(i -> i.sheet().name().equals("东河") && i.route().service.direction() == RouteService.Direction.DOWN)
+                        .filter(i -> i.sheet().name().equals("东河") && i.route().sign() > 0)
                         .findFirst()
                         .orElseThrow();
         check(

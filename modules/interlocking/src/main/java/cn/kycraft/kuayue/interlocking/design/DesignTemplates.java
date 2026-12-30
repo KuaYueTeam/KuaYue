@@ -153,7 +153,7 @@ public final class DesignTemplates {
         if (type == Op.OUTPUT) return;
         var obj = project.objects.get(id);
         if (obj == null) return;
-        if (member.startsWith("@") || member.startsWith("!")) return;
+        if (member.startsWith("@")) return;
         if (project.edits.draft != null
                 && (obj.kind() == Kind.ROUTE
                         || obj.kind() == Kind.SIGNAL
@@ -468,14 +468,8 @@ public final class DesignTemplates {
                                 break;
                             }
                             String runDir = project.station.blockDirection(block);
-                            boolean sharedBand = blocks.stream().anyMatch(other ->
-                                    other != block
-                                            && project.station.blockBand(other).equals(direction)
-                                            && (runDir.isEmpty()
-                                                    || !project.station
-                                                            .blockDirection(other)
-                                                            .equals(runDir)));
-                            if (sharedBand) {
+                            // Opposing requests need proof even if their bands differ (single track).
+                            if (!sameRunDir) {
                                 String destGate = chainBoundaryGate(block, true, arriving, leaving);
                                 String originGate =
                                         chainBoundaryGate(block, false, arriving, leaving);

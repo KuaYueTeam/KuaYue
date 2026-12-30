@@ -22,6 +22,7 @@ public final class LkjRecordSchema {
         DIRECTION,
         LINE_DIRECTION,
         SIGNAL_KIND,
+        HU_ADVANCE,
         FACILITY_KIND,
         CHOICE_KIND,
         SIGN
@@ -54,8 +55,9 @@ public final class LkjRecordSchema {
                 case DIRECTION -> List.of("FORWARD", "REVERSE");
                 case LINE_DIRECTION -> List.of("UP", "DOWN");
                 case SIGNAL_KIND -> List.of("ENTRY", "EXIT", "BLOCK", "CHAIN");
+                case HU_ADVANCE -> List.of("DEFAULT", "ALLOW", "DENY");
                 case FACILITY_KIND -> List.of("CROSSING", "BRIDGE", "TUNNEL");
-                case CHOICE_KIND -> List.of("BRANCH", "SIDING");
+                case CHOICE_KIND -> List.of("BRANCH", "SIDING", "TRANSFER");
                 case BOOLEAN -> List.of("false", "true");
                 case SIGN -> List.of("1", "-1");
                 default -> List.of();
@@ -82,6 +84,7 @@ public final class LkjRecordSchema {
                     case DIRECTION -> Direction.valueOf(text);
                     case LINE_DIRECTION -> LineDirection.valueOf(text);
                     case SIGNAL_KIND -> SignalKind.valueOf(text);
+                    case HU_ADVANCE -> HuAdvance.valueOf(text);
                     case FACILITY_KIND -> FacilityKind.valueOf(text);
                     case CHOICE_KIND -> ChoiceKind.valueOf(text);
                     case NUMBERS ->
@@ -392,7 +395,11 @@ public final class LkjRecordSchema {
                                 true,
                                 "",
                                 Reference.STATION,
-                                "screen.kuayue.compiler.station")));
+                                "screen.kuayue.compiler.station"),
+                        field("automatic", Type.BOOLEAN, false, "false", Reference.NONE,
+                                "screen.kuayue.compiler.field.signal.5"),
+                        field("huAdvance", Type.HU_ADVANCE, false, "DEFAULT", Reference.NONE,
+                                "screen.kuayue.compiler.field.signal.6")));
         FIELDS.put(
                 Kind.BOUNDARY,
                 List.of(
@@ -519,28 +526,14 @@ public final class LkjRecordSchema {
                                 false,
                                 "",
                                 Reference.SIGNAL,
-                                "screen.kuayue.compiler.linked_signal"),
-                        field(
-                                "at",
-                                Type.NUMBER,
-                                false,
-                                "",
-                                Reference.NONE,
-                                "screen.kuayue.compiler.field.correction.1"),
-                        field(
-                                "direction",
-                                Type.DIRECTION,
-                                false,
-                                "FORWARD",
-                                Reference.NONE,
-                                "screen.kuayue.compiler.field.correction.2"),
+                                "screen.kuayue.compiler.field.correction.0"),
                         field(
                                 "automatic",
                                 Type.BOOLEAN,
                                 false,
                                 "false",
                                 Reference.NONE,
-                                "screen.kuayue.compiler.field.correction.3")));
+                                "screen.kuayue.compiler.field.correction.1")));
         FIELDS.put(
                 Kind.COMBINATION,
                 List.of(

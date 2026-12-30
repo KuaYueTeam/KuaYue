@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.scheduling.dmis.client;
 
+import cn.kycraft.kuayue.client.ui.ComputerWorkspace;
 import static cn.kycraft.kuayue.client.ui.DeskPaint.*;
 import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchPlan.*;
 
@@ -190,7 +191,7 @@ public final class DispatchDesk {
                                     g.pose().popPose();
                                 }));
         var ui =
-                ModularUI.of(UI.of(desktop, List.of(), s -> s), player)
+                new ComputerWorkspace(UI.of(desktop, List.of(), s -> s), player)
                         .shouldCloseOnEsc(false)
                         .shouldCloseOnKeyInventory(false);
         ui.setAllowDebugMode(false);

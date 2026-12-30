@@ -1,7 +1,6 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value.*;
-import static cn.kycraft.kuayue.interlocking.survey.RouteService.Direction.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyDocument.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -22,7 +21,7 @@ public class AuditCarrierConflictTest {
     public static void convertToDoubleDown(List<SurveyDocument> sheets) {
         for (var doc : sheets) {
             for (var route : doc.routes) {
-                route.service = new RouteService(route.service.line(), DOWN, route.service.pass());
+                route.service = new RouteService(route.service.line(), false, route.service.pass());
             }
         }
     }
@@ -33,7 +32,7 @@ public class AuditCarrierConflictTest {
     }
 
     private static List<SurveyDocument> blockCorridor(
-            RouteService.Direction dir, boolean reversedDraw) {
+            boolean dir, boolean reversedDraw) {
         UUID line = UUID.randomUUID();
         var interval = SurveyFixtures.document(line);
         interval.name = "甲乙区间";
@@ -154,12 +153,12 @@ public class AuditCarrierConflictTest {
         });
     }
 
-    private static void assertDoubleTrackCase(RouteService.Direction dir, boolean reversedDraw) {
-        String band = dir.title;
+    private static void assertDoubleTrackCase(boolean reversedDraw) {
+        String band = reversedDraw ? "上行" : "下行";
         String otherBand = band.equals("下行") ? "上行" : "下行";
         var orig =
                 new InterlockingProject(
-                        blockCorridor(dir, reversedDraw), new InterlockingProject.Edits());
+                        blockCorridor(false, reversedDraw), new InterlockingProject.Edits());
         var p = Station6502.generate(orig, standard).project();
         var blocks = p.plan.ways.values().stream().filter(w -> w.block()).toList();
         var w =
@@ -245,14 +244,16 @@ public class AuditCarrierConflictTest {
 
     @Test
     void doubleTrackReverseRedDoesNotOverrideForwardGreenInTrialOrCompiledRuntime() {
-        assertDoubleTrackCase(DOWN, false);
-        assertDoubleTrackCase(UP, false);
-        assertDoubleTrackCase(UP, true);
+        assertDoubleTrackCase(false);
+        assertDoubleTrackCase(true);
     }
 
     @Test
-    void singleTrackBothControlKeepsIndependentBands() {
-        var orig = new InterlockingProject(blockCorridor(BOTH, false), new InterlockingProject.Edits());
+    void sharedSingleTrackSelectsOneBandByDirectionFeedback() {
+        var docs = blockCorridor(true, false);
+        MainlineSharing6502Test.addLine(docs, 0, true, false);
+        RouteMileage.reverseInPlace(docs.getFirst().routes.getLast());
+        var orig = new InterlockingProject(docs, new InterlockingProject.Edits());
         var p = Station6502.generate(orig, standard).project();
         var blocks = p.plan.ways.values().stream().filter(w -> w.block()).toList();
         var w =
@@ -286,14 +287,20 @@ public class AuditCarrierConflictTest {
         trial.set(opp.to(), "显示 H", ON);
         sim.input(opp.to(), "显示 H", ON);
         assertEquals("L", stepTrial(trial, p, track).get("下行"));
-        assertEquals("HU", stepTrial(trial, p, track).get("上行"));
+        assertEquals("无码", stepTrial(trial, p, track).get("上行"));
         assertEquals("L", stepRuntime(sim, track, 5).get("下行"));
-        assertEquals("HU", stepRuntime(sim, track, 5).get("上行"));
+        assertEquals("无码", stepRuntime(sim, track, 5).get("上行"));
+
+        setDirection(trial, sim, p, OFF, ON);
+        assertEquals("无码", stepTrial(trial, p, track).get("下行"));
+        assertEquals("HU", stepTrial(trial, p, track).get("上行"));
+        assertEquals("无码", stepRuntime(sim, track, 10).get("下行"));
+        assertEquals("HU", stepRuntime(sim, track, 10).get("上行"));
     }
 
     @Test
     void doubleTrackSharedBandOverrideIsStillDirectionGated() {
-        var orig = new InterlockingProject(blockCorridor(DOWN, false), new InterlockingProject.Edits());
+        var orig = new InterlockingProject(blockCorridor(false, false), new InterlockingProject.Edits());
         var w0 =
                 orig.plan.ways.values().stream()
                         .filter(w -> w.block() && orig.plan.signals.get(w.to()).number().equals("101"))
@@ -340,10 +347,8 @@ public class AuditCarrierConflictTest {
         var a = docs.getFirst();
         var b = docs.get(1);
         var iv = docs.getLast();
-        a.routes.getFirst().centres.add(new Located(a.map.rails.get(1).point(35)));
-        b.routes
-                .getFirst()
-                .centres
+        a.centres.add(new Located(a.map.rails.get(1).point(35)));
+        b.centres
                 .add(
                         new Located(
                                 b.map.rails.stream()
@@ -414,8 +419,8 @@ public class AuditCarrierConflictTest {
         var r = a.routes.getFirst();
         var r2 = r.copy();
         r2.id = UUID.randomUUID();
-        r.service = new RouteService(r.service.line(), DOWN, 0);
-        r2.service = new RouteService(r.service.line(), UP, 0);
+        r.service = new RouteService(r.service.line(), false, 0);
+        r2.service = new RouteService(r.service.line(), false, 0);
         RouteMileage.reverseInPlace(r2);
         a.routes.add(r2);
 
@@ -423,23 +428,23 @@ public class AuditCarrierConflictTest {
         assertFalse(p.station.ends.isEmpty());
         for (var e : p.station.ends.values()) {
             assertTrue(
-                    p.station.problem(e.gate()).contains("站口同时绑定上行与下行正线"),
+                    p.station.problem(e.gate()).contains("共用复线正常走行方向相反"),
                     p.station.problem(e.gate()));
             p.station.data.lines.put(e.gate(), e.lineId());
         }
         p.rebuild();
         for (var e : p.station.ends.values()) {
             assertTrue(
-                    p.station.problem(e.gate()).contains("站口同时绑定上行与下行正线"),
+                    p.station.problem(e.gate()).contains("共用复线正常走行方向相反"),
                     p.station.problem(e.gate()));
             assertEquals("", e.receivingBand());
         }
         var preflight = Station6502.signalProblems(p);
         assertTrue(
-                preflight.stream().anyMatch(s -> s.contains("站口同时绑定上行与下行正线")),
+                preflight.stream().anyMatch(s -> s.contains("共用复线正常走行方向相反")),
                 preflight::toString);
         var ex = assertThrows(Station6502.Problem.class, () -> Station6502.generate(p, standard));
-        assertTrue(ex.getMessage().contains("站口同时绑定上行与下行正线"), ex.getMessage());
+        assertTrue(ex.getMessage().contains("共用复线正常走行方向相反"), ex.getMessage());
     }
 
     @Test
@@ -472,7 +477,7 @@ public class AuditCarrierConflictTest {
         // Surveyed DOUBLE/OUT vs configured SINGLE/64D.
         var dbl = CorridorFixtures.corridorSheets(false, 0).getFirst();
         dbl.routes.getFirst().service =
-                new RouteService(dbl.routes.getFirst().service.line(), DOWN, 0);
+                new RouteService(dbl.routes.getFirst().service.line(), false, 0);
         var pDouble = new InterlockingProject(List.of(dbl), new InterlockingProject.Edits());
         String sfaDouble =
                 pDouble.plan.signals.entrySet().stream()
@@ -582,14 +587,14 @@ public class AuditCarrierConflictTest {
 
     @Test
     void marksOnIsolatedLineDoNotBlankOtherBlockCarriers() {
-        var sheet = blockCorridor(DOWN, false).getFirst();
+        var sheet = blockCorridor(false, false).getFirst();
         var isolated = SurveyFixtures.rail("isolated", 0, 50, "L", "R", 300, 350);
         var rails = new ArrayList<>(sheet.map.rails);
         rails.add(isolated);
         sheet.map = new SurveyRails(rails, sheet.map.gates, sheet.map.insulators, sheet.map.turns);
         var line = UUID.randomUUID();
         sheet.lines.add(new Line(line, "独立线"));
-        var bad = new Route(new RouteService(line, BOTH, 0));
+        var bad = new Route(new RouteService(line, true, 0));
         bad.mileage.add(SurveyFixtures.mark(isolated.point(25), 10_000));
         bad.mileage.add(SurveyFixtures.mark(isolated.point(25), 50_000));
         sheet.routes.add(bad);

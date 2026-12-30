@@ -10,6 +10,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
+import net.neoforged.neoforge.common.util.TriState;
 import net.neoforged.neoforge.registries.*;
 
 import java.util.*;
@@ -55,8 +56,18 @@ public final class EndFittings {
         net.neoforged.neoforge.common.NeoForge.EVENT_BUS.addListener(
                 (net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock
                                 event) -> {
-                    if (event.getItemStack().getItem() instanceof EndFittingItem)
-                        event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
+                    if (event.getItemStack().getItem() instanceof EndFittingItem) {
+                        event.setUseBlock(TriState.FALSE);
+                    } else if (event.getUseBlock() == TriState.DEFAULT
+                            && event.getEntity().isShiftKeyDown()
+                            && event.getHand() == net.minecraft.world.InteractionHand.MAIN_HAND
+                            && PortInteraction.accepts(event.getItemStack())
+                            && event.getLevel().getBlockState(event.getPos()).getBlock()
+                                    instanceof EndFittingBlock fitting
+                            && !fitting.line.mechanical()) {
+                        // An item in either hand normally makes sneaking bypass the block.
+                        event.setUseBlock(TriState.TRUE);
+                    }
                 });
         BLOCKS.register(bus);
         ITEMS.register(bus);

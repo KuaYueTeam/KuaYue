@@ -210,18 +210,10 @@ public final class StationTelemetry {
             Value valid,
             Value singleLocked,
             Value sectionLocked,
-            boolean online,
-            boolean inverted) implements StationObservation.Point {
+            boolean online) implements StationObservation.Point {
         @Override public boolean proves(boolean reverse) {
             return online && valid == Value.ON
-                    && position == (reverse != inverted ? PointPosition.REVERSE : PointPosition.NORMAL);
-        }
-
-        /** Compatibility for installations whose normal contact denotes physical normal. */
-        public PointSnapshot(String area, String forkId, String name, Set<String> groupForks,
-                PointPosition position, Value valid, Value singleLocked, Value sectionLocked,
-                boolean online) {
-            this(area, forkId, name, groupForks, position, valid, singleLocked, sectionLocked, online, false);
+                    && position == (reverse ? PointPosition.REVERSE : PointPosition.NORMAL);
         }
 
         public PointSnapshot {

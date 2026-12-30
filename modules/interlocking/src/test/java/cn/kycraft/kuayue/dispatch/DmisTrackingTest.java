@@ -27,8 +27,8 @@ class DmisTrackingTest {
     private static final DmisDiagram DIAGRAM = new DmisDiagram("A", WINDOWS, List.of(IN, OUT));
     private final DmisTracker book = new DmisTracker(DIAGRAM);
 
-    private static PointSnapshot point(PointPosition pos, boolean inverted) {
-        return new PointSnapshot("A", "p", "5号岔", Set.of("p"), pos, ON, OFF, OFF, true, inverted);
+    private static PointSnapshot point(PointPosition pos) {
+        return new PointSnapshot("A", "p", "5号岔", Set.of("p"), pos, ON, OFF, OFF, true);
     }
 
     private static StationTelemetrySnapshot observation(String signal, String... occupied) {
@@ -66,7 +66,7 @@ class DmisTrackingTest {
         return new StationTelemetrySnapshot(
                 signals,
                 sections,
-                List.of(point(PointPosition.REVERSE, false)),
+                List.of(point(PointPosition.REVERSE)),
                 List.of(),
                 List.of(),
                 true,

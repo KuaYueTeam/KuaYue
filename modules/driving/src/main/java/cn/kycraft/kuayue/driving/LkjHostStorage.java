@@ -72,6 +72,7 @@ final class LkjHostStorage {
             r.putDouble("Length", runtime.trainLength());
             r.putDouble("Position", runtime.position());
             r.putDouble("Distance", runtime.distanceTravelled());
+            r.putLong("GpsReferenceTick", memory.gpsReferenceTick);
             memory.history.save(r);
             var orders = new ListTag();
             for (var held : memory.signalControl.held()) {
@@ -106,6 +107,26 @@ final class LkjHostStorage {
         return RailwayNbt.isVersion(tag, VERSION);
     }
 
+    /** A new line batch invalidates the previous positioning map even if the new file is absent. */
+    static LkjData.LoadResult loadFiles(Memory memory) {
+        var loaded = LkjDataCodec.load(memory.files);
+        memory.filesValid = loaded.valid();
+        memory.runtime = loaded.valid() ? new LkjRuntime(loaded.data()) : null;
+        memory.gps = Optional.empty();
+        memory.gpsReferenceTick = Long.MIN_VALUE;
+        memory.gpsError = "";
+        if (loaded.valid()) {
+            try {
+                memory.gps = LkjDataCodec.loadGps(memory.files, loaded.data());
+            } catch (java.io.IOException | RuntimeException e) {
+                String reason = e instanceof IllegalArgumentException ? e.getMessage() : "定位文件损坏";
+                memory.gpsError = "线路已装载，" + LkjDataCodec.GPS_FILE + " 未启用：" + reason;
+                com.mojang.logging.LogUtils.getLogger().warn("{}", memory.gpsError);
+            }
+        }
+        return loaded;
+    }
+
     static Memory read(CompoundTag tag) {
         try {
             if (!tag.isEmpty() && !current(tag))
@@ -126,9 +147,9 @@ final class LkjHostStorage {
         m.speedFault = tag.getBoolean("SpeedFault");
         if (tag.contains("Maintenance")) {
             m.maintenance = tag.getList("Maintenance", Tag.TAG_STRING).stream().map(Tag::getAsString).toList();
-            if (m.maintenance.size() == LkjPerformance.MIN_SOURCES) {
+            if (m.maintenance.size() >= LkjPerformance.MIN_SOURCES && m.maintenance.size() < LkjPerformance.SIZE) {
                 var fields = new java.util.ArrayList<>(m.maintenance);
-                fields.add("1");
+                fields.addAll(LkjPerformance.defaults().subList(fields.size(), LkjPerformance.SIZE));
                 m.maintenance = java.util.List.copyOf(fields);
             }
             m.manual = LkjPerformance.manual(m.maintenance);
@@ -174,10 +195,8 @@ final class LkjHostStorage {
                                 released.getString(k),
                                 false));
         }
-        var loaded = LkjDataCodec.load(m.files);
-        m.filesValid = loaded.valid();
+        var loaded = loadFiles(m);
         if (loaded.valid()) {
-            m.runtime = new LkjRuntime(loaded.data());
             CompoundTag r = tag.getCompound("Runtime");
             if (r.hasUUID("Batch") && r.getUUID("Batch").equals(loaded.data().batchId())) {
                 try {
@@ -203,6 +222,8 @@ final class LkjHostStorage {
                             r.getBoolean("Positioned"),
                             choices,
                             reds);
+                    m.gpsReferenceTick = r.contains("GpsReferenceTick", Tag.TAG_LONG)
+                            ? r.getLong("GpsReferenceTick") : m.lastSpeedTick;
                     // Every alignment/correction is on the selected path. Allow a genuine
                     // overrun, but never a position further outside than all measured travel.
                     double travel = m.runtime.distanceTravelled();
@@ -225,7 +246,7 @@ final class LkjHostStorage {
                 }
             }
             if (m.reference == null) m.runtime.missingInput();
-            m.runtime.windows(LkjConfig.automaticWindowMeters(), LkjConfig.manualWindowMeters());
+            LkjPerformance.applyWindows(m.runtime, m.maintenance);
         }
         if (m.runtime != null)
             m.runtime.notices(

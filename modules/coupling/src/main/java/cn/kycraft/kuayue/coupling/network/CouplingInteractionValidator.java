@@ -12,11 +12,13 @@ import com.simibubi.create.content.trains.entity.CarriageContraption;
 import com.simibubi.create.content.trains.entity.CarriageContraptionEntity;
 import com.simibubi.create.content.trains.entity.Train;
 import cn.kycraft.lattice.create.content.train.CarriageContraptionEntityAccess;
+import cn.kycraft.lattice.create.interaction.CarriagePartPicker;
 import cn.kycraft.lattice.create.interaction.ContraptionInteractionShapes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.EmptyBlockGetter;
@@ -27,7 +29,6 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -181,53 +182,38 @@ public final class CouplingInteractionValidator {
     }
 
     public static @Nullable AimedCarriageHit findAimedCarriage(ServerPlayer player) {
-        if (player == null || !player.isAlive() || player.isSpectator()) {
-            return null;
-        }
-        // Integrated non-mechanical sockets (hoses, electrical sockets) take precedence over
-        // whole-carriage wrench shortcuts on both client and server.
-        if (SocketHit.pick(player, 1.0f) != null) {
-            return null;
-        }
-        double reach = player.blockInteractionRange() + 1.0;
-        Vec3 origin = player.getEyePosition();
-        Vec3 target = origin.add(player.getLookAngle().scale(reach));
-        // Respect world block occlusion so players cannot uncouple or adjust carriages through walls.
-        BlockHitResult worldHit = player.serverLevel().clip(new ClipContext(
-                origin,
-                target,
-                ClipContext.Block.OUTLINE,
-                ClipContext.Fluid.NONE,
-                player
-        ));
-        if (worldHit.getType() != HitResult.Type.MISS) {
-            target = worldHit.getLocation();
-        }
-        AABB searchBox = new AABB(origin, target).inflate(3.0);
+        return findAimedCarriage(player, 1);
+    }
 
-        List<CarriageContraptionEntity> nearby = player.serverLevel().getEntitiesOfClass(
-                CarriageContraptionEntity.class,
-                searchBox
-        );
+    /**
+     * Resolves the visible part under the wrench at the given render tick fraction.
+     * The overlay and the server use the same current train index and stop at a world block
+     * or a closer interactive device. Server requests use the end of the tick.
+     */
+    public static @Nullable AimedCarriageHit findAimedCarriage(Player player, float partial) {
+        if (player == null || !player.isAlive() || player.isSpectator()
+                || SocketHit.pick(player, partial) != null) return null;
+        var level = player.level();
+        Vec3 origin = player.getEyePosition(partial);
+        Vec3 target = origin.add(player.getViewVector(partial).scale(player.blockInteractionRange() + 1));
+        var wall = level.clip(new ClipContext(origin, target, ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.NONE, player));
+        if (wall.getType() == HitResult.Type.BLOCK) target = wall.getLocation();
 
         CarriageContraptionEntity bestEntity = null;
         CarriageContraption bestContraption = null;
         BlockPos bestPos = null;
         double bestDistSqr = Double.MAX_VALUE;
 
-        for (CarriageContraptionEntity cce : nearby) {
-            if (cce.isRemoved() || !cce.level().dimension().equals(player.level().dimension())) {
-                continue;
-            }
-            if (!(cce.getContraption() instanceof CarriageContraption cc)) {
-                continue;
-            }
-            Vec3 localOrigin = cce.toLocalVector(origin, 1.0f);
-            Vec3 localTarget = cce.toLocalVector(target, 1.0f);
+        for (var candidate : CarriagePartPicker.candidates(level, origin, target, partial, 3)) {
+            var cce = candidate.entity();
+            var cc = candidate.carriage();
+            Vec3 localOrigin = candidate.start();
+            Vec3 localTarget = candidate.end();
             BlockHitResult nativeHit = clipContraptionBlocks(cc, localOrigin, localTarget);
             BlockHitResult picked = ContraptionInteractionShapes.pick(
                     cc,
-                    player.serverLevel(),
+                    level,
                     localOrigin,
                     localTarget,
                     nativeHit
@@ -264,7 +250,7 @@ public final class CouplingInteractionValidator {
         if (carriage == null || carriage.train == null) {
             return null;
         }
-        Train liveTrain = Create.RAILWAYS.trains.get(carriage.train.id);
+        Train liveTrain = Create.RAILWAYS.sided(level).trains.get(carriage.train.id);
         if (liveTrain != carriage.train) {
             return null;
         }

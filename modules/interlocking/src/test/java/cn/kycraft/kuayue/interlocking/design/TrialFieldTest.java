@@ -118,6 +118,19 @@ class TrialFieldTest {
     }
 
     @Test
+    void maintainedButtonChangesOncePerClickAndHoldsBetweenBeats() {
+        trial = new DesignTrial(p);
+        String key = p.panelElements.entrySet().stream()
+                .filter(e -> e.getValue().maintained()).findFirst().orElseThrow().getKey();
+        trial.toggleButton(key);
+        step(3);
+        assertEquals(ON,trial.get(key,"按下"));
+        trial.toggleButton(key);
+        step(3);
+        assertEquals(OFF,trial.get(key,"按下"));
+    }
+
+    @Test
     void pausedClicksDriveMotorsAndLightsWithoutManualFeedback() {
         assertTrue(trial.queued().contains("X"));
         step(1);
@@ -237,13 +250,13 @@ class TrialFieldTest {
         worker.awaitIdle();
         var done = worker.poll();
         assertNull(done.error());
-        assertTrue(new DesignTrials.Owner(trial, p).accepts(done));
-        assertFalse(new DesignTrials.Owner(new DesignTrial(), p).accepts(done));
-        assertFalse(new DesignTrials.Owner(trial, new InterlockingProject(p.sheets, p.edits.copy())).accepts(done));
+        assertTrue(done.belongsTo(trial, p));
+        assertFalse(done.belongsTo(new DesignTrial(), p));
+        assertFalse(done.belongsTo(trial, new InterlockingProject(p.sheets, p.edits.copy())));
         assertNotNull(done.preview());
-        assertSame(done.preview(), DesignTrials.previewFor(done, page));
-        assertNull(DesignTrials.previewFor(done, null));
-        assertNull(DesignTrials.previewFor(done, new InterlockingProject.Page(six, "output")));
+        assertSame(done.preview(), done.previewFor(page));
+        assertNull(done.previewFor(null));
+        assertNull(done.previewFor(new InterlockingProject.Page(six, "output")));
     }
 
     @Test

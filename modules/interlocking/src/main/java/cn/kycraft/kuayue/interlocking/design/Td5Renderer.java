@@ -74,6 +74,17 @@ public final class Td5Renderer {
         return net.minecraft.util.FastColor.ARGB32.lerp(fractions.get(id), src, dest);
     }
 
+    // The dashed half-cell guides otherwise submit one quad every 5 mm across every row,
+    // even for cells far outside the editor window. Bounds are in panel millimetres.
+    private int gridLeft, gridTop, gridRight = Integer.MAX_VALUE, gridBottom = Integer.MAX_VALUE;
+
+    void gridViewport(double left, double top, double right, double bottom) {
+        gridLeft = Math.max(0, (int) left / 5 * 5);
+        gridRight = (int) Math.ceil(right);
+        gridTop = Math.max(0, (int) top / HEIGHT * HEIGHT);
+        gridBottom = (int) Math.ceil(bottom);
+    }
+
     private static final int K = 8;
     private static final int INK = 0xff242123;
 
@@ -131,7 +142,7 @@ public final class Td5Renderer {
             var b = s.path().get(i);
             double length = begin(a, b);
             if (!glass) {
-                if (s.element().equals(selected)) rect(-.4, -3.8, length + .8, 7.6, 0xffdf922b);
+                if (s.element().equals(selected)) rect(-.4, -4.7, length + .8, 9.4, 0xff167ca3);
                 rect(-.45, -2.55, length + .9, 5.1, INK);
             } else if (length > .0001) {
                 boolean vertical = Math.abs(b.x() - a.x()) < 1e-6;
@@ -223,7 +234,7 @@ public final class Td5Renderer {
                     tip.x() * WIDTH,
                     tip.y() * HEIGHT,
                     2,
-                    exit == fork.normal() ? TrialPanel.GREEN : TrialPanel.AMBER);
+                    exit == fork.normal() ? 0xff6cd29c : 0xffffc16a);
         }
     }
 
@@ -267,6 +278,34 @@ public final class Td5Renderer {
             pose.popPose();
             g = null;
             this.trial = null;
+        }
+    }
+
+    void draft(GuiGraphics graphics, java.util.List<XY> path, XY tip) {
+        if (path.isEmpty() && tip == null) return;
+        g = graphics;
+        g.pose().pushPose();
+        try {
+            g.pose().scale(1f / K, 1f / K, 1);
+            for (int i = 1; i < path.size(); i++) {
+                double length = begin(path.get(i - 1), path.get(i));
+                rect(0, -3, length, 6, 0xff096583);
+                g.pose().popPose();
+            }
+            if (tip != null && !path.isEmpty()) {
+                double length = begin(path.getLast(), tip);
+                for (double x = 0; x < length; x += 16)
+                    rect(x, -1.8, Math.min(9, length - x), 3.6, 0xff096583);
+                g.pose().popPose();
+            }
+            for (var point : path) disk(point.x() * WIDTH, point.y() * HEIGHT, 5, 0xff125670);
+            if (tip != null) {
+                rect(tip.x() * WIDTH - 5, tip.y() * HEIGHT - 5, 10, 10, 0xffcf6815);
+                rect(tip.x() * WIDTH - 2, tip.y() * HEIGHT - 2, 4, 4, 0xffffecc2);
+            }
+        } finally {
+            graphics.pose().popPose();
+            g = null;
         }
     }
 
@@ -322,8 +361,9 @@ public final class Td5Renderer {
             for (int x = 0; x <= w; x += WIDTH) rect(x - .25, 0, .5, h, 0xbb027588);
             for (int y = 0; y <= h; y += HEIGHT) {
                 rect(0, y - .25, w, .5, 0xbb027588);
-                if (y < h)
-                    for (int x = 0; x < w; x += 5) rect(x, y + HEIGHT * .5, 2, .38, 0x88027588);
+                if (y < h && y >= gridTop && y <= gridBottom && pixels >= .2f)
+                    for (int x = gridLeft; x < Math.min(w, gridRight); x += 5)
+                        rect(x, y + HEIGHT * .5, 2, .38, 0x88027588);
             }
         }
         if (anchor != null) disk(anchor.x() * WIDTH, anchor.y() * HEIGHT, 3, 0xffffc73d);

@@ -121,12 +121,12 @@ class InterstationBoundaryTest {
             station.routes.clear();
             var both =
                     new SurveyDocument.Route(
-                            new RouteService(line, RouteService.Direction.BOTH, 0));
+                            new RouteService(line, true, 0));
             both.adopted = new SurveyDocument.RoutePlan();
             both.adopted.path = List.of(new Leg("main", lo, hi));
             both.adopted.start = new SurveyDocument.Waypoint(rail.point(lo));
             both.adopted.end = new SurveyDocument.Waypoint(rail.point(hi));
-            both.centres.add(new SurveyDocument.Located(rail.point((lo + hi) / 2)));
+            station.centres.add(new SurveyDocument.Located(rail.point((lo + hi) / 2)));
             if (i == 0) {
                 both.mileage.add(mark(rail.point(lo), 10_000_000));
                 both.mileage.add(mark(rail.point(hi), 10_050_000));

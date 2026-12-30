@@ -84,11 +84,9 @@ public final class CreateSurveyRails {
     }
 
     public static SurveyRails capture(TrackGraphLocation seed) {
-        var cuts = List.of(seed);
         var graph =
                 new RailPlanGraph(
-                        seed.graph,
-                        cuts,
+                        seed,
                         p -> p instanceof ConfiguredSignal || p instanceof SignalBoundary || p instanceof DivisionPoint);
         var start = graph.at(seed);
         if (start == null) throw new IllegalArgumentException("选点未接入轨道");
@@ -99,6 +97,7 @@ public final class CreateSurveyRails {
         while (!queue.isEmpty()) {
             var v = queue.remove();
             if (!visited.add(v)) continue;
+            graph.expand(v);
             if (v.devices.stream().anyMatch(CreateSurveyRails::cutsSurvey)) {
                 if (v == start) throw new IllegalArgumentException("请点测绘边界一侧的钢轨");
                 continue;
@@ -195,7 +194,9 @@ public final class CreateSurveyRails {
         var forks = new TreeMap<String, MeasuredFork>();
         var fitted = new HashMap<TrackNodeLocation, Integer>();
         for (var p : seed.graph.getPoints(LogicalTurnout.type()))
-            if (p.linked(seed.graph)) fitted.put(p.site, p.fitted());
+            if (p.site != null && seed.graph.locateNode(p.site) != null
+                    && vertexIds.contains(node(seed.graph.locateNode(p.site))) && p.linked(seed.graph))
+                fitted.put(p.site, p.fitted());
         for (var arc : arcs) {
             var n = arc.edge().node1;
             var id = node(n);

@@ -42,6 +42,7 @@ public final class CabBlockEntity extends BlockEntity implements DeviceContainer
         state.brakeI = next.brakeI;
         state.brakeD = next.brakeD;
         state.engaged = next.engaged;
+        state.key = next.key;
     }
 
     public void devicesChanged() {

@@ -17,7 +17,7 @@ class DesignRequestsTest {
     private static DesignMenu.Frame frame(long revision, boolean saved, boolean error) {
         var snapshot = new DesignApplication.Snapshot("工程", "", List.of(), null, false, error,
                 false, saved, false, false, null, false);
-        return new DesignMenu.Frame(revision, false, snapshot, null, "", new byte[0]);
+        return new DesignMenu.Frame(revision, false, snapshot, null, "", new byte[0], 1L, "");
     }
 
     @Test

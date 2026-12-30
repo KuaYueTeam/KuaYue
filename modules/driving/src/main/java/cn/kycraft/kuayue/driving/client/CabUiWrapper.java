@@ -22,7 +22,6 @@ public final class CabUiWrapper extends UIElement {
     private final Player player;
     private final Map<UUID, Window> windows = new LinkedHashMap<>();
     private final CabControlLayout controls;
-    private final CircuitSwitchPanel circuit;
     private Window focused, moving, topWindow;
     private final UIElement bag = new UIElement().addClass("panel_bg");
     private boolean bagOpen;
@@ -178,8 +177,7 @@ public final class CabUiWrapper extends UIElement {
         layout(l -> l.widthPercent(100).heightPercent(100));
         setFocusable(true);
         controls = new CabControlLayout(() -> menu.view.controls(), (a, v) -> send(null, a, v, 0));
-        circuit = new CircuitSwitchPanel(() -> menu.view.circuit(), (a, v) -> send(null, a, v, 0));
-        addChildren(controls, circuit, bag);
+        addChildren(controls, bag);
         bag.setFocusable(true);
         bag.layout(l -> l.positionType(TaffyPosition.ABSOLUTE).width(178).height(96));
         bag.style(s -> s.zIndex(5 * DEPTH).backgroundTexture((g,mx,my,x,y,w,h,t) -> {
@@ -197,13 +195,6 @@ public final class CabUiWrapper extends UIElement {
         controls.layout(l -> l.positionType(TaffyPosition.ABSOLUTE));
         controls.style(s -> s.zIndex(3 * DEPTH));
         controls.addEventListener(
-                UIEvents.MOUSE_DOWN,
-                e -> {
-                    focused = null;
-                    focus();
-                },
-                true);
-        circuit.addEventListener(
                 UIEvents.MOUSE_DOWN,
                 e -> {
                     focused = null;
@@ -327,7 +318,6 @@ public final class CabUiWrapper extends UIElement {
                                 .bottom(0)
                                 .width(CabControlLayout.WIDTH * scale)
                                 .height(CabControlLayout.HEIGHT * scale));
-        circuit.resize(width, height, scale, CabControlLayout.HEIGHT * scale);
         float x =
                 Math.max(
                         MARGIN,
@@ -363,7 +353,6 @@ public final class CabUiWrapper extends UIElement {
         if (front == null && !windows.isEmpty()) front = windows.values().iterator().next();
         topWindow = front;
         if (front != null) front.raise();
-        circuit.present(shown);
     }
 
     private void place(Window window, float x, float y) {

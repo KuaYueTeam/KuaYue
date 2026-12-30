@@ -39,16 +39,23 @@ public final class LowerSemaphoreBoundingBox {
         // The pole tops out at 12.5 + yOffset + 7 * count px; a count of zero keeps the unstretched pole.
         int count = Math.max(1, Math.max(display.getLeftCount(), display.getRightCount()));
         float height = (FIRST_LIGHT_Y_PX + display.getYOffset() + LIGHT_PITCH_PX * count) / 16f;
-        return new LowerSemaphoreBoundingBox(box(halfW, minZ, maxZ, height, display.getYaw()));
+        float minX = -halfW;
+        if (display instanceof SignalInstallationDisplay d) {
+            int pitch = (int) LIGHT_PITCH_PX;
+            int span = Math.max(d.fullHeight(true, pitch), d.fullHeight(false, pitch));
+            height = (FIRST_LIGHT_Y_PX + d.getYOffset() + span + (d.lowPost() ? 0 : .5f)) / 16f;
+            if (d.sideMounted()) minX = -11f / 16f;
+        }
+        return new LowerSemaphoreBoundingBox(box(minX, halfW, minZ, maxZ, height, display.getYaw()));
     }
 
     /** Rotates the four footprint corners around the assembly origin and bounds them again. */
-    private static AABB box(float halfW, float minZ, float maxZ, float height, int yawDegrees) {
+    private static AABB box(float left, float right, float minZ, float maxZ, float height, int yawDegrees) {
         double yaw = Math.toRadians(-yawDegrees);
         double cos = Math.cos(yaw), sin = Math.sin(yaw);
         double minX = Double.POSITIVE_INFINITY, maxX = Double.NEGATIVE_INFINITY;
         double rotatedMinZ = Double.POSITIVE_INFINITY, rotatedMaxZ = Double.NEGATIVE_INFINITY;
-        for (double x : new double[]{-halfW, halfW}) {
+        for (double x : new double[]{left, right}) {
             for (double z : new double[]{minZ, maxZ}) {
                 double rotatedX = x * cos - z * sin;
                 double rotatedZ = x * sin + z * cos;

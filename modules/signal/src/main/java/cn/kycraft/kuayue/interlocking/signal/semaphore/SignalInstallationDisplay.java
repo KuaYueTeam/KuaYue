@@ -115,6 +115,21 @@ public final class SignalInstallationDisplay extends LowerSemaphoreDisplayModel 
         return GROUP_GAP_PX * (col.breaks().size() - col.groupsAbove(topIndex));
     }
 
+    boolean sideMounted() {
+        return !lowPost() && !isDual();
+    }
+
+    // Index zero is the bottom lamp. Only the first lamp of each unit carries its backboard.
+    int backboardSize(int index, boolean negativeX) {
+        if (lowPost()) return 0;
+        int offset = groupLift(index, negativeX);
+        if (index > 0 && groupLift(index - 1, negativeX) == offset) return 0;
+        int end = index + 1;
+        int count = column(negativeX).lamps().size();
+        while (end < count && groupLift(end, negativeX) == offset) end++;
+        return end - index;
+    }
+
     int fullHeight(boolean negativeX, int pitch) {
         var col = column(negativeX);
         return pitch * col.lamps().size() + GROUP_GAP_PX * col.breaks().size();

@@ -260,8 +260,7 @@ final class RelayField {
                 InterlockingField.readTrackFeedback(t, (pin, value) -> sim.input(key, pin, value));
             }
             if (endpoint instanceof LogicalTurnout.Drive t) {
-                boolean flip = p.sites.get(key).inverted();
-                InterlockingField.readPointFeedback(t, flip)
+                InterlockingField.readPointFeedback(t)
                         .feedback((pin, state) -> sim.input(key, pin, Value.of(state)));
             }
         }
@@ -279,10 +278,6 @@ final class RelayField {
         }
     }
 
-    static int command(InterlockingProject p, String key, int mask) {
-        return InterlockingField.command(p.inverted(key), mask);
-    }
-
     void publish() {
         bound.forEach(
                 (key, endpoint) -> {
@@ -297,7 +292,6 @@ final class RelayField {
                     if (endpoint instanceof LogicalTurnout.Drive t && control.canWrite(key, t)) {
                         InterlockingField.writePointCommand(
                                 t,
-                                p.sites.get(key).inverted(),
                                 sim.endpoints.containsKey(key)
                                         ? sim.points.getOrDefault(key, 0)
                                         : 0);

@@ -23,6 +23,9 @@ public final class DesignTrial implements AutomaticBlock.Interval {
     private volatile boolean inJointStep;
     private final Map<ChannelKey, TrialCounters> mockCounters = new ConcurrentHashMap<>();
 
+    // Project edits normalize the same instance in place. Keep the previous scope independently
+    // so a returned field starts like a newly opened one without resetting other stations' faults.
+    private final Set<String> installed = new HashSet<>();
     private RelayExchange virtual = new RelayExchange();
     private final Map<UUID, UUID> lastTrialPeers = new HashMap<>();
     private final Set<UUID> unplugged = new HashSet<>();
@@ -431,6 +434,16 @@ public final class DesignTrial implements AutomaticBlock.Interval {
         }
     }
 
+    // Only identify a peer drawn on this test bench. Never infer or persist a remote station.
+    static String terminalLabel(InterlockingProject p, UUID terminal) {
+        for (var end : p.station.ends.values()) {
+            var t = p.station.terminal(end.gate());
+            if (t != null && t.id().equals(terminal))
+                return p.name(end.area()) + " " + p.name(end.gate());
+        }
+        return terminal.toString().substring(0, 8);
+    }
+
     private void sampleTrial(InterlockingProject p) {
         if (!inJointStep && !virtual.paired()) loopbackLinePorts(p);
         var nextLineEvents = new ArrayList<String>();
@@ -444,7 +457,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                         || before.get(e.getKey()) == e.getValue()) continue;
                 int writers = snapshot.contributions().getOrDefault(e.getKey(), List.of()).size();
                 nextLineEvents.add(
-                        port.terminalId().toString().substring(0, 8)
+                        terminalLabel(p, port.terminalId())
                                 + " "
                                 + port.port()
                                 + " · "
@@ -517,6 +530,11 @@ public final class DesignTrial implements AutomaticBlock.Interval {
     // Do not merge a paused sequence of start and end buttons into simultaneous inputs.
     void button(String id, boolean down) {
         keys.addLast(new KeyEvent(id, down));
+    }
+
+    // Invoked between beats. Read the last applied input, even for two fast clicks.
+    void toggleButton(String id) {
+        button(id, get(id, "按下") != Value.ON);
     }
 
     String keyLog() {
@@ -755,17 +773,10 @@ public final class DesignTrial implements AutomaticBlock.Interval {
             if (!binding.publish()) continue;
             var k = InterlockingProject.Page.parse(entry.getKey());
             if (!station.combinations.inputs.containsKey(entry.getKey())) continue;
-            for (var source : station.combinations.drivers.getOrDefault(k, List.of())) {
-                var out = frame.graph(source).output();
-                int idx = out.bindings.indexOf(k.member());
-                if (idx < 0 || out.sources.get(idx) == 0) continue;
-                var val =
-                        frame.graph(source)
-                                .contribution(
-                                        out.sources.get(idx),
-                                        (n, state) -> frame.read(source.owner(), n, state));
-                list.add(new RelayExchange.WriteContribution(binding.channel(), val));
-            }
+            if (station.combinations.connected(k) == null) continue;
+            var g = frame.graph(k);
+            var value = g.contribution(g.output().sources.getFirst(), (n, state) -> frame.read(k.owner(), n, state));
+            list.add(new RelayExchange.WriteContribution(binding.channel(), value));
         }
         for (var lw : lineWiring().writes()) {
             var owner = lw.page().owner();
@@ -802,17 +813,25 @@ public final class DesignTrial implements AutomaticBlock.Interval {
             resetMemory();
             inputs.clear();
             leaveTrial();
-            if (station == null) return;
-            for (var device : station.objects.values()) {
-                if (station.partWays.containsKey(device.id())) continue;
-                switch (device.kind()) {
-                    case POINTS, TRACK, SIGNAL -> restoreDevice(station, device.id());
-                    default -> {}
-                }
-            }
+            installed.clear();
+            if (station != null) installField();
         } finally {
             suppressPublish--;
             publishIfReady();
+        }
+    }
+
+    private void installField() {
+        installed.retainAll(station.objects.keySet());
+        for (var device : station.objects.values()) {
+            String id = device.id();
+            if (station.partWays.containsKey(id)) continue;
+            switch (device.kind()) {
+                case POINTS, TRACK, SIGNAL -> {
+                    if (installed.add(id)) restoreDevice(station, id);
+                }
+                default -> {}
+            }
         }
     }
 
@@ -831,6 +850,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                             key ->
                                     !replacement.objects.containsKey(
                                             InterlockingProject.Page.parse(key).owner()));
+            installField();
             memory.keySet()
                     .removeIf(
                             key -> {
@@ -1088,7 +1108,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                 String kid = frame.pageId(k);
                 var m = frame.definition(k);
                 if (m != null
-                        && (m.type() == Op.BIND || m.type() == Op.RESULT)
+                        && m.type() == Op.RESULT
                         && !kid.equals(page)) {
                     continue;
                 }
@@ -1122,7 +1142,7 @@ public final class DesignTrial implements AutomaticBlock.Interval {
                     var codes = OutputTypes.of(out).command(p.schema(k.owner()), preview.carrierCodes()).fields();
                     for (var track : p.codeRecipients(k.owner())) trackCodes.put(track, codes);
                 }
-                if (out.op != Op.RESULT && out.op != Op.BIND) {
+                if (out.op != Op.RESULT) {
                     String result = preview.results().get(out.id);
                     if (result == null || result.isBlank() || result.equals("无请求")) continue;
                     requests.put(k, result);
@@ -1351,23 +1371,11 @@ public final class DesignTrial implements AutomaticBlock.Interval {
             if (pin != null) {
                 if (pins.containsKey(k)) return pins.get(k);
                 if (!enter(k)) return Value.UNKNOWN;
-                var drivers = project.combinations.drivers.getOrDefault(k, List.of());
-                var values = new ArrayList<Value>(drivers.size());
-                for (int di = 0, ds = drivers.size(); di < ds; di++) {
-                    var source = drivers.get(di);
-                    var g = graph(source);
-                    var out = g.output();
-                    var i = out.bindings.indexOf(port);
-                    if (i < 0 || out.sources.get(i) == 0) continue;
-                    values.add(
-                            g.contribution(
-                                    out.sources.get(i),
-                                    (n, s2) -> read(source.owner(), n, s2)));
-                }
-                var result =
-                        values.isEmpty()
-                                ? state.inputs().getOrDefault(kid, Value.of(pin.initial()))
-                                : pin.all() ? and(values) : or(values);
+                var g = graph(k);
+                int source = g.output().sources.getFirst();
+                var result = source == 0 || pin.hidden() || project.combinations.receivesExternally(k)
+                        ? state.inputs().getOrDefault(kid, Value.of(pin.initial()))
+                        : g.contribution(source, (n, s2) -> read(k.owner(), n, s2));
                 stack.remove(k);
                 if (cyclic.contains(k)) result = Value.UNKNOWN;
                 pins.put(k, result);

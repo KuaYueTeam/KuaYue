@@ -1543,8 +1543,7 @@ final class RelayRuntime {
                             toValue(valid),
                             toValue(singleLock),
                             toValue(secLock),
-                            online,
-                            plan.sites.containsKey(decl.forkId()) && plan.sites.get(decl.forkId()).inverted());
+                            online);
         }
 
         for (int i = 0; i < k.indBlkCount; i++) {

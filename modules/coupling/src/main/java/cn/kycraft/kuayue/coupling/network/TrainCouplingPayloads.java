@@ -38,7 +38,7 @@ import java.util.UUID;
 
 public final class TrainCouplingPayloads {
 
-    public static final String PROTOCOL_VERSION = "4";
+    public static final String PROTOCOL_VERSION = "5";
 
     private record PendingHeightUpdate(ServerPlayer player, CarriageHeightUpdatePayload payload) {}
 
@@ -187,8 +187,14 @@ public final class TrainCouplingPayloads {
         }
     }
 
-    public record SocketRequest(UUID id) implements CustomPacketPayload {
-        public static final Type<SocketRequest> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "use_end_socket"));
+    /** The sneak modifier is sampled with the click, before the player's eye height changes. */
+    public record SocketRequest(UUID id, boolean detach) implements CustomPacketPayload {
+        public static final Type<SocketRequest> TYPE = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(KuaYue.MODID, "use_end_socket"));
+        /** Sends the intended gesture and port identity. The server resolves the visible fitting. */
+        public static final StreamCodec<FriendlyByteBuf, SocketRequest> STREAM_CODEC =
+                StreamCodec.composite(UUIDUtil.STREAM_CODEC, SocketRequest::id,
+                        ByteBufCodecs.BOOL, SocketRequest::detach, SocketRequest::new);
         @Override public Type<SocketRequest> type() { return TYPE; }
     }
 
@@ -208,9 +214,9 @@ public final class TrainCouplingPayloads {
                         net.minecraft.core.BlockPos.STREAM_CODEC, LinkMotion::pos, UUIDUtil.STREAM_CODEC, LinkMotion::port,
                         ByteBufCodecs.BYTE, LinkMotion::action, LinkMotion::new),
                 (motion, ctx) -> ctx.enqueueWork(() -> cn.kycraft.kuayue.coupling.client.LinkPreview.receive(motion)));
-        registrar.playToServer(SocketRequest.TYPE,
-                UUIDUtil.STREAM_CODEC.map(SocketRequest::new, SocketRequest::id),
-                (request, ctx) -> ctx.enqueueWork(() -> SocketHit.use(ctx.player(), request.id())));
+        registrar.playToServer(SocketRequest.TYPE, SocketRequest.STREAM_CODEC,
+                (request, ctx) -> ctx.enqueueWork(() ->
+                        SocketHit.use(ctx.player(), request.id(), request.detach())));
         registrar.playToClient(
                 TrainMergePayload.TYPE,
                 TrainMergePayload.STREAM_CODEC,

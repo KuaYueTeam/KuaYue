@@ -63,6 +63,18 @@ class TrainPlannerTest {
     }
 
     @Test
+    void aCentreShiftOrOmissionAffectsOnlyTheRailUsedByThatDirection() throws Exception {
+        var shifted = SurveyLines.read(DiagramAtlas.upCentre(25d));
+        assertEquals(2, shifted.size());
+        assertEquals(new Section(7000, 7000), shifted.getFirst().sections().getFirst());
+        assertEquals(new Section(7375, 7375), shifted.getLast().sections().getFirst());
+        var unmarked = SurveyLines.read(DiagramAtlas.upCentre(null));
+        assertEquals(1, unmarked.size());
+        assertEquals(Primary.INCREASING, unmarked.getFirst().path().surveyed());
+        assertEquals(new Section(7000, 7000), unmarked.getFirst().sections().getFirst());
+    }
+
+    @Test
     void bothDirectionsOfOnePhysicalLineDefaultToNormal() throws Exception {
         var lines = SurveyLines.read(DiagramAtlas.singleTrack());
         assertEquals(1, lines.size());

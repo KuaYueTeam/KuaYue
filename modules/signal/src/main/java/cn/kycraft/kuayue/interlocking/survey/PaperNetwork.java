@@ -62,7 +62,7 @@ public final class PaperNetwork {
         String name() {
             return sheet.name()
                     + " · "
-                    + route.service.direction().title
+                    + route.title()
                     + " #"
                     + (route.service.pass() + 1);
         }
@@ -217,6 +217,12 @@ public final class PaperNetwork {
                 }
             }
         }
+        // Cross-line links do not carry calibration, pass numbers or mileage dependencies.
+        for (var group : visitsBySheet.values())
+            for (var from : group)
+                for (var to : group)
+                    if (SurveyMainlines.meetsAtCentre(from.sheet.document, from.route, to.route))
+                        links.add(new Connection(from, to, List.of(), true));
         var adjacency = new RouteAdjacency(paths);
         for (var v : paths.keySet())
             for (var w : adjacency.candidates(v)) {
@@ -337,7 +343,7 @@ public final class PaperNetwork {
 
     static boolean sameLine(Visit a, Visit b) {
         return a.route.service.line().equals(b.route.service.line())
-                && a.route.service.direction() == b.route.service.direction();
+                && a.route.sign() == b.route.sign();
     }
 
     private void inspect(
@@ -368,7 +374,7 @@ public final class PaperNetwork {
                                     + " · "
                                     + lines.get(v.route.service.line())
                                     + " "
-                                    + v.route.service.direction().title
+                                    + v.route.title()
                                     + "：区间待测";
                     addGap(reason, v.sheet, other.sheet);
                 }
@@ -407,7 +413,7 @@ public final class PaperNetwork {
                                 + " · "
                                 + lines.get(v.route.service.line())
                                 + " "
-                                + v.route.service.direction().title
+                                + v.route.title()
                                 + "：区间待测",
                         v.sheet,
                         other.sheet);
@@ -519,7 +525,7 @@ public final class PaperNetwork {
             d -= axis.position(overlap(previousPath, currentPath));
             previousPath = currentPath;
             if (part.equals(canonical)) origin = d;
-            int direction = part.route.service.direction().sign;
+            int direction = part.route.sign();
             // A new part inherits the reading at its entry, not the predecessor's slope.
             PaperMileage.Calibration prior = null;
             for (var mark : marks)
@@ -544,7 +550,7 @@ public final class PaperNetwork {
                                         new PaperMileage.Calibration(
                                                 m.distance() - shift, m.mm(), m.direction()))
                         .toList(),
-                selected.route.service.direction().sign,
+                selected.route.sign(),
                 PaperMileage.Axis.of(StationSheet.pathOf(selected.route)));
     }
 }

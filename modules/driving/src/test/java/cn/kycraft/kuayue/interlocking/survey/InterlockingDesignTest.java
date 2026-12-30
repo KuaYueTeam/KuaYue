@@ -390,8 +390,9 @@ class InterlockingDesignTest {
         graph.add(Op.TRUE, "", "", 0, 0);
         edits.graphs.put("a/b", graph);
         var stored = RailwayNbt.read(DesignFiles.edits(edits));
-        var node = stored.getCompound("Data").getList("graphs",10).getCompound(0).getCompound("value")
-                .getList("nodes",10).getCompound(0);
+        var node = stored.getCompound("Data").getCompound("program")
+                .getList("nets", 10).getCompound(0).getCompound("value").getCompound("drawing")
+                .getList("nodes", 10).getCompound(0);
         assertEquals("TRUE",node.getString("op"));
         node.putString("op","RETIRED");
         var data = RailwayNbt.write(stored);

@@ -18,6 +18,7 @@ final class CabPersistence {
         tag.putInt("BrakeI", state.brakeI);
         tag.putInt("BrakeD", state.brakeD);
         tag.putBoolean("Engaged", state.engaged);
+        if (state.keyed()) tag.put("DriverKey", state.key.copy());
         return tag;
     }
 
@@ -34,6 +35,8 @@ final class CabPersistence {
         state.control(2, tag.getInt("BrakeI"));
         state.control(3, tag.getInt("BrakeD"));
         state.engaged = tag.getBoolean("Engaged");
+        var key = tag.getCompound("DriverKey");
+        if ("kuayue:driver_key".equals(key.getString("id"))) state.key = key.copy();
         return state;
     }
 }

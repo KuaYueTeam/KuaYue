@@ -1,6 +1,6 @@
 {
   "format": "kuayue:template",
-  "version": 1,
+  "version": 2,
   "data": {
     "uuid": "8cc6d737-06fd-47d1-ae55-5fe64465e9a7",
     "id": "Q",
@@ -161,8 +161,6 @@
                 "extra": {},
                 "also": [],
                 "rows": [],
-                "bindings": [],
-                "hiddenWires": {},
                 "initial": false,
                 "setDelayTicks": 0,
                 "resetDelayTicks": 0,
@@ -179,8 +177,9 @@
     "searches": [],
     "opposite": [],
     "samples": {},
-    "definitions": {},
-    "graphs": {},
-    "inputs": {}
+    "program": {
+      "ports": {},
+      "nets": {}
+    }
   }
 }

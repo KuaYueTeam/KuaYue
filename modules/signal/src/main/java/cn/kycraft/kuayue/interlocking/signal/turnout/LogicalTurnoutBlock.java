@@ -53,6 +53,17 @@ public class LogicalTurnoutBlock extends Block implements IBE<LogicalTurnoutBloc
     }
 
     @Override
+    protected net.minecraft.world.ItemInteractionResult useItemOn(
+            net.minecraft.world.item.ItemStack stack, BlockState state, Level level, BlockPos pos,
+            Player p, net.minecraft.world.InteractionHand hand, BlockHitResult hit) {
+        if (!com.simibubi.create.AllItems.WRENCH.isIn(stack))
+            return net.minecraft.world.ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
+        if (!level.isClientSide && level.getBlockEntity(pos) instanceof LogicalTurnoutBlockEntity be)
+            p.displayClientMessage(Component.literal(be.wrench(p.getUUID())), true);
+        return net.minecraft.world.ItemInteractionResult.SUCCESS;
+    }
+
+    @Override
     protected InteractionResult useWithoutItem(
             BlockState state, Level level, BlockPos pos, Player p, BlockHitResult hit) {
         if (level.isClientSide) return InteractionResult.SUCCESS;

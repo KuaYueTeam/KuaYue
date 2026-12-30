@@ -38,7 +38,7 @@ public final class CombinationTemplate {
     public final Map<String, Role> roles = new LinkedHashMap<>();
     public final Map<String, Member> definitions = new LinkedHashMap<>();
     public final Map<String, LogicGraph> graphs = new LinkedHashMap<>();
-    public final Map<String, Input> inputs = new LinkedHashMap<>();
+    public final Map<String, DigitalPort> inputs = new LinkedHashMap<>();
 
     public record Role(String id, String name, Kind kind, String template, int x, int y) {
         public Role position(int x, int y) {
@@ -46,8 +46,14 @@ public final class CombinationTemplate {
         }
     }
 
-    public record Input(String id, String name, boolean all, boolean initial, boolean hidden) {
-        public Input {
+    /** An attribute exposes the expression of a digital socket on the component. */
+    public record DigitalPort(String id, String name, boolean all, boolean initial, boolean hidden,
+                              boolean attribute, boolean exported) {
+        public DigitalPort(String id, String name, boolean all, boolean initial, boolean hidden) {
+            this(id, name, all, initial, hidden, false, false);
+        }
+
+        public DigitalPort {
             if (id.isBlank() || name.isBlank() || id.equals("output"))
                 throw new IllegalArgumentException("请填写输入名称和 ID");
         }
@@ -155,6 +161,30 @@ public final class CombinationTemplate {
                 aliases.getOrDefault(i.template(), i.template()), i.children()));
     }
 
+    // Reanalysis may run after every single insertion. Resolve children first and reuse
+    // an isolated standard definition on the next pass, even across a save and reopen.
+    static void mergeGenerated(Edits edits, Map<String, CombinationTemplate> originals) {
+        if (originals.isEmpty()) return;
+        var ordered = new LinkedHashMap<String, CombinationTemplate>();
+        for (var id : edits.templates.keySet())
+            if (!ordered.containsKey(id)) ordered.putAll(collect(id, edits.templates).templates());
+        var aliases = new HashMap<String, String>();
+        var library = new LinkedHashMap<String, CombinationTemplate>();
+        originals.forEach((key, value) -> library.put(key, value.copy()));
+        ordered.forEach((id, template) -> {
+            template.roles.replaceAll((slot, r) -> aliases.containsKey(r.template())
+                    ? new Role(r.id(), r.name(), r.kind(), aliases.get(r.template()), r.x(), r.y()) : r);
+            int index=0;
+            while(library.containsKey(template.uuid) && !sameDefinition(template,library.get(template.uuid)))
+                template.uuid=cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.key("6502/standard/"+id+"/"+index++);
+            if (!id.equals(template.uuid)) aliases.put(id,template.uuid);
+            library.putIfAbsent(template.uuid,template);
+        });
+        edits.templates.clear();
+        edits.templates.putAll(library);
+        edits.instances.replaceAll((id,i) -> new Instance(aliases.getOrDefault(i.template(),i.template()),i.children()));
+    }
+
     static boolean sameDefinition(CombinationTemplate a, CombinationTemplate b) {
         return a == b || JSON.toJsonTree(AuthoringCodec.TemplateData.from(a))
                 .equals(JSON.toJsonTree(AuthoringCodec.TemplateData.from(b)));
@@ -217,7 +247,7 @@ public final class CombinationTemplate {
             e.getValue().checkNodeTypes();
             var page = Page.parse(e.getKey());
             if (!t.local(page.owner())) throw new IllegalArgumentException("图的角色已移除");
-            if (!SELF.equals(page.owner()) && !page.member().equals("output"))
+            if (!SELF.equals(page.owner()) && !page.member().equals("output") && !page.member().startsWith("#"))
                 throw new IllegalArgumentException("只能覆盖角色的 output");
             for (var n : e.getValue().nodes)
                 if (n.op == Op.READ && !t.local(n.target))
@@ -237,10 +267,9 @@ public final class CombinationTemplate {
                             case TRACK, SIGNAL_SECTION -> Op.CODE;
                             default -> throw new IllegalArgumentException("无此设备输出");
                         };
-            } else if (page.member().startsWith("!")) {
-                if (!SELF.equals(page.owner()) || !t.roles.containsKey(page.member().substring(1)))
-                    throw new IllegalArgumentException("绑定角色已移除");
-                expected = Op.BIND;
+            } else if (page.member().startsWith("#")) {
+                InputCircuit.check(page, e.getValue());
+                expected = Op.RESULT;
             } else if (t.definitions.containsKey(e.getKey()))
                 expected = t.definitions.get(e.getKey()).type();
             else if (out.op != Op.STATE && out.op != Op.RESULT)
@@ -284,7 +313,5 @@ public final class CombinationTemplate {
         return collect(t.uuid, lib);
     }
 
-    public static String binding(String role) {
-        return "!" + role;
-    }
+
 }
