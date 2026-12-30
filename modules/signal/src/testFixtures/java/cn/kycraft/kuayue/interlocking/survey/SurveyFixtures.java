@@ -9,19 +9,27 @@ import java.util.*;
 /** Shared station data for consumer tests. No compiler or interlocking implementation. */
 public final class SurveyFixtures {
     public static List<SurveyDocument> papers(boolean detour) {
-        UUID line=UUID.randomUUID();var result=new ArrayList<SurveyDocument>();
+        return papers(detour, false);
+    }
+
+    public static List<SurveyDocument> papers(boolean detour, boolean independentCards) {
+        UUID line=UUID.randomUUID(), other=UUID.randomUUID();var result=new ArrayList<SurveyDocument>();
         for(int n=0;n<2;n++) {
             double lo=n==0?0:250,hi=lo+50;var d=document(line);d.station=UUID.randomUUID();d.name=n==0?"甲":"乙";
             var rail=rail("main",lo,hi,"p"+lo,"p"+hi,lo,hi);
             d.map=new SurveyRails(List.of(rail),List.of(gate(rail,lo,true,SignalKind.ENTRY),gate(rail,hi,false,SignalKind.ENTRY),
                     gate(rail,lo+10,false,SignalKind.EXIT),gate(rail,hi-10,true,SignalKind.EXIT)),Set.of());
-            for(boolean up:List.of(false,true)) {
-                var dir=up?RouteService.Direction.UP:RouteService.Direction.DOWN;
-                var r=new Route(new RouteService(line,dir,0));r.adopted=new RoutePlan();
+            if (independentCards) d.lines.add(new Line(other, "共线乙线"));
+            for(boolean up: independentCards ? List.of(false, true) : List.of(false)) {
+                var r=new Route(new RouteService(up ? other : line, true, 0));r.adopted=new RoutePlan();
                 r.adopted.path=List.of(new Leg("main",up?hi:lo,up?lo:hi));
                 r.adopted.start=new Waypoint(rail.point(up?hi:lo));r.adopted.end=new Waypoint(rail.point(up?lo:hi));
-                r.centres.add(new Located(rail.point((lo+hi)/2)));
-                if(n==(up?1:0))r.mileage.add(mark(r.startPoint(),up?20_000_000:10_000_000));
+                if (d.centres.isEmpty()) d.centres.add(new Located(rail.point((lo+hi)/2)));
+                if (!independentCards || n == (up ? 1 : 0)) {
+                    long km = up ? 20_000_000 : n == 0 ? 10_000_000 : 10_550_000;
+                    r.mileage.add(mark(r.startPoint(), km));
+                    r.mileage.add(mark(rail.point(lo + 25), km + (up ? -25_000 : 25_000)));
+                }
                 d.routes.add(r);
             }
             result.add(d);
@@ -35,9 +43,9 @@ public final class SurveyFixtures {
             gates.add(gate(extra,150,true,SignalKind.BLOCK));turns.add("main+>detour+");turns.add("detour+>main+");
         }
         d.map=new SurveyRails(rails,gates,turns);
-        for(boolean up:List.of(false,true)) {
-            var dir=up?RouteService.Direction.UP:RouteService.Direction.DOWN;
-            var annotation=new Route(new RouteService(line,dir,0));
+        if (independentCards) d.lines.add(new Line(other, "共线乙线"));
+        for(boolean up:independentCards ? List.of(false, true) : List.of(false)) {
+            var annotation=new Route(new RouteService(up ? other : line, true, 0));
             annotation.mileage.add(mark(b.point(100),up?19_600_000:10_100_000));
             annotation.mileage.add(mark(b.point(200),up?19_900_000:10_500_000));
             d.routes.add(annotation);
@@ -52,6 +60,31 @@ public final class SurveyFixtures {
     public static Gate gate(Rail rail,double at,boolean forward,SignalKind kind) {return new Gate(rail.point(at),forward,kind,UUID.randomUUID(),rail.edge()+at);}
 
     public static MileageMark mark(Point point,long mm) {var m=new MileageMark();m.point=point;m.millimetres=mm;return m;}
+
+    /** Parallel approaches of different lengths join just outside the exit signals. */
+    public static SurveyDocument parallelApproaches() {
+        var d = document(UUID.randomUUID());
+        d.station = UUID.randomUUID();
+        d.stationCode = "AA";
+        var left = rail("in", 0, 20, "a", "fork", 0, 20);
+        var fast = rail("straight", 0, 30, "fork", "join", 20, 50);
+        var slow = rail("detour", 0, 50, "fork", "join", 20, 50);
+        var stock = rail("stock", 0, 100, "join", "b", 50, 150);
+        var end = rail("out", 0, 20, "b", "c", 150, 170);
+        d.map = new SurveyRails(List.of(left, fast, slow, stock, end),
+                List.of(gate(left, 0, true, SignalKind.ENTRY), gate(stock, 10, false, SignalKind.EXIT),
+                        gate(stock, 90, true, SignalKind.EXIT), gate(end, 20, false, SignalKind.ENTRY)),
+                Set.of("in+>straight+", "in+>detour+", "straight+>stock+", "detour+>stock+", "stock+>out+",
+                        "out->stock-", "stock->straight-", "stock->detour-", "straight->in-", "detour->in-"));
+        var s = new Stock();
+        s.name = "I";
+        s.point = stock.point(50);
+        s.pins = List.of(s.point);
+        s.path = List.of(new Leg("stock", 10, 90));
+        d.stocks.add(s);
+        d.selection.line = d.lines.getFirst().id();
+        return d;
+    }
 
     public static SurveyDocument station() {
         var doc = document(UUID.randomUUID());

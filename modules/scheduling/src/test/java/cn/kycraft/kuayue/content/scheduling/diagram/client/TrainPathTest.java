@@ -9,6 +9,28 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class TrainPathTest {
+    @Test
+    void normalDirectionDefaultsAndReverseSelectionUseTheChosenPhysicalPath() throws Exception {
+        var lines = cn.kycraft.kuayue.content.scheduling.diagram.SurveyLines.read(
+                cn.kycraft.kuayue.interlocking.survey.DiagramAtlas.scan());
+        var routes = lines.stream().map(l -> new Route("同卡", l)).toList();
+        var path = new TrainPath(routes, 1, null);
+        assertTrue(path.at(0).exit.up());
+        assertEquals(1, path.at(0).track);
+        path.direct(0, false);
+        path.onward(1, new TrainPath.Exit(1, 1, false));
+        var legs = path.legs("K51");
+        assertEquals(7000, legs.get(0).metres(lines.getFirst()));
+        assertEquals(6300, legs.get(1).metres(lines.getLast()));
+        assertTrue(routes.get(1).reverse(legs.get(1).up()));
+        assertEquals(0, path.at(1).track);
+        assertEquals(1, path.at(2).track);
+        var changed = new Route("同卡", lines.getFirst(), Primary.DECREASING);
+        var up = new TrainPath(List.of(changed), 0, null);
+        assertTrue(up.at(0).exit.up());
+        assertEquals(0, up.at(0).track);
+    }
+
     private Station station(String name) {
         return new Station(
                 UUID.randomUUID(),
@@ -194,5 +216,34 @@ class TrainPathTest {
         assertEquals(new Leg(0, 1, 2, "K102"), path.legs(first).getFirst());
         assertEquals(0, path.at(0).track);
         assertEquals(1, path.at(0).row);
+    }
+
+    @Test
+    void sharedDraftKeepsBranchTrackAndUnfinishedInputAndRejectsDisconnectedLegs() {
+        var b = station("乙");
+        var routes = List.of(route("甲乙丙", station("甲"), b, station("丙")),
+                route("支线", station("丁"), b));
+        var first = new TrainPath(routes, 0, null);
+        first.onward(1, new TrainPath.Exit(1, 1, true));
+        first.at(1).track = 1;
+        first.at(1).number = "K27";
+        first.at(1).dwell.derive(45);
+        first.speedInput(2, "12.");
+        var tag = new net.minecraft.nbt.CompoundTag();
+        first.capture(tag);
+        var second = new TrainPath(routes, 0, null);
+        assertTrue(second.restore(tag));
+        assertEquals(first.at(1).exit, second.at(1).exit);
+        assertEquals("丁", second.at(2).station.name());
+        assertEquals("K27", second.at(1).number);
+        assertEquals(1, second.at(1).track);
+        assertEquals(45, second.at(1).dwell.seconds());
+        assertEquals("12.", second.speedText(2));
+        int[] damaged = tag.getIntArray("form.visits");
+        damaged[10] = 0;
+        damaged[11] = 0;
+        tag.putIntArray("form.visits", damaged);
+        assertFalse(second.restore(tag));
+        assertEquals("丁", second.at(2).station.name());
     }
 }

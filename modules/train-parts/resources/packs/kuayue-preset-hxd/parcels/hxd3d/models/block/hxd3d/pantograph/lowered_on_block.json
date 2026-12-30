@@ -1,0 +1,6 @@
+{
+  "parent": "kuayue:block/hxd3d/pantograph/lowered",
+  "transform": {
+    "translation": [0, 0.5, 0]
+  }
+}

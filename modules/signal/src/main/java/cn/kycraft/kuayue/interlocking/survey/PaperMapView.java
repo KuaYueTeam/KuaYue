@@ -48,6 +48,54 @@ public final class PaperMapView extends GraphView {
         return detail;
     }
 
+    private SurveyOverview overview;
+    private Supplier<Map<UUID, Integer>> highlights;
+
+    /** Pan and zoom the network while picking station labels, dots or station rails. */
+    public static PaperMapView network(SurveyOverview overview, Supplier<Map<UUID, Integer>> highlights,
+            java.util.function.Consumer<UUID> select) {
+        var diagram = new PaperDiagram();
+        for (var station : overview.stations()) {
+            diagram.origins.put(station.id(), station.name());
+            diagram.bounds.add(station.point());
+        }
+        for (var stroke : overview.strokes()) {
+            var base = stroke.visit() == null;
+            var line = new PaperDiagram.Stroke(stroke.points(), base ? PaperDiagram.RAIL : PaperDiagram.MAIN,
+                    base ? 1.5 : 4);
+            diagram.strokes.add(line);
+            diagram.bounds.addAll(line.points());
+            diagram.owners.put(line, base ? stroke.station() : stroke.visit());
+        }
+        var graph = new PaperMapView(() -> diagram, true);
+        graph.overview = overview;
+        graph.highlights = highlights;
+        return graph.selection(() -> null, ids -> {
+            if (ids.size() == 1) select.accept(ids.getFirst());
+        });
+    }
+
+    /** Caller-drawn annotations use the survey map's actual pan, zoom, projection and clipping. */
+    @FunctionalInterface
+    public interface Overlay {
+        void draw(GuiGraphics graphics, float mouseX, float mouseY,
+                java.util.function.ToDoubleFunction<Vec3> x, java.util.function.ToDoubleFunction<Vec3> y);
+    }
+
+    private Overlay overlay;
+    private Runnable pick;
+
+    /** Create an interactive drawing with an optional initial crop around the selected record. */
+    public static PaperMapView annotated(SurveyOverview data, Vec3 centre, double span, Overlay overlay, Runnable pick) {
+        var graph = network(data, Map::of, id -> {});
+        graph.centre = centre;
+        graph.span = span;
+        graph.overlay = overlay;
+        graph.pick = pick;
+        graph.graphViewStyle(s -> s.maxScale(512f));
+        return graph;
+    }
+
     private Vec3 centre;
     private double span;
 
@@ -78,10 +126,9 @@ public final class PaperMapView extends GraphView {
         addEventListener(
                 com.lowdragmc.lowdraglib2.gui.ui.event.UIEvents.MOUSE_UP,
                 e -> {
-                    if (choose != null
-                            && !hit.isEmpty()
-                            && e.button == 0
-                            && Math.hypot(e.x - downX, e.y - downY) < 3) choose.accept(hit);
+                    if (e.button != 0 || Math.hypot(e.x - downX, e.y - downY) >= 3) return;
+                    if (pick != null) pick.run();
+                    else if (choose != null && !hit.isEmpty()) choose.accept(hit);
                 });
         return this;
     }
@@ -217,8 +264,16 @@ public final class PaperMapView extends GraphView {
             hovered.clear();
             hovered.add(selected);
         }
+        Map<UUID, Integer> colors = highlights == null ? null : highlights.get();
         for (var line : d.strokes) {
-            boolean lit = hovered.contains(d.owners.get(line));
+            var owner = d.owners.get(line);
+            boolean lit = hovered.contains(owner);
+            int color = line.color();
+            if (colors != null && color == PaperDiagram.MAIN) {
+                if (!colors.containsKey(owner)) continue;
+                color = colors.get(owner);
+                lit = true;
+            }
             for (int i = 1; i < line.points().size(); i++) {
                 var a = line.points().get(i - 1);
                 var b = line.points().get(i);
@@ -245,7 +300,7 @@ public final class PaperMapView extends GraphView {
                         0,
                         1,
                         1,
-                        line.color() | (hovered.isEmpty() || lit ? 0xff000000 : 0x33000000));
+                        color | (hovered.isEmpty() || lit ? 0xff000000 : 0x33000000));
                 pose.popPose();
             }
         }
@@ -352,6 +407,32 @@ public final class PaperMapView extends GraphView {
                     break;
                 }
             }
+            if (overview != null) {
+                for (var station : overview.stations()) {
+                    int cx = (int) (left + scale * view.x(station.point()));
+                    int cy = (int) (top + scale * view.y(station.point()));
+                    if (cx < x || cx > x + w || cy < y || cy > y + h) continue;
+                    int tw = font.width(station.name());
+                    int lx = Math.clamp(cx - tw / 2, (int) x + 2, (int) Math.max(x + 2, x + w - tw - 2));
+                    int ly = cy - 16;
+                    for (int dy : new int[] {-16, 8, -29, 21, -42, 34}) {
+                        var box = new ScreenRectangle(lx - 2, cy + dy - 1, tw + 4, 11);
+                        if (cy + dy < y || cy + dy + 10 > y + h || used.stream().anyMatch(box::overlaps)) continue;
+                        ly = cy + dy;
+                        used.add(box);
+                        break;
+                    }
+                    if (mx >= x && mx < x + w && my >= y && my < y + h
+                            && (Math.hypot(mx - cx, my - cy) <= 6
+                            || mx >= lx && mx <= lx + tw && my >= ly && my <= ly + 10))
+                        hit = List.of(station.id());
+                    int color = 0xff000000 | colors.getOrDefault(station.id(), PaperDiagram.WHITE);
+                    g.fill(cx - 4, cy - 4, cx + 4, cy + 4, 0xff151515);
+                    g.fill(cx - 3, cy - 3, cx + 3, cy + 3, color);
+                    g.fill(lx - 1, ly - 1, lx + tw + 1, ly + 9, 0xcc151515);
+                    g.drawString(font, station.name(), lx, ly, color, true);
+                }
+            }
             var lastLineLabels =
                     new HashMap<String, List<net.minecraft.client.gui.navigation.ScreenPosition>>();
             if (d.stationNames.size() > 1) {
@@ -414,6 +495,11 @@ public final class PaperMapView extends GraphView {
                         (int) (y + h) - 12,
                         0xffbbbbbb,
                         true);
+        }
+        if (overlay != null) {
+            boolean inside = mx >= x && mx < x + w && my >= y && my < y + h;
+            overlay.draw(g, inside ? mx : Float.NaN, inside ? my : Float.NaN,
+                    point -> left + scale * view.x(point), point -> top + scale * view.y(point));
         }
         g.disableScissor();
         for (var id : hit) {

@@ -38,7 +38,7 @@ class StationBusTest {
         var t = box("Q");
         var c = t.board.circuits.get(line);
         for (String id : List.of("P", "Q", "K")) {
-            t.inputs.put("self/#" + id, new Input(id, id, false, false, false));
+            t.inputs.put("self/#" + id, new DigitalPort(id, id, false, false, false));
             c.logic.add(Op.READ, SELF, "#" + id, 0, 0);
         }
         c.wires.removeFirst();
@@ -155,7 +155,7 @@ class StationBusTest {
         var base = template("LXZ");
         var h = host(base);
         base.definitions.put("self/@secret", new Member("@secret", "ZCJ", "ZCJ", Op.STATE, false));
-        base.inputs.put("self/#internal", new Input("receive", "接入", false, false, false));
+        base.inputs.put("self/#internal", new DigitalPort("receive", "接入", false, false, false));
         var g = new LogicGraph();
         var v = g.add(Op.READ, SELF, "#internal", 0, 0);
         var out = g.add(Op.STATE, SELF, "@secret", 0, 0);
@@ -169,7 +169,7 @@ class StationBusTest {
         var read = c.logic.add(Op.READ, slot, "@ZCJ", 0, 0);
         c.feeds.add(new Feed(point, read.id));
         var bench = CombinationTemplate.edit(pack(aux));
-        var binding = new Page(SELF, binding(slot));
+        var binding = new Page(slot, "#receive");
         var bg = bench.graph(binding);
         bg.wire(bg.add(Op.TRUE, "", "", 0, 0).id, bg.output(), 0);
         bench.edits.graphs.put(binding.id(), bg);
@@ -207,7 +207,7 @@ class StationBusTest {
         var host = t.master = t.addRole(new Role("pt", "道岔", Kind.POINTS, "", 0, 0));
         var spec = new CombinationInterface();
         spec.purpose = "SDZ";
-        spec.require("ZCJ", CombinationInterface.Type.STATE);
+        spec.require("ZCJ", CombinationInterface.Type.SIGNAL);
         var other = peer(t, spec);
         t.definitions.put("self/@a", new Member("@a", "ZCJ", "状态", Op.STATE, false));
         var master = p.plan.of(Kind.POINTS).getFirst();

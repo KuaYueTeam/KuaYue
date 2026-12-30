@@ -127,6 +127,36 @@ class DeviceProtocolTest {
     }
 
     @Test
+    void steadyCollectorDoesNotRebroadcastTheCabinetAtTheSamplingRate() {
+        String title = "Create 采集箱";
+        var first = EquipmentMenu.panelStatus(title, new DeviceRuntime.Status(DeviceRuntime.Lamp.ACTIVE, "Create采集箱", 6));
+        var next = EquipmentMenu.panelStatus(title, new DeviceRuntime.Status(DeviceRuntime.Lamp.ACTIVE, "Create采集箱", 7));
+        assertEquals(first, next);
+        assertEquals("", first.message());
+        assertEquals(DeviceRuntime.Lamp.ACTIVE, first.lamp());
+        var error = EquipmentMenu.panelStatus(title, new DeviceRuntime.Status(DeviceRuntime.Lamp.OFF, "输入不可用", 7));
+        assertNotEquals(first, error);
+        assertEquals("输入不可用", error.message());
+    }
+
+    @Test
+    void nativeSlotsDoNotRequireAnExtraLineOfText() {
+        var slots = List.of(
+                new EquipmentPackets.Slot(0, UUID.randomUUID(), BuiltinDevices.HOST.id(), "LKJ2000",
+                        DeviceRuntime.Status.offline(), "本务", true),
+                new EquipmentPackets.Slot(2, null, null, "", DeviceRuntime.Status.offline()));
+        var packet = new EquipmentPackets.View(5, new EquipmentPackets.State(List.of(), slots));
+        var b = LkjCurveIntegrationTest.buffer();
+        try {
+            EquipmentPackets.write(b, packet);
+            assertEquals(packet, EquipmentPackets.read(b));
+            assertFalse(b.isReadable());
+        } finally {
+            b.release();
+        }
+    }
+
+    @Test
     void duplicateInstrumentIdentityIsRejectedOnDecode() {
         var child =
                 new CabPackets.Instrument(

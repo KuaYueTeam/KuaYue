@@ -26,7 +26,7 @@ class LkjCombinedSelectionTest {
                         : List.of(new LkjData.SpeedLimit(0, 1000, 100)),
                 signals, List.of(new LkjData.StationPoint(STATION, 100, alignment)),
                 List.of(), List.of(), List.of(), List.of(),
-                List.of(new LkjData.Correction(UUID.randomUUID(), B, id.equals(OLD) ? 480 : 5,
+                List.of(new LkjData.Correction(UUID.randomUUID(), B, id.equals(OLD) ? 500 : 0,
                         LkjData.Direction.FORWARD, true)), connections);
     }
 
@@ -103,13 +103,13 @@ class LkjCombinedSelectionTest {
         assertEquals(490, runtime.position());
         assertEquals(0, runtime.distanceTravelled());
         assertTrue(runtime.joint(UUID.randomUUID(), 0, 1).accepted());
-        assertEquals(505, runtime.position(), "New B record at target-local 5 owns the boundary correction");
+        assertEquals(500, runtime.position(), "New B record at target-local 0 owns the boundary correction");
         var before = runtime.pieces();
         runtime.speed(1, 20); // +0.5 m from the stationary sample
-        for (int i = 2; i <= 95; i++) runtime.speed(i, 20);
+        for (int i = 2; i <= 100; i++) runtime.speed(i, 20);
         assertEquals(599.5, runtime.position());
         assertEquals(35, runtime.occupiedLimit());
-        runtime.speed(96, 20);
+        runtime.speed(101, 20);
         assertEquals(600.5, runtime.position());
         assertEquals(100, runtime.occupiedLimit());
         assertEquals(before, runtime.pieces(), "Crossing the split only advances position");

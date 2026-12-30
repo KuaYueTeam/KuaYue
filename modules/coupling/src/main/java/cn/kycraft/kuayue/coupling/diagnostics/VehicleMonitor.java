@@ -33,6 +33,10 @@ import java.util.*;
 
 public final class VehicleMonitor implements PlayerUIMenuType.PlayerUIHolder {
     public static final ResourceLocation ID = ResourceLocation.parse("kuayue:vehicle_tester");
+    /** These stationary blocks handle the shared tester through normal block interaction. */
+    public static final net.minecraft.tags.TagKey<net.minecraft.world.level.block.Block> TESTER_TARGETS =
+            net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.BLOCK,
+                    ResourceLocation.parse("kuayue:tester_targets"));
     public static final int WIDTH = 496, HEIGHT = 236;
     private final Player owner;
     private BlockPos anchor;
@@ -123,6 +127,7 @@ public final class VehicleMonitor implements PlayerUIMenuType.PlayerUIHolder {
     /** Sable translates native block clicks to the moving plot, including ordinary hull blocks. */
     private static void useBlock(PlayerInteractEvent.RightClickBlock event) {
         if (event.getHand() != InteractionHand.MAIN_HAND || !holding(event.getEntity())) return;
+        if (event.getLevel().getBlockState(event.getPos()).is(TESTER_TARGETS)) return;
         event.setUseBlock(net.neoforged.neoforge.common.util.TriState.FALSE);
         if (!(event.getEntity() instanceof ServerPlayer player)
                 || player.containerMenu != player.inventoryMenu) return;

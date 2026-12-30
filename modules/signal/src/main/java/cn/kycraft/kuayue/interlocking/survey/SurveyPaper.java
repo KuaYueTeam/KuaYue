@@ -34,9 +34,20 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
         if (doc == null) return super.getName(stack);
         var sheet = new StationSheet(doc.sheet);
         var name = sheet.isStation() ? sheet.name() : sheet.document.name;
-        return name.isBlank()
-                ? super.getName(stack)
-                : Component.translatable(getDescriptionId()).append(" · " + name);
+        var title = Component.translatable(getDescriptionId());
+        if (!name.isBlank()) title.append(" · " + name);
+        return doc.sheet.sealed ? title.append(" · 已封装") : title;
+    }
+
+    @Override
+    public void appendHoverText(ItemStack stack, TooltipContext context, java.util.List<Component> lines, TooltipFlag flag) {
+        super.appendHoverText(stack, context, lines, flag);
+        if (isSheet(stack)) lines.add(Component.literal("车站测绘 · " + (PaperArchive.id(stack) == null
+                ? "右键钢轨开始测绘" : "右键查看图纸 · 制图台封装或修订")).withStyle(net.minecraft.ChatFormatting.GRAY));
+    }
+
+    static boolean device(Level level, BlockPos pos) {
+        return level.hasChunkAt(pos) && level.getBlockEntity(pos) instanceof cn.kycraft.kuayue.storage.Workstation.Terminal;
     }
 
     @Override
@@ -59,7 +70,7 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
 
     @Override
     public InteractionResult onItemUseFirst(ItemStack item, UseOnContext ctx) {
-        if (ctx.getHand() != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
+        if (ctx.getHand() != InteractionHand.MAIN_HAND || device(ctx.getLevel(), ctx.getClickedPos())) return InteractionResult.PASS;
         if (!isSheet(item)) {
             if (!ctx.getLevel().getBlockState(ctx.getClickedPos()).is(Blocks.CARTOGRAPHY_TABLE))
                 return InteractionResult.PASS;
@@ -85,19 +96,36 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
         var stack = player.getMainHandItem();
         if (!isSheet(stack) || !available(player, stack)) return;
         var session = StockSurvey.get(player);
-        if (session.action(player)) return;
-        if (session.tool == SurveyToolState.Tool.VIEW) {
-            open(
-                    player,
-                    stack,
-                    pos != null
-                            && level.hasChunkAt(pos)
-                            && player.canInteractWithBlock(pos, 0)
-                            && level.getBlockState(pos).is(Blocks.CARTOGRAPHY_TABLE));
+        if (pos != null && level.hasChunkAt(pos) && player.canInteractWithBlock(pos, 0)
+                && level.getBlockState(pos).is(Blocks.CARTOGRAPHY_TABLE)) {
+            open(player, stack, true);
             return;
         }
-        if (pos == null
-                || !level.hasChunkAt(pos)
+        var data = PaperArchive.get(stack);
+        if (data.sheet.sealed) { session.openEditor(null); return; }
+        if (session.action(player)) return;
+        boolean pairing = false;
+        if (session.tool == SurveyToolState.Tool.VIEW && data.sheet.map != null) {
+            var offhand = player.getOffhandItem();
+            if (pos != null && curve == null && level.hasChunkAt(pos)
+                    && isSheet(offhand) && level.getBlockEntity(pos) instanceof SmartBlockEntity smart) {
+                var target = smart.getBehaviour(TrackTargetingBehaviour.TYPE);
+                var other = PaperArchive.get(offhand);
+                pairing = stationPairing(target != null && target.getEdgePoint() instanceof StationEntry,
+                        other == null ? null : other.sheet);
+            }
+        }
+        if (session.tool == SurveyToolState.Tool.VIEW && data.sheet.map != null && !pairing) {
+            session.update(data);
+            session.openEditor(null);
+            return;
+        }
+        if (pos == null) {
+            if (data.sheet.map != null) session.openEditor(null);
+            else session.report("请指向测绘范围内的钢轨");
+            return;
+        }
+        if (!level.hasChunkAt(pos)
                 || !level.mayInteract(player, pos)
                 || curve == null && !player.canInteractWithBlock(pos, 0)) return;
         var state = level.getBlockState(pos);
@@ -113,7 +141,7 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
                 loc =
                         TrackGraphHelper.getBezierGraphLocationAt(
                                 level, pos, Direction.AxisDirection.POSITIVE, curve);
-            if (loc == null) return;
+            if (loc == null) { session.report("请指向钢轨或信号机"); return; }
             var p = CreateSurveyRails.point(loc).xyz();
             if (player.getEyePosition().distanceTo(p) > player.blockInteractionRange()
                     || !level.hasChunkAt(BlockPos.containing(p))
@@ -127,11 +155,8 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
                     TrackGraphHelper.getGraphLocationAt(
                             level, pos, axis.getSecond(), axis.getFirst());
         }
-        if (loc == null) return;
+        if (loc == null) { session.report("请指向钢轨或信号机"); return; }
         var sheet = StationSheet.of(stack);
-        if (session.tool == SurveyToolState.Tool.APPEND
-                || (session.tool == SurveyToolState.Tool.SURVEY && !sheet.measured()))
-            BoundaryLinks.get(level).prepareSurvey(level, loc.graph);
         String result;
         try {
             var device = target == null ? null : target.getEdgePoint();
@@ -148,51 +173,24 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
                             : live;
             if (session.tool == SurveyToolState.Tool.APPEND) {
                 result = session.previewAddition(sheet, loc);
-            } else if (session.tool == SurveyToolState.Tool.SURVEY && !sheet.measured()) {
+            } else if (!sheet.measured()) {
                 result = sheet.survey(loc);
                 sheet.save(stack);
-            } else if (point == null || !sheet.measured()) result = "未测绘";
+                session.tool = SurveyToolState.Tool.VIEW;
+                if (sheet.measured()) session.openEditor(null);
+            } else if (point == null) result = "未测绘";
             else if (session.draft != null
                     || session.tool == SurveyToolState.Tool.STOCK
                     || session.tool == SurveyToolState.Tool.MAINLINE)
                 result = session.select(player, sheet, point);
-            else if (session.tool == SurveyToolState.Tool.SURVEY) {
-                var gates =
-                        sheet.map().gates.stream()
-                                .filter(g -> device != null && g.id().equals(device.getId()))
-                                .toList();
-                var offhand = player.getOffhandItem();
-                var other = isSheet(offhand) ? PaperArchive.get(offhand) : null;
-                if (gates.size() == 1
-                        && !stationPairing(
-                                device instanceof StationEntry,
-                                other == null ? null : other.sheet)) {
-                    var gate = gates.getFirst();
-                    session.signal(gate.id(), gate.number());
-                    return;
-                }
+            else if (pairing) {
                 sheet.mode(StationSheet.Mode.SURVEY);
                 sheet.save(stack);
                 openField(player, sheet, loc, pos, device);
                 return;
             } else {
-                PaperMenu.resume(player, sheet);
-                sheet.selectVisitAt(point);
-                sheet.mode(StationSheet.Mode.MILEAGE);
-                if (session.tool == SurveyToolState.Tool.CENTRE) {
-                    result =
-                            sheet.field(
-                                    StationSheet.Mark.CENTRE,
-                                    loc,
-                                    device,
-                                    "",
-                                    player.getLookAngle());
-                    sheet.save(stack);
-                } else {
-                    sheet.save(stack);
-                    openField(player, sheet, loc, pos, device);
-                    return;
-                }
+                session.openEditor(point);
+                return;
             }
         } catch (IllegalArgumentException e) {
             result = e.getMessage();

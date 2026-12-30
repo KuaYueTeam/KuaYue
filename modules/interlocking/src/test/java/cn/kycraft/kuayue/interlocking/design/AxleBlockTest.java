@@ -22,7 +22,7 @@ class AxleBlockTest {
         return Td5Layout.elementId(doc.id().toString(), "block/" + gate, code);
     }
 
-    private static String zqaButtonForSignal(InterlockingProject p, String signalId) {
+    static String zqaButtonForSignal(InterlockingProject p, String signalId) {
         String lxz = Station64DTest.lxzForSignal(p, signalId);
         var inst = p.edits.instances.get(lxz);
         var tpl = p.edits.templates.get(inst.template());
@@ -33,16 +33,9 @@ class AxleBlockTest {
                         .orElseThrow()
                         .getKey();
         String fId = inst.children().get(fRole).target();
-        for (var driver : p.combinations.drivers.getOrDefault(new Page(fId, "#ZQA"), List.of())) {
-            var g = p.graph(driver);
-            var out = g.output();
-            int slot = out.bindings.indexOf("#ZQA");
-            if (slot >= 0) {
-                int srcId = out.sources.get(slot);
-                var src = g.nodes.stream().filter(n -> n.id == srcId).findFirst().orElse(null);
-                if (src != null && src.op == LogicGraph.Op.READ) return src.target;
-            }
-        }
+        var g = p.graph(new Page(fId, "#ZQA"));
+        var src = g.get(g.output().sources.getFirst());
+        if (src != null && src.op == LogicGraph.Op.READ) return src.target;
         throw new AssertionError("missing ZQA button for signal " + signalId);
     }
 
@@ -195,6 +188,7 @@ class AxleBlockTest {
         assertFalse(counters.sample(2, true).healthy());
         counters.sample(3, false);
         counters.confirm(4);
+        counters.sample(4, false);
         assertTrue(counters.sample(5, true).clear());
         counters.pass(0, 8);
         assertEquals(8, counters.sample(6, false).netAxles());

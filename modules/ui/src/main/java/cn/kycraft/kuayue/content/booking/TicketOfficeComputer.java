@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.booking;
 
+import cn.kycraft.kuayue.storage.SoftwareReg;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionResult;
@@ -112,6 +113,11 @@ public final class TicketOfficeComputer extends HorizontalDirectionalBlock imple
         };
     }
 
+    @Override protected void tick(BlockState state, net.minecraft.server.level.ServerLevel level,
+            BlockPos pos, net.minecraft.util.RandomSource random) {
+        if (level.getBlockEntity(pos) instanceof OfficeDevice pc) ComputerNetwork.gameTick(pc);
+    }
+
     @Override public OfficeDevice newBlockEntity(BlockPos pos, BlockState state) { return new OfficeDevice(pos, state); }
 
     @Override public void setPlacedBy(Level level, BlockPos pos, BlockState state,
@@ -133,7 +139,7 @@ public final class TicketOfficeComputer extends HorizontalDirectionalBlock imple
 
     @Override protected net.minecraft.world.ItemInteractionResult useItemOn(net.minecraft.world.item.ItemStack stack,
             BlockState state, Level level, BlockPos pos, Player player, net.minecraft.world.InteractionHand hand, BlockHitResult hit) {
-        if (stack.getItem() instanceof ComputerHardware.Floppy) {
+        if (SoftwareReg.isFloppy(stack.getItem())) {
             return net.minecraft.world.ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         }
         if (cn.kycraft.kuayue.storage.UsbDrives.isUsb(stack)) {

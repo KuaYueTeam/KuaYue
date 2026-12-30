@@ -15,7 +15,7 @@ import net.neoforged.neoforge.network.PacketDistributor;
 import java.util.Locale;
 
 /**
- * Resizable, non-fullscreen floating editor for {@code EditType.SPEED} and {@code EditType.NUM} signage.
+ * Resizable, non-fullscreen floating editor for speed and carriage number signs.
  */
 public class SimpleSignScreen extends FloatingResizableScreen<SimpleSignMenu> {
 

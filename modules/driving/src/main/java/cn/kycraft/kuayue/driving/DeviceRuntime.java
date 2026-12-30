@@ -4,7 +4,13 @@ import cn.kycraft.lattice.create.content.train.device.*;
 
 /** A physical item's runtime. CDS calls it even with no player or menu present. */
 public interface DeviceRuntime extends cn.kycraft.lattice.content.equipment.InstalledDevice {
-    record Context(CarriageDeviceManager manager, TrainDeviceLocation location) {}
+    record Context(CarriageDeviceManager manager, TrainDeviceLocation location) {
+        /** The controller belongs to the local carriage, including during multiple-unit operation. */
+        public boolean hasController() {
+            var devices = manager.getSystem(MonitorModule.DEVICE);
+            return devices != null && devices.controller(location.carriageId()) != null;
+        }
+    }
 
     default void connect(Context context) {}
 

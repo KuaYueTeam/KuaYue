@@ -71,6 +71,16 @@ public abstract class EquipmentBlock extends Block
                 host.devices().read(data.getCompound("Rack"), level.registryAccess());
         }
         host.devicesChanged();
+        // Creative useOn restores the count on the old stack after this callback. Move
+        // the actual device or packed rack out of the hand, rather than shrinking it.
+        if (placer instanceof ServerPlayer player && player.hasInfiniteMaterials()
+                && (layout.fixed() != null || stack.getOrDefault(DataComponents.CUSTOM_DATA,
+                        CustomData.EMPTY).contains("Rack"))) {
+            for (var hand : InteractionHand.values()) {
+                if (player.getItemInHand(hand) == stack)
+                    player.setItemInHand(hand, ItemStack.EMPTY);
+            }
+        }
     }
 
     @Override
@@ -107,21 +117,19 @@ public abstract class EquipmentBlock extends Block
                     ? ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION
                     : ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         if (layout.fixed() != null
-                || carrier.type().role() != layout.role()
-                || hit.getDirection() != state.getValue(FACING))
+                || carrier.type().role() != layout.role())
             return ItemInteractionResult.SKIP_DEFAULT_BLOCK_INTERACTION;
         if (!player.mayBuild()) return ItemInteractionResult.FAIL;
         if (!level.isClientSide
                 && level.getBlockEntity(pos) instanceof DeviceContainerEntity host) {
-            if (cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(
-                            level.getBlockEntity(pos))
-                    != null) {
+            if (hit.getDirection() != state.getValue(FACING)
+                    || cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(
+                            level.getBlockEntity(pos)) != null) {
                 if (player instanceof ServerPlayer server) EquipmentMenu.open(server, pos);
                 return ItemInteractionResult.SUCCESS;
             }
             try {
-                host.devices().insert(row(pos, hit), held.copyWithCount(1));
-                held.consume(1, player);
+                host.devices().install(row(pos, hit), held);
                 host.devicesChanged();
             } catch (IllegalArgumentException ex) {
                 player.displayClientMessage(Component.literal(ex.getMessage()), true);
@@ -147,12 +155,6 @@ public abstract class EquipmentBlock extends Block
                                 .filter(entry -> entry.slot() == slot)
                                 .findFirst();
                 if (unit.isPresent()) {
-                    if (player.isShiftKeyDown() && layout.fixed() == null) {
-                        player.displayClientMessage(
-                                Component.literal(inventory.exchange(player, slot)), true);
-                        host.devicesChanged();
-                        return InteractionResult.SUCCESS;
-                    }
                     var toRight = state.getValue(FACING).getClockWise();
                     double horizontal =
                             hit.getLocation()
@@ -162,7 +164,7 @@ public abstract class EquipmentBlock extends Block
                                                             toRight.getNormal()))
                                     + .5;
                     var runtime = inventory.stationaryRuntime(unit.get().id());
-                    if (horizontal < .38 && !runtime.selector().isEmpty()) {
+                    if (!player.isShiftKeyDown() && horizontal < .38 && !runtime.selector().isEmpty()) {
                         runtime.operate(player);
                         host.devicesChanged();
                         player.displayClientMessage(Component.literal(runtime.selector()), true);
@@ -173,6 +175,20 @@ public abstract class EquipmentBlock extends Block
             EquipmentMenu.open(server, pos);
         }
         return InteractionResult.sidedSuccess(level.isClientSide);
+    }
+
+    @Override
+    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
+        super.onPlace(state, level, pos, old, moving);
+        notifyPlacement(state, level, pos, old, moving);
+    }
+
+    static void notifyPlacement(BlockState state, Level level, BlockPos pos, BlockState old, boolean moving) {
+        if (level.isClientSide || moving || old.is(state.getBlock())) return;
+        var block = level.getBlockEntity(pos);
+        if (block == null) return;
+        var owner = cn.kycraft.lattice.create.compat.drive.ExternalTrainCarriers.ownership(block);
+        if (owner != null) MountedCabDevices.invalidate(owner.getFirst().carriage(owner.getSecond()));
     }
 
     static void detachFromCarrier(DeviceContainerEntity host) {
@@ -206,7 +222,7 @@ public abstract class EquipmentBlock extends Block
             else {
                 stack = new ItemStack(this);
                 var tag = new CompoundTag();
-                host.devices().write(tag, level.registryAccess());
+                host.devices().writeDisconnected(tag, level.registryAccess());
                 host.devices().takeLoose();
                 var data = new CompoundTag();
                 data.put("Rack", tag);

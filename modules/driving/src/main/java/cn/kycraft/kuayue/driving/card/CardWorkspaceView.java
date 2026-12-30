@@ -21,6 +21,22 @@ public final class CardWorkspaceView {
         if (workspace.view != null) session.update(workspace.view);
         workspace.onChange(() -> session.update(workspace.view));
         root.layout(l -> l.widthPercent(100).heightPercent(100));
+        cn.kycraft.kuayue.spi.ui.SharedPanel.bind(net.minecraft.client.Minecraft.getInstance().player, root, () -> workspace.view != null, () -> {
+            var v = new net.minecraft.nbt.CompoundTag();
+            v.putInt("page", layout.page.ordinal());
+            v.putInt("category", session.kind.ordinal());
+            layout.presentation(v, false);
+            return v;
+        }, v -> {
+            var pages = IckglLayout.Page.values();
+            int index = v.getInt("page");
+            var kinds = IckglNotice.Kind.values();
+            int kind = v.getInt("category");
+            boolean redraw = kind >= 0 && kind < kinds.length && kinds[kind] != session.kind;
+            if (redraw) session.kind = kinds[kind];
+            if (index >= 0 && index < pages.length && (pages[index] != layout.page || redraw)) show(pages[index]);
+            layout.presentation(v, true);
+        });
         root.setFocusable(true);
         root.addEventListener(UIEvents.TICK, event -> layout.tick());
         root.addEventListener(

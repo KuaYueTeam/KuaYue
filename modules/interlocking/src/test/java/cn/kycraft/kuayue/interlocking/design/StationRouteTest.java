@@ -8,7 +8,11 @@ import cn.kycraft.kuayue.interlocking.signal.turnout.PointMachine;
 import cn.kycraft.kuayue.interlocking.plan.*;
 import cn.kycraft.kuayue.interlocking.survey.*;
 
+import net.minecraft.world.phys.Vec3;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.*;
 
@@ -149,6 +153,81 @@ class StationRouteTest {
         press(terminal);
         step(155);
         return lit(sim.lamps.get(x));
+    }
+
+    private InterlockingProject workbench() throws Exception {
+        var source = new InterlockingProject(
+                RelayPlantTest.station("清河列车进路").sheets, new InterlockingProject.Edits());
+        for (var gate : source.station.ends.keySet())
+            source.station.configure(gate, new StationDesign.Profile(
+                    StationDesign.LineLayout.DOUBLE, StationDesign.Use.BOTH,
+                    StationDesign.BlockEquipment.AUTO_FOUR, StationDesign.Detection.TRACK_CIRCUIT,
+                    StationDesign.BlockMode.AUTOMATIC, false, false));
+        new StationDiff(source).apply();
+        var proposal = new DesignProposal(source);
+        proposal.circuits(Station6502Test.standardPacks());
+        var accepted = proposal.apply(source, proposal.steps);
+        return DesignFiles.decode(DesignFiles.encodeProject(accepted));
+    }
+
+    @Test
+    void workbenchProposalsReachTheCompiledPlantAndAcceptAnArrival() throws Exception {
+        var opened = workbench();
+        p = DesignFiles.decode(DesignFiles.encode(opened));
+        x = p.plan.signals.entrySet().stream().filter(e -> e.getValue().number().equals("X"))
+                .findFirst().orElseThrow().getKey();
+        var trial = new DesignTrial(opened);
+        AutomaticBlockTest.press(opened, trial, "X");
+        AutomaticBlockTest.press(opened, trial, "S3");
+        for (int tick = 0; tick < 155; tick++) {
+            var update = trial.advance(opened, "", null);
+            assertTrue(update.conflicts().isEmpty(), () -> update.conflicts().toString());
+        }
+        assertEquals(Value.ON, trial.get(x, "开放"));
+        assertEquals(Value.ON, trial.get(x, "U1"));
+        assertEquals(Value.ON, trial.get(x, "U2"));
+        assertEquals(Value.OFF, trial.get(x, "H"));
+        reset();
+        assertEquals(Set.of("U1", "U2"), receive("S3"));
+        assertEquals(Value.ON, sim.inputs.get(new InterlockingProject.Page(x, "显示 UU")));
+        assertEquals(Value.OFF, sim.inputs.get(new InterlockingProject.Page(x, "显示 U")));
+    }
+
+    @Test
+    void workbenchPointIndicationAndLockHaveIndependentConnections() throws Exception {
+        var original = workbench();
+        String head = original.edits.instances.keySet().stream()
+                .filter(id -> original.name(id).equals("LXZ X")).findFirst().orElseThrow();
+        String entry = original.plan.signals.entrySet().stream()
+                .filter(e -> e.getValue().number().equals("X")).findFirst().orElseThrow().getKey();
+        for (String cut : List.of("", "#mainLine", "#lockProof", "07")) {
+            var q = DesignFiles.decode(DesignFiles.encodeProject(original));
+            if ("07".equals(cut)) {
+                var cable = DiagramData.connections(q).stream()
+                        .filter(c -> c.touches(new DiagramData.Socket(head, "A"))).findFirst().orElseThrow();
+                DiagramData.disconnect(q, cable.only(cut));
+            } else if (!cut.isEmpty()) {
+                var input = new InterlockingProject.Page(head, cut);
+                var out = q.edits.graphs.get(input.id()).output();
+                assertEquals(LogicGraph.Op.RESULT, out.op);
+                assertNotEquals(0, out.sources.set(0, 0));
+            }
+            q.normalize();
+            var station = DesignFiles.decode(DesignFiles.encodeProject(q));
+            var trial = new DesignTrial(station);
+            AutomaticBlockTest.press(station, trial, "X");
+            AutomaticBlockTest.press(station, trial, "SI");
+            for (int tick = 0; tick < 155; tick++) {
+                trial.advance(station, "", null);
+                for (var id : station.plan.signals.keySet())
+                    if (!entry.equals(id)) assertNotEquals(Value.ON, trial.get(id, "开放"), station.name(id));
+            }
+            boolean open = cut.isEmpty() || cut.equals("#mainLine");
+            assertEquals(Value.of(open), trial.get(entry, "开放"), cut);
+            assertEquals(Value.of(!open), trial.get(entry, "H"), cut);
+            assertEquals(Value.of(open), trial.get(entry, "U1"), cut);
+            assertEquals(Value.of(cut.equals("#mainLine")), trial.get(entry, "U2"), cut);
+        }
     }
 
     @Test
@@ -316,5 +395,99 @@ class StationRouteTest {
         load(false, false, true);
         lost = true;
         assertEquals(Set.of("U1", "U2"), receive("S3"));
+    }
+
+    private InterlockingPlan.Way qinghe(String edge, double offset, String terminal) throws Exception {
+        var src = Station6502Test.qingheWithJoint(edge, offset);
+        p = DesignFiles.decode(DesignFiles.encode(
+                Station6502.generate(src, Station6502Test.standardPacks()).project()));
+        var w = p.plan.ways.values().stream()
+                .filter(v -> p.plan.signals.get(v.from()).number().equals("X")
+                        && p.plan.signals.get(p.plan.terminal(v)).number().equals(terminal))
+                .findFirst().orElseThrow();
+        x = w.from();
+        reset();
+        return w;
+    }
+
+    private void shunt(String track, boolean occupied) {
+        sim.input(track, "接收有效", Value.ON);
+        sim.input(track, "占用", Value.of(occupied));
+        sim.input(track, "空闲", Value.of(!occupied));
+        step(12);
+    }
+
+    @Test
+    void tailSweepsBackAlongMeasuredBendsAndUsesFullCentreSeparation() {
+        var used = List.of(Vec3.ZERO, new Vec3(30, 0, 0));
+        assertTrue(StationClearance.fouls(used, List.of(Vec3.ZERO, new Vec3(16, 0, 4))));
+        assertFalse(StationClearance.fouls(used, List.of(Vec3.ZERO, new Vec3(16, 0, 8))));
+        assertTrue(StationClearance.fouls(used,
+                List.of(Vec3.ZERO, new Vec3(16, 0, 3.19), new Vec3(20.5, 0, 3.19))));
+        assertFalse(StationClearance.fouls(used,
+                List.of(Vec3.ZERO, new Vec3(16, 0, 3.2), new Vec3(20.5, 0, 3.2))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"17_sw", "17_4"})
+    void lineEightChecksTheUnusedArmIncludingAStockWithoutQ(String edge) throws Exception {
+        boolean stock = edge.equals("17_4");
+        String terminal = stock ? "S3" : "SI";
+        var way = qinghe(edge, 8, terminal);
+        var checks = new StationClearance(p).forRoute(way);
+        assertEquals(1, checks.size());
+        String adjacent = checks.getFirst().track();
+        assertFalse(way.tracks().contains(adjacent));
+        boolean hasQ = p.edits.instances.keySet().stream().anyMatch(id ->
+                p.combinations.templateCode(id).equals("Q") && p.edits.instances.get(id)
+                        .children().values().stream().anyMatch(l -> adjacent.equals(l.target())));
+        assertEquals(!stock, hasQ);
+        shunt(adjacent, true);
+        assertEquals(Set.of("H"), receive(terminal));
+        reset();
+        var open = receive(terminal);
+        assertFalse(open.isEmpty());
+        assertFalse(open.contains("H"));
+        // Stale "clear" cannot keep X open after losing the adjacent receiver.
+        sim.input(adjacent, "接收有效", Value.OFF);
+        step(25);
+        assertEquals(Set.of("H"), lit(sim.lamps.get(x)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"9_15", "13_11"})
+    void transposedCrossingFollowsTheSharedQAndNotTheLastRouteSection(String split) throws Exception {
+        var way = qinghe(split, 80, "SII");
+        var guards = p.station.flanks.crossingGuards(way);
+        assertEquals(2, guards.size());
+        assertEquals(Set.of("U1", "U2"), receive("SII"));
+        for (String guard : guards) {
+            assertTrue(motors.get(guard).locked());
+            assertEquals(0, motors.get(guard).stroke());
+        }
+        var sections = way.tracks();
+        shunt(sections.get(0), true);
+        shunt(sections.get(1), true);
+        shunt(sections.get(0), false);
+        step(80);
+        // Splitting 13-11 leaves the first Q shared. Splitting 9-15 leaves the second.
+        for (String guard : guards) assertEquals(split.equals("9_15"), motors.get(guard).locked());
+        shunt(sections.get(2), true);
+        shunt(sections.get(1), false);
+        step(80);
+        for (String guard : guards) assertFalse(motors.get(guard).locked());
+        assertTrue(way.points().keySet().stream().anyMatch(id -> motors.get(id).locked()));
+    }
+
+    @Test
+    void crossingGuardAtNormalCannotBypassAFoulingSectionOnLineEight() throws Exception {
+        var way = qinghe("9_15", 8, "SII");
+        var check = new StationClearance(p).forRoute(way).getFirst();
+        assertFalse(check.isolateNormal());
+        assertTrue(p.station.flanks.crossingGuards(way).contains(check.isolator()));
+        shunt(check.track(), true);
+        assertEquals(Set.of("H"), receive("SII"));
+        reset();
+        assertEquals(Set.of("U1", "U2"), receive("SII"));
     }
 }

@@ -53,6 +53,17 @@ public final class InterlockingPlan {
 
     public record Span(String id, String area, String track, List<Vec3> line) {}
 
+    /** Adjacent rail spans can share a circuit. Leaving it and returning loses position information. */
+    public static Optional<String> repeatedCircuit(List<String> tracks) {
+        var seen = new HashSet<String>();
+        String previous = null;
+        for (var track : tracks) {
+            if (!track.equals(previous) && !seen.add(track)) return Optional.of(track);
+            previous = track;
+        }
+        return Optional.empty();
+    }
+
     public record Way(
             String id,
             String area,
@@ -75,11 +86,18 @@ public final class InterlockingPlan {
 
     public final Map<String, Vec3> directions = new HashMap<>();
     public final Map<String, Gate> signals = new LinkedHashMap<>();
+    // Geometry between the two exit signals. members keeps the actual occupation inputs.
+    final Set<String> stockSpans = new LinkedHashSet<>();
     public final Map<String, List<String>> members = new LinkedHashMap<>();
 
     public record SpanRange(Rail rail, double start, double stop) {}
 
     final Map<String, SpanRange> ranges = new HashMap<>();
+
+    /** True for surveyed geometry between the two stock exits, independent of circuit grouping. */
+    public boolean stockSpan(String spanId) {
+        return stockSpans.contains(spanId);
+    }
 
     public SpanRange spanRange(String spanId) {
         return ranges.get(spanId);
@@ -138,7 +156,8 @@ public final class InterlockingPlan {
     private final Map<String, Sheet> byArea = new HashMap<>();
     // Store the local rail address on each side. Rebuilding a track graph can change edge ids.
     private final Map<String, Map<String, Point>> boundaryPoints = new LinkedHashMap<>();
-    private final Map<String, List<Sheet>> intervalCuts = new HashMap<>();
+    // Both facing signals at a cut describe the same physical continuation into this sheet.
+    private final Map<String, Set<Sheet>> intervalCuts = new HashMap<>();
     private final Map<String, List<Leg>> blockPaths = new HashMap<>();
 
     public Point boundaryPoint(String id, String area) {
@@ -379,7 +398,7 @@ public final class InterlockingPlan {
             if (kind == AreaKind.INTERVAL)
                 for (var point : map.divisions)
                     intervalCuts
-                            .computeIfAbsent(cutVertex.get(point.key()), k -> new ArrayList<>())
+                            .computeIfAbsent(cutVertex.get(point.key()), k -> new LinkedHashSet<>())
                             .add(this);
             for (var gate : map.gates) {
                 var v = cutVertex.get(gate.point().key());
@@ -395,7 +414,7 @@ public final class InterlockingPlan {
                     gates.get(v).add(id);
                 if (gate.boundary()) boundary(id, gate.point());
                 if (gate.division() && kind == AreaKind.INTERVAL)
-                    intervalCuts.computeIfAbsent(v, k -> new ArrayList<>()).add(this);
+                    intervalCuts.computeIfAbsent(v, k -> new LinkedHashSet<>()).add(this);
                 boolean controls =
                         arcs.getOrDefault(v, List.of()).stream()
                                 .anyMatch(a -> a.forward == gate.forward() && sameEdge(gate, a));
@@ -572,13 +591,17 @@ public final class InterlockingPlan {
             for (var stock : doc.stocks())
                 if (!stock.pending() && stock.point() != null) {
                     var list = new LinkedHashSet<String>();
-                    for (var leg : stock.path())
+                    var path = stock.path();
+                    boolean bounded = doc.map().betweenExits(path);
+                    for (var leg : path)
                         for (var p : pieces.values())
                             if (p.area.equals(area)
                                     && p.rail.edge().equals(leg.edge())
                                     && p.lo < Math.max(leg.from(), leg.to()) - EPS
-                                    && p.hi > Math.min(leg.from(), leg.to()) + EPS)
+                                    && p.hi > Math.min(leg.from(), leg.to()) + EPS) {
+                                if (bounded) stockSpans.add(p.id);
                                 list.add(spans.get(p.id).track);
+                            }
                     members.put(key(area + "/stock/" + stock.id()), List.copyOf(list));
                 }
             for (var entry : gates.entrySet())
@@ -646,7 +669,7 @@ public final class InterlockingPlan {
                         pending.push(new Branch(next, path.size()));
                 // Cross a bare cut or the back of a passing signal to find the next facing signal.
                 if (kind == AreaKind.INTERVAL) {
-                    for (var other : intervalCuts.getOrDefault(s.end(), List.of())) {
+                    for (var other : intervalCuts.getOrDefault(s.end(), Set.of())) {
                         if (other == current) continue;
                         for (var next : other.arcs.getOrDefault(s.end(), List.of()))
                             if (continuesAcrossCut(s, next) && !visited.contains(next.end()))

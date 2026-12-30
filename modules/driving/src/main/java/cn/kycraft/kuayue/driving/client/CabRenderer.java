@@ -12,6 +12,7 @@ import cn.kycraft.lattice.rendering.models.mc.api.item.ItemModelRenderers;
 import cn.kycraft.lattice.rendering.models.uml.math.Transform;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.blockentity.*;
@@ -35,7 +36,63 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
             ResourceLocation.parse("kuayue:models/block/drive/drive_internal_combustion.geo.json");
     private static final IdentityHashMap<Object, Mounted> MODELS = new IdentityHashMap<>();
     private static long tick;
-    private static Object lastLevel;
+    private static Object lastLevel, screenLevel;
+    private record Address(int entity, BlockPos pos) {}
+    private record Screen(UUID id, InstrumentViews.View view, ResourceLocation type, boolean card, long updated) {}
+    // Slot order is physical. An assembly-time client NBT snapshot cannot describe
+    // instruments fitted, moved or removed while the locomotive is on the rails.
+    private static final Map<Address, SortedMap<Integer, Screen>> SCREENS = new HashMap<>();
+
+    static void receive(CabPackets.Screen packet) {
+        resetScreens();
+        var item = packet.instrument();
+        var address = new Address(packet.entity(), packet.position());
+        if (item == null) {
+            var screens = SCREENS.get(address);
+            if (screens != null) {
+                screens.values().removeIf(old -> old.id().equals(packet.device()));
+                if (screens.isEmpty()) SCREENS.remove(address);
+            }
+            return;
+        }
+        var screens = SCREENS.computeIfAbsent(address, ignored -> new TreeMap<>());
+        var previous = screens.get(item.slot());
+        var panel = previous != null && previous.id().equals(item.id()) && previous.type().equals(item.type())
+                ? previous.view() : InstrumentViews.create(item.type(), (action, value) -> {});
+        if (panel == null) return;
+        panel.update(item);
+        screens.put(item.slot(), new Screen(item.id(), panel, item.type(), item.data().getBoolean("Card"), tick));
+    }
+
+    private static void resetScreens() {
+        if (Minecraft.getInstance().level != screenLevel) {
+            SCREENS.clear();
+            screenLevel = Minecraft.getInstance().level;
+        }
+    }
+
+    private record Displays(InstrumentViews.View lkj, InstrumentViews.View cir, boolean installed, boolean card) {}
+
+    private static Displays displays(int entity, BlockPos pos, DeviceInventory stationary) {
+        var screens = SCREENS.get(new Address(entity, pos));
+        Screen lkj = null, radio = null;
+        if (screens != null) {
+            for (var screen : screens.values()) {
+                if (lkj == null && BuiltinDevices.LKJ_DISPLAY.id().equals(screen.type())) lkj = screen;
+                if (radio == null && BuiltinDevices.CIR.id().equals(screen.type())) radio = screen;
+            }
+        }
+        var cir = radio == null ? null : radio.view();
+        if (lkj != null) return new Displays(lkj.view(), cir, true, lkj.card());
+        // A stationary cab can still show the physical card slot outside screen reception.
+        if (stationary != null) {
+            for (var entry : stationary.entries()) {
+                if (entry.type() == BuiltinDevices.LKJ_DISPLAY)
+                    return new Displays(null, cir, true, entry.data().contains("Card"));
+            }
+        }
+        return new Displays(null, cir, false, false);
+    }
 
     private record Mounted(McModelHandle handle, WorldPanel panel, WorldPanel cir, long touched) {}
 
@@ -55,6 +112,11 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
     @SubscribeEvent
     public static void cleanup(ClientTickEvent.Post e) {
         tick++;
+        resetScreens();
+        SCREENS.values().removeIf(screens -> {
+            screens.values().removeIf(screen -> tick - screen.updated() > 40);
+            return screens.isEmpty();
+        });
         var iterator = MODELS.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -74,18 +136,14 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
     }
 
     private static Matrix4f local(BlockState state) {
-        return new Matrix4f()
-                .translation(.5f, 0, .5f)
-                .rotateY((float) Math.toRadians(state.getValue(CabBlock.FACING).toYRot()))
-                .translate(-.5f, 0, -.5f - state.getValue(CabBlock.OFFSET) / 16f);
+        return DriverStationPose.local(state.getValue(CabBlock.FACING), state.getValue(CabBlock.OFFSET));
     }
 
     private static void model(
             Object owner,
             Matrix4f matrix,
-            LkjDisplayData.View view,
-            boolean lkjInstalled,
-            boolean cirInstalled, boolean inserted) {
+            InstrumentViews.View lkj,
+            InstrumentViews.View radio) {
         var old = MODELS.get(owner);
         var handle =
                 old == null
@@ -98,21 +156,20 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
                         : old.handle;
         handle.setPose(new Transform(matrix, matrix.normal(new Matrix3f())));
         if (handle.mount()) handle.markRenderedThisFrame();
-        var panel = old == null ? new WorldPanel(false) : old.panel;
-        panel.view = view;
-        panel.inserted = inserted;
+        var panel = old == null ? new WorldPanel() : old.panel;
+        panel.view = lkj;
         var placement =
                 new Matrix4f(matrix)
                         .translate(.653f, 1.115f, .426f)
                         .rotateX((float) Math.toRadians(22.5))
                         .rotateY((float) Math.PI)
                         .scale(.00118f, -.00096f, 1);
-        if (lkjInstalled) Constants.UI_BACKEND.addRenderable(panel, placement);
+        if (lkj != null) Constants.UI_BACKEND.addRenderable(panel, placement);
         else Constants.UI_BACKEND.removeRenderable(panel);
-        var cir = old == null ? new WorldPanel(true) : old.cir;
-        cir.view = view;
+        var cir = old == null ? new WorldPanel() : old.cir;
+        cir.view = radio;
         // Adjacent original 5.5 × 4 model-unit plate (x=-4..1.5), beside the LKJ plate.
-        if (cirInstalled)
+        if (radio != null)
             Constants.UI_BACKEND.addRenderable(
                     cir,
                     new Matrix4f(matrix)
@@ -134,14 +191,10 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
             int overlay) {
         var p = be.getBlockPos();
         var local = local(be.getBlockState());
-        model(
-                be,
-                new Matrix4f().translation(p.getX(), p.getY(), p.getZ()).mul(local),
-                LkjDisplayData.View.empty(),
-                installed(be.devices(), BuiltinDevices.LKJ_DISPLAY),
-                installed(be.devices(), BuiltinDevices.CIR), EquipmentRenderer.inserted(-1, p, be.devices()));
-        if (installed(be.devices(), BuiltinDevices.LKJ_DISPLAY))
-            drawSlot(pose, local, buffers, light, EquipmentRenderer.inserted(-1, p, be.devices()));
+        var displays = displays(-1, p, be.devices());
+        model(be, new Matrix4f().translation(p.getX(), p.getY(), p.getZ()).mul(local),
+                displays.lkj(), displays.cir());
+        if (displays.installed()) drawSlot(pose, local, buffers, light, displays.card());
     }
 
     @Override
@@ -153,32 +206,16 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
             MovementContext context, ContraptionMatrices matrices, MultiBufferSource buffers) {
         var p = context.localPos;
         var local = local(context.state);
-        var transform =
-                new Matrix4f(matrices.getWorld())
-                        .mul(matrices.getModel().last().pose())
-                        .translate(p.getX(), p.getY(), p.getZ())
-                        .mul(local);
-        var empty = LkjDisplayData.View.empty();
-        // World decoration has no registered display subscription. Never manufacture LKJ
-        // readings from Create's shared physical speed; the bound menu uses host events.
-        var info = context.contraption.getBlocks().get(context.localPos);
-        var tag = info != null ? info.nbt() : context.blockEntityData;
-        var inventory = new DeviceInventory(CabBlock.LAYOUT);
-        if (tag != null) inventory.read(tag.getCompound("Cab"), context.world.registryAccess());
-        int entity = context.contraption.entity == null ? -1 : context.contraption.entity.getId();
-        boolean card = EquipmentRenderer.inserted(entity, p, inventory);
-        model(
-                context,
-                transform,
-                empty,
-                installed(inventory, BuiltinDevices.LKJ_DISPLAY),
-                installed(inventory, BuiltinDevices.CIR), card);
-        if (installed(inventory, BuiltinDevices.LKJ_DISPLAY)) {
+        var transform = DriverStationPose.actor(matrices).mul(local);
+        if (context.contraption.entity == null) return;
+        var displays = displays(context.contraption.entity.getId(), p, null);
+        model(context, transform, displays.lkj(), displays.cir());
+        if (displays.installed()) {
             var pose = new PoseStack();
             pose.last().pose().set(matrices.getModelViewProjection().last().pose());
             pose.last().normal().set(matrices.getModelViewProjection().last().normal());
             pose.translate(p.getX(), p.getY(), p.getZ());
-            drawSlot(pose, local, buffers, net.minecraft.client.renderer.LightTexture.FULL_BRIGHT, card);
+            drawSlot(pose, local, buffers, net.minecraft.client.renderer.LightTexture.FULL_BRIGHT, displays.card());
         }
     }
 
@@ -211,26 +248,14 @@ public final class CabRenderer implements BlockEntityRenderer<CabBlockEntity> {
         pose.popPose();
     }
 
-    private static boolean installed(DeviceInventory inventory, DeviceType type) {
-        return inventory.entries().stream().anyMatch(entry -> entry.type() == type);
-    }
-
     private static final class WorldPanel
             implements net.minecraft.client.gui.components.Renderable,
                     net.minecraft.client.gui.layouts.LayoutElement {
-        LkjDisplayData.View view = LkjDisplayData.View.empty();
-        final LkjCurveCalculators.Cache curveCache = new LkjCurveCalculators.Cache();
-        final boolean cir;
-        boolean inserted;
-
-        WorldPanel(boolean cir) {
-            this.cir = cir;
-        }
+        InstrumentViews.View view;
 
         @Override
         public void render(GuiGraphics g, int mx, int my, float pt) {
-            if (cir) CirLayout.draw(g, CirSession.View.empty());
-            else CabLayout.drawLkj(g, view, curveCache.view(view.curve()), inserted);
+            if (view != null) view.drawSurface(g);
         }
 
         @Override

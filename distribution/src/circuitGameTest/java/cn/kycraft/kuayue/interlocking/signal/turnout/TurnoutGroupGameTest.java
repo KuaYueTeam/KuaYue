@@ -67,6 +67,9 @@ public final class TurnoutGroupGameTest {
             require(sel != null, "未从转辙机取得方向");
             if (sel.slot() != slot) TurnoutItem.select(stack, player, sel, slot);
         }
+        var preview = TurnoutItem.selection(stack, level);
+        require(preview != null && Arrays.stream(preview.sites()).anyMatch(k -> k == pos.asLong()),
+                "机位预览与实际安装不一致 " + pos);
         var result =
                 item.onItemUseFirst(
                         stack,
@@ -78,6 +81,83 @@ public final class TurnoutGroupGameTest {
         var be = (LogicalTurnoutBlockEntity) level.getBlockEntity(pos);
         require(be != null && be.turnout() != null, "方块无对应主机");
         return be;
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 100)
+    public static void machineSitesFollowTheFrog(GameTestHelper helper) {
+        var level = helper.getLevel();
+        var origin = helper.absolutePos(new BlockPos(3, 5, 3));
+        var toe = origin.getBottomCenter();
+        var up = new Vec3(0, 1, 0);
+        for (var direction : List.of(new Vec3(1, 0, 0), new Vec3(-1, 0, 1).normalize())) {
+            var graph = new TrackGraph();
+            var axis = direction.x > 0 ? direction : new Vec3(-1, 0, 1);
+            var side = new Vec3(-axis.z, 0, axis.x);
+            var site = node(graph, level, toe);
+            var stem = node(graph, level, toe.subtract(axis.scale(8)));
+            graph.connectNodes(level, stem, site, null);
+            // A real 48-block switch can have several straight edges before the frog.
+            var previous = site;
+            for (int length : new int[] {5, 15, 31, 48}) {
+                var cut = node(graph, level, toe.add(axis.scale(length)));
+                graph.connectNodes(level, previous, cut, null);
+                previous = cut;
+            }
+            var end = toe.add(axis.scale(48)).add(side.scale(6));
+            graph.connectNodes(level, site, node(graph, level, end),
+                    new BezierConnection(Couple.create(origin, BlockPos.containing(end)),
+                            Couple.create(toe, end), Couple.create(direction, direction.scale(-1)),
+                            Couple.create(up, up), true, false, TrackMaterial.ANDESITE));
+            var fan = SwitchGeometry.find(graph, site);
+            require(fan != null, "长岔几何无效");
+            var layout = new TurnoutPlacement(graph, fan);
+            double last = layout.fork(0) - 1;
+            require(last > 15 && last < 34, "心轨未按曲线分离 " + last);
+            var sites = layout.positions(0);
+            for (var pos : sites) {
+                double u = pos.getCenter().subtract(toe).dot(direction);
+                require(u >= -1.00001 && u <= last + .00001 && pos.getY() == origin.getY(),
+                        "机位越过岔前一格或心轨分开前一格 " + pos);
+            }
+            for (int sign : new int[] {-1, 1}) {
+                double furthest = sites.stream().map(pos -> pos.getCenter().subtract(toe))
+                        .filter(v -> v.dot(side) * sign > 0)
+                        .mapToDouble(direction::dot).max().orElseThrow();
+                require(furthest >= last - 1.45, "外侧机位被截断 " + furthest + " / " + last);
+            }
+            if (axis.x < 0) continue;
+            for (int u = -1; u <= last; u++)
+                require(sites.contains(origin.offset(u, 0, -2)), "直股缺失机位 " + u);
+            require(!sites.contains(origin.offset(-2, 0, -2))
+                    && !sites.contains(origin.offset((int) last + 1, 0, -2))
+                    && !sites.contains(origin.offset((int) last, 0, 2)), "允许压轨或越过前界");
+            Create.RAILWAYS.putGraphWithDefaultGroup(graph);
+            var far = origin.offset((int) last, 0, -2);
+            var near = origin.offset(-1, 0, -2);
+            try {
+                var root = place(level, graph, fan, 0, near, null);
+                var follower = place(level, graph, fan, 0, far, near);
+                require(follower.follower && follower.turnout() == root.turnout(), "远侧从机未归组");
+            } finally {
+                level.removeBlock(far, false);
+                level.removeBlock(near, false);
+                Create.RAILWAYS.removeGraphAndGroup(graph);
+            }
+        }
+        helper.succeed();
+    }
+
+    private static void wrench(ServerLevel level, LogicalTurnoutBlockEntity machine) {
+        var player = FakePlayerFactory.getMinecraft(level);
+        var pos = machine.getBlockPos();
+        var state = level.getBlockState(pos);
+        var stack = com.simibubi.create.AllItems.WRENCH.asStack();
+        player.setItemInHand(InteractionHand.MAIN_HAND, stack);
+        var result = ((LogicalTurnoutBlock) state.getBlock()).useItemOn(
+                stack, state, level, pos, player, InteractionHand.MAIN_HAND,
+                new BlockHitResult(pos.getCenter(), Direction.UP, pos, false));
+        require(result == net.minecraft.world.ItemInteractionResult.SUCCESS, "扳手操作未处理");
     }
 
     private static void crank(
@@ -115,6 +195,59 @@ public final class TurnoutGroupGameTest {
         for (int i = 0; i < 55; i++) graph.tickPoints(true);
         require(machine.proof() == TurnoutLogic.Position.NORMAL, "拔出后未恢复电动");
         System.out.println("TURNOUT crank insert, hand stroke, follower and withdrawal passed");
+    }
+
+    @PrefixGameTestTemplate(false)
+    @GameTest(templateNamespace = "kuayue", template = "circuit_probe", timeoutTicks = 160)
+    public static void trainOnLongEdge(GameTestHelper helper) {
+        var g = new TrackGraph();
+        var l = helper.getLevel();
+        var origin = helper.absolutePos(new BlockPos(3, 5, 3));
+        var pos = origin.getBottomCenter();
+        Create.RAILWAYS.putGraphWithDefaultGroup(g);
+        try {
+            var stem = node(g, l, pos.add(-160, 0, 0));
+            var site = node(g, l, pos);
+            var exit = node(g, l, pos.add(160, 0, 0));
+            g.connectNodes(l, stem, site, null);
+            g.connectNodes(l, site, exit, null);
+            g.connectNodes(l, site, node(g, l, pos.add(40, 0, 10)), null);
+            var point = LogicalTurnout.install(g, SwitchGeometry.find(g, site), 0, origin, UUID.randomUUID());
+            var entry = g.getConnectionsFrom(g.locateNode(stem)).get(g.locateNode(site));
+            var lead = carriage(g, entry, 156);
+            var tail = carriage(g, entry, 76);
+            var train = new Train(UUID.randomUUID(), UUID.randomUUID(), g, List.of(lead, tail),
+                    List.of(78), true, 0);
+            Create.RAILWAYS.trains.put(train.id, train);
+            try {
+                for (int step : new int[] {10, -10, 10, 80, -80}) {
+                    if (step < 0) tail.travel(l, g, step, lead.getTrailingPoint(), null, 2);
+                    lead.travel(l, g, step, null, tail.getLeadingPoint(), 0);
+                    if (step > 0) tail.travel(l, g, step, lead.getTrailingPoint(), null, 2);
+                    LogicalTurnout.finishTravel();
+                    require(!train.derailed && !lead.blocked && !tail.blocked, "长编组通过或折返失败");
+                    for (int t = 0; t < 80; t++) g.tickPoints(true);
+                    boolean spanning = lead.getLeadingPoint().edge != tail.getTrailingPoint().edge;
+                    require(point.isPassing(train.id) == spanning, "跨岔记录异常 " + step + " " + spanning);
+                }
+                require(point.isPassing(train.id), "停车期间丢失过车记录");
+                var tag = new CompoundTag();
+                var palette = new DimensionPalette();
+                point.write(tag, l.registryAccess(), palette);
+                var saved = LogicalTurnout.type().create();
+                saved.read(tag, l.registryAccess(), false, palette);
+                saved.prunePassing(g);
+                require(saved.isPassing(train.id), "读档丢失过车记录");
+            } finally {
+                Create.RAILWAYS.trains.remove(train.id);
+            }
+            point.prunePassing(g);
+            require(!point.isPassing(train.id), "拆解后过车记录未清除");
+            System.out.println("TURNOUT long train, reversal, reload, stop and removal passed");
+            helper.succeed();
+        } finally {
+            Create.RAILWAYS.removeGraphAndGroup(g);
+        }
     }
 
     @PrefixGameTestTemplate(false)
@@ -293,6 +426,7 @@ public final class TurnoutGroupGameTest {
                     snapshot.forks.size() == 1
                             && snapshot.forks.values().iterator().next().fitted() == 6,
                     "测绘丢失主机 " + snapshot.forks);
+            require(!c.group().setNormalExit(g, 4).isEmpty() && c.group().normalExit() == 2, "未装齐不能改定位");
             var design = new TurnoutSurveyAcceptance(seed);
             var a = place(l, g, fan, 0, boxes.get(3), boxes.get(2));
             var d = place(l, g, fan, 3, boxes.get(4), boxes.get(3));
@@ -308,6 +442,36 @@ public final class TurnoutGroupGameTest {
                                     == 15,
                     "补装测绘");
             design.update(seed);
+            var turnout = LogicalTurnout.at(g, site);
+            require(turnout == c.group(), "现场道岔定位");
+            second.turnout().motor.singleLock(true);
+            require(!turnout.setNormalExit(g, 4).isEmpty() && turnout.normalExit() == 2, "单锁不能改定位");
+            second.turnout().motor.singleLock(false);
+            wrench(l, slave);
+            wrench(l, slave);
+            require(turnout.normalExit() == 2, "从机不能改定位");
+            root.wrench(java.util.UUID.randomUUID());
+            wrench(l, root);
+            require(turnout.normalExit() == 2, "首次操作不能替别的玩家确认");
+            wrench(l, root);
+            require(turnout.normalExit() == 3, "二次操作未改变定位");
+            wrench(l, root);
+            require(turnout.normalExit() == 3, "确认未复位");
+            wrench(l, root);
+            require(turnout.normalExit() == 4, "扳手未选下一出口");
+            var changed = SwitchGeometry.find(g, site);
+            require(changed != null && changed.normal() == 4
+                    && CreateSurveyRails.capture(seed).forks.values().iterator().next().normal() == 4,
+                    "复测未读取新定位");
+            var machines = new PointMachine[fan.count()];
+            for (var drive : turnout.members.values()) {
+                machines[drive.slot] = drive.motor;
+                require(drive.motor.stroke() == (changed.needsReverse(drive.slot, 2) ? PointMachine.END : 0),
+                        "改变定位后表示不符 " + drive.slot);
+            }
+            require(SwitchGeometry.open(machines, changed.normal()) == 2, "改定位不应移动尖轨");
+            require(turnout.setNormalExit(g, 2).isEmpty() && SwitchGeometry.find(g, site).normal() == 2,
+                    "恢复原定位");
             crank(l, g, root, slave);
             c.motor.command(10);
             d.turnout().motor.command(10);
@@ -321,6 +485,14 @@ public final class TurnoutGroupGameTest {
             c.group().write(tag, l.registryAccess(), palette);
             var recovered = LogicalTurnout.type().create();
             recovered.read(tag, l.registryAccess(), false, palette);
+            var invalid = tag.copy();
+            var units = invalid.getList("Drives", Tag.TAG_COMPOUND);
+            var extra = units.getCompound(0).copy();
+            extra.putInt("Slot", 4);
+            units.add(extra);
+            var isolated = LogicalTurnout.type().create();
+            isolated.read(invalid, l.registryAccess(), false, palette);
+            require(isolated.drive(4) == null && isolated.fitted() == 15, "越界机位影响正常组");
             require(
                     recovered.fitted() == 15
                             && recovered.rootDrive().followers.equals(c.followers)

@@ -31,6 +31,8 @@ public final class FieldIndex {
     public interface Site {
         InterlockingPlan.Device device();
         SurveyRails.Gate gate();
+        /** Local station wiring, if the site is a managed entry signal. */
+        StationDesign.Profile profile();
         List<InterlockingPlan.JointEnd> ends();
         SurveyRails.Point joint();
         int machineSlot();
@@ -42,12 +44,12 @@ public final class FieldIndex {
     private static final double EPSILON = 0.001;
     private final Map<BlockPos, List<SiteRecord>> sites = new HashMap<>();
     final Map<UUID, TrackCircuitSegment> segments = new HashMap<>();
-    private final Map<UUID, SiteRecord> insulators = new HashMap<>();
-    private final Map<UUID, Set<UUID>> joints = new HashMap<>();
+    private final Map<TrackInsulator, SiteRecord> insulators = new IdentityHashMap<>();
 
     // Use the same reference point as exact matching, including turnout stems. Register both
     // sides of a cell boundary to preserve the survey tolerance, even at negative coordinates.
     private void add(SiteRecord site) {
+        if (site.point() instanceof TrackInsulator joint) insulators.put(joint, site);
         Vec3 pos = site.position().xyz();
         if (site.point() instanceof LogicalTurnout t) {
             if (t.site == null) return;
@@ -91,14 +93,6 @@ public final class FieldIndex {
                             CreateSurveyRails.point(edge, point.getLocationOn(edge)),
                             point.isPrimary(edge.node2) == CreateSurveyRails.positive(edge));
                     add(record);
-                    if (point instanceof TrackInsulator joint) {
-                        insulators.put(joint.id, record);
-                        for (boolean side : List.of(true, false)) {
-                            var group = joint.getGroupId(side);
-                            if (group != null)
-                                joints.computeIfAbsent(group, ignored -> new HashSet<>()).add(joint.id);
-                        }
-                    }
                 }
             }
         }
@@ -106,13 +100,9 @@ public final class FieldIndex {
 
     /** Build a controlled index for tests without scanning the live railway. */
     public FieldIndex(Collection<? extends SiteRecord> sites,
-                      Map<UUID, TrackCircuitSegment> segments,
-                      Map<UUID, ? extends SiteRecord> insulators,
-                      Map<UUID, Set<UUID>> joints) {
+                      Map<UUID, TrackCircuitSegment> segments) {
         if (sites != null) sites.forEach(this::add);
         if (segments != null) this.segments.putAll(segments);
-        if (insulators != null) this.insulators.putAll(insulators);
-        if (joints != null) this.joints.putAll(joints);
     }
 
     /** Resolve one plan site to a unique live field object; ambiguity or missing proof returns null. */
@@ -128,19 +118,23 @@ public final class FieldIndex {
         if (definition == null || index == null) return null;
         var device = definition.device();
         if (device.kind() == InterlockingPlan.Kind.TRACK) {
-            var ids = new HashSet<UUID>();
+            // Each design end must still reach the same live circuit. Extra branches can
+            // introduce additional ends without breaking any of the original connections.
             UUID segment = null;
             for (var end : definition.ends()) {
-                var joint = resolve(end.joint(), lookup.apply(end.joint()), lookup, index, signalTypes);
+                var site = lookup.apply(end.joint());
+                if (site == null || site.device().kind() != InterlockingPlan.Kind.JOINT) return null;
+                var joint = resolve(end.joint(), site, lookup, index, signalTypes);
                 if (!(joint instanceof TrackInsulator insulator)) return null;
-                var record = index.insulators.get(insulator.id);
+                var record = index.insulators.get(insulator);
                 if (record == null) return null;
-                UUID group = insulator.getGroupId(end.increasing() == record.forward());
+                boolean side = end.increasing() == record.forward();
+                if (insulator.shouldUpdate(side)) return null;
+                UUID group = insulator.getGroupId(side);
                 if (group == null || segment != null && !segment.equals(group)) return null;
                 segment = group;
-                ids.add(insulator.id);
             }
-            if (segment == null || !ids.equals(index.joints.get(segment))) return null;
+            if (segment == null) return null;
             return index.segments.get(segment);
         }
         var position = device.point();
@@ -155,8 +149,8 @@ public final class FieldIndex {
                         || gate.forward() != record.forward()) continue;
                 if (point.getType() != signalTypes.apply(gate.kind())
                         || !matchesAddress(gate.point(), record.position())) continue;
-                if (gate.configuration() != null
-                        && !gate.configuration().equals(signal.configuration())) continue;
+                if (!signal.installationValid() || gate.configuration() != null
+                        && !gate.configuration().sameInstallation(signal.configuration())) continue;
             } else if (device.kind() == InterlockingPlan.Kind.POINTS) {
                 if (!(point instanceof LogicalTurnout turnout) || !turnout.active()
                         || turnout.site.getLocation().distanceToSqr(position) > EPSILON * EPSILON) continue;

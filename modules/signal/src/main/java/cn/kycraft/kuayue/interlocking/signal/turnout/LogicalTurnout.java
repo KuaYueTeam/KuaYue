@@ -55,7 +55,7 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
 
         private void changed(TrackGraph graph) {
             int state =
-                    motor.stroke()
+                    motor.stroke() | motor.persistenceBits()
                             | motor.phase().ordinal() << 8
                             | (motor.cranked() ? 4096 : 0)
                             | (motor.locked() ? 8192 : 0)
@@ -101,6 +101,40 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
     public Drive drive(int index) {
         var d = members.get(index);
         return d != null && d.installed ? d : null;
+    }
+
+    /** Logical normal (定位) exit index, or -1 before installation. */
+    public int normalExit() {
+        return site == null ? -1 : expectedNormal;
+    }
+
+    /**
+     * Construction-state change of the normal exit. Only allowed while no train occupies the
+     * turnout and every machine is seated and unlocked. The blades keep their physical position;
+     * only the normal/reverse labelling of each drive is remapped.
+     *
+     * @return empty on success, otherwise the reason it was refused
+     */
+    public String setNormalExit(TrackGraph graph, int exit) {
+        var shape = geometry(graph);
+        if (!active() || shape == null) return "道岔未联网或几何已变化";
+        if (exit < 0 || exit > shape.count()) return "无此出口";
+        if (exit == expectedNormal) return "";
+        if (!passing.isEmpty()) return "道岔上有车占用";
+        var machines = drives(graph);
+        for (var m : machines)
+            if (m == null) return "须装齐全部转辙机后才能改定位";
+            else if (!m.canRemap())
+                return "转辙机未处于解锁静止状态";
+        int open = SwitchGeometry.open(machines, expectedNormal);
+        if (open < 0) return "尖轨未到位";
+        for (int i = 0; i < machines.length; i++)
+            machines[i].reseat((open <= i) != (exit <= i));
+        expectedNormal = exit;
+        fan = shape.withNormal(exit);
+        for (var d : members.values()) d.changed(graph);
+        graph.markDirty();
+        return "";
     }
 
     public Drive rootDrive() {
@@ -211,8 +245,8 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
 
     public SwitchGeometry geometry(TrackGraph graph) {
         if (!fits(graph) && site != null) fan = SwitchGeometry.find(graph, site);
-        if (fan != null && (fan.count() != expectedCount || fan.normal() != expectedNormal))
-            return null;
+        if (fan != null && fan.count() != expectedCount) return null;
+        if (fan != null && fan.normal() != expectedNormal) fan = fan.withNormal(expectedNormal);
         return fan;
     }
 
@@ -407,11 +441,23 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         expectedCount = t.getInt("Pairs");
         expectedNormal = t.getInt("Normal");
         site = TrackNodeLocation.read(t.getCompound("Site"), d);
-        slot = t.getInt("Slot");
+        slot = t.contains("Slot", Tag.TAG_INT) ? t.getInt("Slot") : -1;
         members.clear();
+        var seen = new HashSet<Integer>();
         for (var raw : t.getList("Drives", Tag.TAG_COMPOUND)) {
             var e = (CompoundTag) raw;
-            var unit = new Drive(e.getInt("Slot"), BlockPos.of(e.getLong("Pos")));
+            int index = e.getInt("Slot");
+            if (!e.contains("Slot", Tag.TAG_INT) || !e.contains("Pos", Tag.TAG_LONG)
+                    || index < 0 || index >= expectedCount || index >= SwitchGeometry.MAX_DRIVES) {
+                LOGGER.warn("Ignoring invalid turnout drive slot {} at {}", index, site);
+                continue;
+            }
+            if (!seen.add(index)) {
+                members.remove(index);
+                LOGGER.warn("Discarding conflicting drives for slot {} at {}", index, site);
+                continue;
+            }
+            var unit = new Drive(index, BlockPos.of(e.getLong("Pos")));
             unit.installed = e.getBoolean("Installed");
             unit.motor.load(e.getCompound("Motor"));
             for (long pos : e.getLongArray("Followers")) unit.followers.add(BlockPos.of(pos));
@@ -422,7 +468,9 @@ public final class LogicalTurnout extends SingleBlockEntityEdgePoint implements 
         var inside = t.getCompound("Inside");
         for (var key : inside.getAllKeys()) {
             try {
-                passing.put(UUID.fromString(key), inside.getInt(key));
+                int exit = inside.getInt(key);
+                if (inside.contains(key, Tag.TAG_INT) && exit >= 0 && exit <= expectedCount)
+                    passing.put(UUID.fromString(key), exit);
             } catch (IllegalArgumentException e) {
                 LOGGER.warn("Ignoring malformed train UUID '{}' in LogicalTurnout Inside NBT", key);
             }

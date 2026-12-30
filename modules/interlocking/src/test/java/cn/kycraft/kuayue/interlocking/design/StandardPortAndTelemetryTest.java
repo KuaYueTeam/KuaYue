@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Test;
 import java.util.*;
 
 class StandardPortAndTelemetryTest {
-    private static InterlockingProject buildQinghe6502() throws Exception {
+    static InterlockingProject buildQinghe6502() throws Exception {
         var src =
                 new InterlockingProject(
                         RelayPlantTest.station("清河列车进路").sheets, new InterlockingProject.Edits());
@@ -129,22 +129,25 @@ class StandardPortAndTelemetryTest {
                         .findFirst()
                         .orElseThrow();
         var zoneForks = new TreeSet<>(zoneBinding.memberForks());
+        var zoneId = ((ZonePort) zoneBinding.primaryPort()).zoneId();
+        assertFalse(zoneId.isBlank());
+        assertFalse(plan.resolvePort(new ZonePort(area, zoneForks, Role.ZRA, "another")).matched());
         assertEquals(
                 zoneBinding.elementKey(),
-                plan.resolvePort(new ZonePort(area, zoneForks, Role.ZRA)).binding().elementKey());
+                plan.resolvePort(new ZonePort(area, zoneForks, Role.ZRA, zoneId)).binding().elementKey());
 
         var extraForks = new TreeSet<>(zoneForks);
         extraForks.add(UUID.randomUUID().toString());
         assertEquals(
                 ResolutionStatus.MISMATCH,
-                plan.resolvePort(new ZonePort(area, extraForks, Role.ZRA)).status());
+                plan.resolvePort(new ZonePort(area, extraForks, Role.ZRA, zoneId)).status());
 
         if (zoneForks.size() > 1) {
             var fewerForks = new TreeSet<>(zoneForks);
             fewerForks.remove(fewerForks.first());
             assertEquals(
                     ResolutionStatus.MISMATCH,
-                    plan.resolvePort(new ZonePort(area, fewerForks, Role.ZRA)).status());
+                    plan.resolvePort(new ZonePort(area, fewerForks, Role.ZRA, zoneId)).status());
         }
     }
 

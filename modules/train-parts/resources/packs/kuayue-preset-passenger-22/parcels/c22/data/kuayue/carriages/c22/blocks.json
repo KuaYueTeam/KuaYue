@@ -13,11 +13,31 @@
     {
       "id": "kuayue:22_panel_bottom",
       "type": "train_panel",
+      "params": {
+        "shape_bindings": {
+          "occlusion": { "ref": "kuayue:c22/shapes/panel_bottom" },
+          "states": [
+            { "when": { "facing": "east" }, "occlusion": { "ref": "kuayue:c22/shapes/panel_bottom", "transform": { "rotate_y": 90 } } },
+            { "when": { "facing": "south" }, "occlusion": { "ref": "kuayue:c22/shapes/panel_bottom", "transform": { "rotate_y": 180 } } },
+            { "when": { "facing": "west" }, "occlusion": { "ref": "kuayue:c22/shapes/panel_bottom", "transform": { "rotate_y": 270 } } }
+          ]
+        }
+      },
       "registry_group": "kuayue:c22_panels"
     },
     {
       "id": "kuayue:22_panel_middle",
       "type": "train_panel",
+      "params": {
+        "shape_bindings": {
+          "occlusion": { "ref": "kuayue:c22/shapes/panel_middle" },
+          "states": [
+            { "when": { "facing": "east" }, "occlusion": { "ref": "kuayue:c22/shapes/panel_middle", "transform": { "rotate_y": 90 } } },
+            { "when": { "facing": "south" }, "occlusion": { "ref": "kuayue:c22/shapes/panel_middle", "transform": { "rotate_y": 180 } } },
+            { "when": { "facing": "west" }, "occlusion": { "ref": "kuayue:c22/shapes/panel_middle", "transform": { "rotate_y": 270 } } }
+          ]
+        }
+      },
       "registry_group": "kuayue:c22_panels"
     },
     {

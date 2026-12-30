@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling.dmis;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchCentre.*;
 import static cn.kycraft.kuayue.content.scheduling.dmis.DispatchCentreTest.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -8,13 +10,11 @@ import cn.kycraft.kuayue.content.scheduling.diagram.Timetable;
 import cn.kycraft.kuayue.radio.GsmNetwork;
 import cn.kycraft.kuayue.radio.RadioDispatch;
 
-import com.google.gson.JsonParser;
 
 import net.minecraft.core.BlockPos;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -24,12 +24,10 @@ import java.util.function.Predicate;
 class DispatchOrderLifecycleTest {
     private static DispatchCentre dailyCentre() {
         var db = new DispatchCentre();
-        var data = JsonParser.parseString(new String(file(18000, 60), StandardCharsets.UTF_8))
-                .getAsJsonObject();
-        var request = data.getAsJsonObject("job").getAsJsonArray("trains")
-                .get(0).getAsJsonObject();
-        request.add("fixed", JSON.toJsonTree(new Timetable.Fixed(1, 0, Map.of())));
-        var version = db.publish(data.toString().getBytes(StandardCharsets.UTF_8), "编图", T);
+        var data = RailwayNbt.read(file(18000, 60));
+        var request = data.getCompound("Data").getCompound("job").getList("trains",10).getCompound(0);
+        request.put("fixed", RailwayNbt.fields(new Timetable.Fixed(1, 0, Map.of())));
+        var version = db.publish(RailwayNbt.write(data), "编图", T);
         db.enable(version, DATE, "维护", T);
         return db;
     }
@@ -46,7 +44,7 @@ class DispatchOrderLifecycleTest {
         edited.orders.add(order);
         edited.notes.put("命令/" + number + "/wire", "调度命令");
         db.commit(PlanFile.decode(PlanFile.encode(edited)), plan.revision,
-                "调度员", T + DAY * dayOffset + 10);
+                "调度员", T + DAY_MILLIS * dayOffset + 10);
         return db.day(date).orders.getFirst();
     }
 
@@ -56,8 +54,8 @@ class DispatchOrderLifecycleTest {
         db.message(
                 site, "调度命令", plan.section, "调度员",
                 "第 " + order.number() + " 号 " + order.train() + "\n" + order.text(),
-                T + DAY * dayOffset + 20, order.revision());
-        db.receive(site, T + DAY * dayOffset + 30);
+                T + DAY_MILLIS * dayOffset + 20, order.revision());
+        db.receive(site, T + DAY_MILLIS * dayOffset + 30);
     }
 
     @Test
@@ -126,16 +124,15 @@ class DispatchOrderLifecycleTest {
         var plan = dailyCentre().day(DATE);
         plan.orders.add(new DispatchPlan.Order(
                 107, "调度命令", "原文", List.of("乙"), "调度员", "G123", "", false));
-        var json = JsonParser.parseString(new String(PlanFile.encode(plan), StandardCharsets.UTF_8))
-                .getAsJsonObject();
-        json.getAsJsonArray("orders").get(0).getAsJsonObject().remove("id");
-        byte[] legacy = json.toString().getBytes(StandardCharsets.UTF_8);
+        var source = RailwayNbt.read(PlanFile.encode(plan));
+        source.getCompound("Data").getList("orders",10).getCompound(0).remove("id");
+        byte[] legacy = RailwayNbt.write(source);
         var first = PlanFile.decode(legacy).orders.getFirst();
         var again = PlanFile.decode(legacy).orders.getFirst();
         assertNotNull(first.id());
         assertEquals(first.id(), again.id());
-        json.addProperty("date", DATE.plusDays(1).toString());
-        var otherDay = PlanFile.decode(json.toString().getBytes(StandardCharsets.UTF_8))
+        source.getCompound("Data").putString("date", DATE.plusDays(1).toString());
+        var otherDay = PlanFile.decode(RailwayNbt.write(source))
                 .orders.getFirst();
         assertNotEquals(first.id(), otherDay.id());
     }
@@ -148,7 +145,7 @@ class DispatchOrderLifecycleTest {
         var edited = PlanFile.decode(PlanFile.encode(next));
         edited.orders.add(first);
         assertThrows(IllegalArgumentException.class,
-                () -> db.commit(edited, next.revision, "调度员", T + DAY + 10));
+                () -> db.commit(edited, next.revision, "调度员", T + DAY_MILLIS + 10));
     }
 
     private static RadioDispatch.Delivery sendToCab(

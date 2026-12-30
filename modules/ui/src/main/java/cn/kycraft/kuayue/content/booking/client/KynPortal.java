@@ -437,9 +437,9 @@ final class KynPortal {
     }
 
     private void photo(GuiGraphics g, int index, int x, int y, int width, int height) {
-        var texture = ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/wallpapers/" + index + ".png");
-        int textureWidth = index == 2 ? 1280 : index == 4 ? 1850 : 1728;
-        int textureHeight = index == 2 ? 800 : 1080;
+        var texture = ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/booking/kyn/" + index + ".png");
+        int textureWidth = 230;
+        int textureHeight = 144;
         int crop = Math.min(textureHeight, textureWidth * height / width);
         if (!mourning.isEmpty()) {
             portraits.paintIllustration(g, texture, x, y, width, height, crop / (float) textureHeight);

@@ -107,33 +107,28 @@ final class DevicePaint {
         text(g, title, x + 14, y + 5, 22, BLACK);
     }
 
-    static void message(GuiGraphics g, String value, int width, int height) {
+    /** Native 640 × 480 LKJ alarm plaque. The 8-character sample is 151 × 28 at (230, 202). */
+    static void alarm(GuiGraphics g, String value) {
+        if (value.isEmpty()) return;
         g.pose().pushPose();
-        g.pose().translate(0, 0, 10);
-        int size = width < 400 ? 14 : 18;
-        int w = width - 40, x = 20;
-        var lines = new java.util.ArrayList<String>();
-        String line = "";
-        for (int codePoint : value.codePoints().toArray()) {
-            String glyph = new String(Character.toChars(codePoint));
-            String candidate = line + glyph;
-            float length =
-                    Minecraft.getInstance().font.width(Component.literal(candidate).withStyle(FONT))
-                            * size
-                            / 9f;
-            if (!line.isEmpty() && length > w - 24) {
-                lines.add(line);
-                line = glyph;
-            } else line = candidate;
+        try {
+            g.pose().translate(0, 0, 30);
+            g.pose().scale(1.25f, 1.25f, 1);
+            int count = value.codePointCount(0, value.length());
+            int width = Math.min(567, Math.max(151, 23 + 16 * count));
+            int x = 305 - width / 2;
+            fill(g, x, 202, width, 28, 0xffa8a8a8);
+            fill(g, x + 2, 204, width - 4, 24, 0xffa80000);
+            float advance = Math.min(16f, (width - 18f) / count);
+            float left = x + (width - count * advance) / 2;
+            for (int ch : value.codePoints().toArray()) {
+                var letter = new String(Character.toChars(ch));
+                centered(g, letter, Math.round(left), 207, Math.round(advance), 17, 0xffffff57);
+                left += advance;
+            }
+        } finally {
+            g.pose().popPose();
         }
-        if (!line.isEmpty()) lines.add(line);
-        int h = Math.min(height - 12, Math.max(height / 2, 76 + lines.size() * (size + 5)));
-        int y = (height - h) / 2;
-        window(g, "提示", x, y, w, h);
-        for (int row = 0; row < lines.size(); row++)
-            text(g, lines.get(row), x + 12, y + 35 + row * (size + 5), size, BLACK);
-        button(g, "确定", width / 2 - 45, y + h - 34, 90, 28, true);
-        g.pose().popPose();
     }
 
     static void line(GuiGraphics g, int x, int y, int x2, int y2, int color) {

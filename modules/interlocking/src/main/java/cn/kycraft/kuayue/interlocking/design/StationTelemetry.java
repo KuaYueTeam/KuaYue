@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.dispatch.StationObservation.State;
+import cn.kycraft.kuayue.dispatch.StationObservation;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
 
@@ -12,6 +14,14 @@ import java.util.*;
  */
 public final class StationTelemetry {
     private StationTelemetry() {}
+
+    private static State reading(Value value) {
+        return switch (value) {
+            case ON -> State.ON;
+            case OFF -> State.OFF;
+            case UNKNOWN -> State.UNKNOWN;
+        };
+    }
 
     public enum PointPosition {
         NORMAL,
@@ -94,12 +104,17 @@ public final class StationTelemetry {
     public record ZoneIndication(
             String area,
             Set<String> forkIds,
+            String zoneId,
+            Set<String> signals,
+            Set<String> tracks,
             String name,
             Page yzsjPage,
             Page alarmPage,
             Page timer3mPage,
             Page timer30sPage) {
         public ZoneIndication {
+            signals = Set.copyOf(signals);
+            tracks = Set.copyOf(tracks);
             Objects.requireNonNull(area, "area");
             forkIds = StandardPorts.sortedSet(forkIds);
             name = name == null ? "" : name;
@@ -140,7 +155,11 @@ public final class StationTelemetry {
             Set<String> aspects,
             Value valid,
             Value open,
-            boolean online) {
+            boolean online) implements StationObservation.Signal {
+        @Override public State opening() {
+            return online && valid == Value.ON ? reading(open) : State.UNKNOWN;
+        }
+
         public SignalSnapshot {
             Objects.requireNonNull(area, "area");
             Objects.requireNonNull(signalId, "signalId");
@@ -160,13 +179,23 @@ public final class StationTelemetry {
             Value valid,
             Value locked,
             Value unlocking,
-            boolean online) {
+            boolean online) implements StationObservation.Section {
+        @Override public State occupancy() {
+            return online && valid == Value.ON ? reading(occupied) : State.UNKNOWN;
+        }
+
+        @Override public State lock() { return reading(locked); }
+        @Override public State releasing() { return reading(unlocking); }
+
         public SectionSnapshot {
             Objects.requireNonNull(area, "area");
             Objects.requireNonNull(sectionId, "sectionId");
             name = name == null ? sectionId : name;
-            occupied = occupied == null ? Value.UNKNOWN : occupied;
-            valid = valid == null ? Value.UNKNOWN : valid;
+            // 6502 与 CBI 共用同一表示。失联仍保留 online 标记，区段一律按异常占用。
+            if (!online || valid != Value.ON || occupied == null || occupied == Value.UNKNOWN) {
+                occupied = Value.ON;
+                valid = Value.OFF;
+            }
             locked = locked == null ? Value.UNKNOWN : locked;
             unlocking = unlocking == null ? Value.UNKNOWN : unlocking;
         }
@@ -181,13 +210,10 @@ public final class StationTelemetry {
             Value valid,
             Value singleLocked,
             Value sectionLocked,
-            boolean online,
-            boolean inverted) {
-        /** Compatibility for installations whose normal contact denotes physical normal. */
-        public PointSnapshot(String area, String forkId, String name, Set<String> groupForks,
-                PointPosition position, Value valid, Value singleLocked, Value sectionLocked,
-                boolean online) {
-            this(area, forkId, name, groupForks, position, valid, singleLocked, sectionLocked, online, false);
+            boolean online) implements StationObservation.Point {
+        @Override public boolean proves(boolean reverse) {
+            return online && valid == Value.ON
+                    && position == (reverse ? PointPosition.REVERSE : PointPosition.NORMAL);
         }
 
         public PointSnapshot {
@@ -230,12 +256,18 @@ public final class StationTelemetry {
     public record ZoneSnapshot(
             String area,
             Set<String> forkIds,
+            String zoneId,
             String name,
             Value yzsj,
             Value alarm,
             Value timer3m,
             Value timer30s,
             boolean online) {
+        public ZoneSnapshot(String area, Set<String> forks, String name, Value yzsj, Value alarm,
+                            Value longDelay, Value shortDelay, boolean online) {
+            this(area, forks, "", name, yzsj, alarm, longDelay, shortDelay, online);
+        }
+
         public ZoneSnapshot {
             Objects.requireNonNull(area, "area");
             forkIds = StandardPorts.sortedSet(forkIds);
@@ -254,7 +286,8 @@ public final class StationTelemetry {
             List<BlockSnapshot> blocks,
             List<ZoneSnapshot> zones,
             boolean online,
-            Set<String> disconnectedAreas) {
+            Set<String> disconnectedAreas) implements StationObservation {
+
         public StationTelemetrySnapshot {
             signals = signals == null ? List.of() : List.copyOf(signals);
             sections = sections == null ? List.of() : List.copyOf(sections);
@@ -286,8 +319,14 @@ public final class StationTelemetry {
 
         public Optional<ZoneSnapshot> zone(Set<String> forkIds) {
             var target = StandardPorts.sortedSet(forkIds);
-            for (var z : zones) if (z.forkIds().equals(target)) return Optional.of(z);
-            return Optional.empty();
+            var found = zones.stream().filter(z -> z.forkIds().equals(target)).limit(2).toList();
+            return found.size() == 1 ? Optional.of(found.getFirst()) : Optional.empty();
+        }
+
+        /** Select by installation identity, with point membership checked for a changed plan. */
+        public Optional<ZoneSnapshot> zone(StandardPorts.ZonePort port) {
+            return zones.stream().filter(z -> z.area().equals(port.area()) && z.zoneId().equals(port.zoneId())
+                    && z.forkIds().equals(port.forkIds())).findFirst();
         }
     }
 

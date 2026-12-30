@@ -1,0 +1,44 @@
+{
+  "loader": "neoforge:composite",
+  "textures": {
+    "particle": "kuayue:block/hxd3d/hxd3d_pantograph"
+  },
+  "children": {
+    "base": {
+      "parent": "kuayue:block/hxd3d/pantograph/hxd3d_panto_base",
+      "transform": {
+        "translation": [0, -0.5, 0]
+      }
+    },
+    "large_arm": {
+      "parent": "kuayue:block/hxd3d/pantograph/hxd3d_panto_large_arm",
+      "transform": {
+        "translation": [0, -0.25, 0.83125],
+        "origin": [-0.5, -0.5, -0.5],
+        "rotation": [-170.059833, 0, 0]
+      }
+    },
+    "pull_rod": {
+      "parent": "kuayue:block/hxd3d/pantograph/hxd3d_panto_pull_rod",
+      "transform": {
+        "translation": [0, -0.25, 0.28125],
+        "origin": [-0.5, -0.5, -0.5],
+        "rotation": [-170, 0, 0]
+      }
+    },
+    "small_arm": {
+      "parent": "kuayue:block/hxd3d/pantograph/hxd3d_panto_small_arm",
+      "transform": {
+        "translation": [0, -0.0381492, -0.9202155],
+        "origin": [-0.5, -0.5, -0.5],
+        "rotation": [-18.667407, 0, 0]
+      }
+    },
+    "bow_head": {
+      "parent": "kuayue:block/hxd3d/pantograph/hxd3d_panto_bow_head",
+      "transform": {
+        "translation": [0, 0.0152937, 0.8450916]
+      }
+    }
+  }
+}

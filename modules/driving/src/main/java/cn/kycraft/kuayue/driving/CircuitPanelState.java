@@ -16,27 +16,29 @@ public record CircuitPanelState(
         String signalBandHost,
         String status,
         List<Device> devices) {
+    /** One physical row. A connected LKJ can be both bypassable and the carrier frequency target. */
     public record Device(
             UUID id,
             String label,
             boolean bypassed,
             boolean master,
-            boolean source,
-            boolean selected,
-            boolean host) {
-        public Device(
-                UUID id,
-                String label,
-                boolean bypassed,
-                boolean master,
-                boolean source,
-                boolean selected) {
-            this(id, label, bypassed, master, source, selected, false);
-        }
-    }
+            boolean collector,
+            boolean bandTarget,
+            boolean host,
+            boolean connected) {}
 
     public CircuitPanelState {
         devices = List.copyOf(devices);
+    }
+
+    /** A single automatically selected receiver still has its own bypass control. */
+    public boolean offersHostChoice() {
+        return devices.stream().filter(Device::host).limit(2).count() > (hasSignalBand ? 1 : 0);
+    }
+
+    /** The same compact nameplate number appears on the physical module and its controller. */
+    public static String shortHostId(UUID id) {
+        return id.toString().substring(0, 8);
     }
 
     public static CircuitPanelState disconnected() {
@@ -58,9 +60,10 @@ public record CircuitPanelState(
             buffer.writeUtf(device.label(), 128);
             buffer.writeBoolean(device.bypassed());
             buffer.writeBoolean(device.master());
-            buffer.writeBoolean(device.source());
-            buffer.writeBoolean(device.selected());
+            buffer.writeBoolean(device.collector());
+            buffer.writeBoolean(device.bandTarget());
             buffer.writeBoolean(device.host());
+            buffer.writeBoolean(device.connected());
         }
     }
 
@@ -78,6 +81,7 @@ public record CircuitPanelState(
                     new Device(
                             buffer.readUUID(),
                             buffer.readUtf(128),
+                            buffer.readBoolean(),
                             buffer.readBoolean(),
                             buffer.readBoolean(),
                             buffer.readBoolean(),

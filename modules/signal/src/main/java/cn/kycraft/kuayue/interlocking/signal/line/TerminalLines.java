@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal.line;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.signal.SignalModule.*;
 
 import cn.kycraft.kuayue.interlocking.signal.axle.AxleCounter;
@@ -65,9 +67,7 @@ public final class TerminalLines extends SavedData {
         private CompoundTag counter = new CompoundTag();
         private long change;
         private String state = "等待接入";
-        private long confirmed = -1;
         private long lastSample = -1;
-        private List<Long> counts = List.of();
 
         public boolean sampled(long now) {
             if (lastSample >= now) return false;
@@ -96,15 +96,6 @@ public final class TerminalLines extends SavedData {
 
         public CompoundTag counter() {
             return counter.copy();
-        }
-
-        public boolean confirmed(long now) {
-            return confirmed >= 0 && confirmed <= now && now - confirmed < 200;
-        }
-
-        public void consume() {
-            confirmed = -1;
-            counts = List.of();
         }
 
         public void state(String text) {
@@ -155,11 +146,8 @@ public final class TerminalLines extends SavedData {
         cards.clear();
         for (var r : rows.values())
             if (r.card != null) cards.computeIfAbsent(r.card.pair(), k -> new ArrayList<>()).add(r);
-        for (var r : rows.values())
-            if (r.confirmed >= 0 && (peer(r) == null || peer(r) == row)) r.consume();
         invalidatePaths();
         row.state = "等待接入";
-        row.consume();
         row.change = ++generation;
         setDirty();
     }
@@ -224,11 +212,6 @@ public final class TerminalLines extends SavedData {
      * nearest-neighbour search.
      */
     static Boolean trace(Site s, UUID destination, boolean axle) {
-        return trace(s, destination, axle, null);
-    }
-
-    private static Boolean trace(
-            Site s, UUID destination, boolean axle, Map<TrackEdge, List<Double>> vehicles) {
         TrackEdge edge = s.graph.getConnectionsFrom(s.edge.node2).get(s.edge.node1);
         if (edge == null) return null;
         double from = s.gate.getLocationOn(edge);
@@ -243,16 +226,6 @@ public final class TerminalLines extends SavedData {
                 if (d <= from + SurveyRails.EPS || d >= first) continue;
                 first = d;
                 match = p;
-            }
-            if (vehicles != null) {
-                double end = Math.min(first, edge.getLength());
-                for (double pos : vehicles.getOrDefault(edge, List.of()))
-                    if (pos >= from - SurveyRails.EPS && pos <= end + SurveyRails.EPS) return null;
-                var reverse = s.graph.getConnectionsFrom(edge.node2).get(edge.node1);
-                for (double pos : vehicles.getOrDefault(reverse, List.of())) {
-                    double x = edge.getLength() - pos;
-                    if (x >= from - SurveyRails.EPS && x <= end + SurveyRails.EPS) return null;
-                }
             }
             if (match != null) {
                 if (!match.id.equals(destination)) return null;
@@ -277,10 +250,31 @@ public final class TerminalLines extends SavedData {
 
     private record Route(TrackGraph graph, int checksum, int count, UUID peer, boolean valid) {}
 
+    /** Use one scan per field cycle. Never carry a missing or duplicate gate into another cycle. */
+    public Scan scan() { return new Scan(); }
+
+    public final class Scan {
+        private final Map<UUID, Site> sites = new HashMap<>();
+
+        private Scan() {}
+
+        private Site locate(UUID gate) {
+            if (!sites.containsKey(gate)) sites.put(gate, find(gate));
+            return sites.get(gate);
+        }
+
+        public boolean connected(Row a, Row b) { return TerminalLines.this.connected(this, a, b); }
+        public AxleCounter head(Row r) { return TerminalLines.this.head(this, r); }
+    }
+
     public boolean connected(Row r, Row other) {
+        return scan().connected(r, other);
+    }
+
+    private boolean connected(Scan scan, Row r, Row other) {
         if (r == null || other == null || peer(r) != other) return false;
-        var a = find(r.terminal.gate());
-        var b = find(other.terminal.gate());
+        var a = scan.locate(r.terminal.gate());
+        var b = scan.locate(other.terminal.gate());
         if (!valid(a, r) || !valid(b, other) || a.graph != b.graph) return false;
         var graph = a.graph;
         var count = graph.getPoints(STATION_ENTRY.getEdgePoint().getEntry()).size();
@@ -314,8 +308,12 @@ public final class TerminalLines extends SavedData {
     }
 
     public AxleCounter head(Row r) {
+        return scan().head(r);
+    }
+
+    private AxleCounter head(Scan scan, Row r) {
         if (r == null || r.terminal.head() == null) return null;
-        var site = find(r.terminal.gate());
+        var site = scan.locate(r.terminal.gate());
         var id = r.terminal.head().id();
         if (!valid(site, r) || !r.terminal.head().equals(measure(site.graph, id))) return null;
         var graph = site.graph;
@@ -412,40 +410,9 @@ public final class TerminalLines extends SavedData {
         if (level != null) NeoForge.EVENT_BUS.post(new TerminalLinesChangedEvent(level));
     }
 
-    private List<Long> clearCounts(Row r) {
-        var other = peer(r);
-        if (other == null || !connected(r, other)) return List.of();
-        var a = head(r);
-        var b = head(other);
-        if (a == null || b == null) return List.of();
-        var vehicles = new IdentityHashMap<TrackEdge, List<Double>>();
-        for (var train : Create.RAILWAYS.trains.values())
-            train.forEachTravellingPoint(
-                    tp -> {
-                        if (tp.edge != null)
-                            vehicles.computeIfAbsent(tp.edge, k -> new ArrayList<>())
-                                    .add(tp.position);
-                    });
-        if (!Boolean.TRUE.equals(
-                trace(find(r.terminal.gate()), other.terminal.gate(), false, vehicles)))
-            return List.of();
-        return List.of(a.forward(), a.reverse(), b.forward(), b.reverse(), r.change, other.change);
-    }
-
-    boolean confirm(Row r, long now) {
-        r.consume();
-        r.counts = clearCounts(r);
-        if (r.counts.isEmpty()) return false;
-        r.confirmed = now;
-        return true;
-    }
-
-    public boolean unchanged(Row r, long now) {
-        return r.confirmed(now) && !r.counts.isEmpty() && r.counts.equals(clearCounts(r));
-    }
-
     @Override
     public CompoundTag save(CompoundTag root, HolderLookup.Provider provider) {
+        RailwayNbt.stamp(root);
         var list = new ListTag();
         for (var r : rows.values()) {
             var t = SurveyDocumentCodec.terminal(r.terminal);
@@ -462,6 +429,7 @@ public final class TerminalLines extends SavedData {
     }
 
     public static TerminalLines load(CompoundTag root, HolderLookup.Provider provider) {
+        RailwayNbt.check(root);
         var n = new TerminalLines();
         for (var a : root.getList("Rows", Tag.TAG_COMPOUND)) {
             var t = (CompoundTag) a;

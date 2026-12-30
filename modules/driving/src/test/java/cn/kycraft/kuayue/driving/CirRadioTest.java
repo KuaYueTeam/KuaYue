@@ -10,7 +10,6 @@ import net.minecraft.nbt.CompoundTag;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 class CirRadioTest {
@@ -27,6 +26,23 @@ class CirRadioTest {
                 "30200031",
                 10000,
                 body);
+    }
+
+    @Test
+    void repeatingTheCurrentFocusDoesNotWriteTheRadioAgain() {
+        var radio = new CirInstrument(UUID.randomUUID(), null);
+        radio.action(null, "settings", 0);
+        assertTrue(radio.consumePersistenceDirty());
+        var before = radio.save();
+        radio.action(null, "focus", 0);
+        radio.action(null, "focus", -1);
+        assertEquals(before, radio.save());
+        assertFalse(radio.acceptsAction("focus", 0));
+        assertFalse(radio.consumePersistenceDirty());
+        assertTrue(radio.acceptsAction("focus", 1));
+        radio.action(null, "focus", 1);
+        assertFalse(radio.acceptsAction("focus", 1));
+        assertTrue(radio.consumePersistenceDirty());
     }
 
     @Test
@@ -138,41 +154,32 @@ class CirRadioTest {
     }
 
     @Test
-    void malformedOrNullJsonFallsBackToDefaultSessionAndEmptyView() {
+    void radioStateIsVersionedNbtAndMalformedStorageCannotBecomeAnEmptySession() {
         var id = UUID.randomUUID();
-        assertEquals(
-                CirSession.Page.MAIN,
-                CirInstrument.view(new CirInstrument(id, null).snapshot(null)).page());
-
-        var malformedBytes = new CompoundTag();
-        malformedBytes.putByteArray(
-                "RadioSession", "{not-valid-json".getBytes(StandardCharsets.UTF_8));
-        assertEquals(
-                CirSession.Page.MAIN,
-                CirInstrument.view(new CirInstrument(id, malformedBytes).snapshot(null)).page());
-
-        var nullBytes = new CompoundTag();
-        nullBytes.putByteArray("RadioSession", "null".getBytes(StandardCharsets.UTF_8));
-        assertEquals(
-                CirSession.Page.MAIN,
-                CirInstrument.view(new CirInstrument(id, nullBytes).snapshot(null)).page());
-
-        var malformedLegacy = new CompoundTag();
-        malformedLegacy.putString("Session", "{broken");
-        assertEquals(
-                CirSession.Page.MAIN,
-                CirInstrument.view(new CirInstrument(id, malformedLegacy).snapshot(null)).page());
-
+        var radio = new CirInstrument(id,null);
+        radio.action(null,"settings",0);
+        var nbt = radio.save();
+        assertTrue(nbt.contains("RadioSession", net.minecraft.nbt.Tag.TAG_COMPOUND));
+        assertEquals(radio.snapshot(null), new CirInstrument(id,nbt).snapshot(null));
+        nbt.putInt("SchemaVersion",999);
+        {
+            var isolated = new CirInstrument(id,nbt);
+            isolated.action(null,"confirm",0);
+            assertTrue(isolated.radio().isEmpty());
+            assertEquals(nbt, isolated.save());
+            assertEquals(nbt, CirInstrument.disconnected(nbt));
+        }
+        nbt.putInt("SchemaVersion",1);
+        nbt.putString("RadioSession","bad");
+        {
+            var isolated = new CirInstrument(id,nbt);
+            isolated.action(null,"confirm",0);
+            assertTrue(isolated.radio().isEmpty());
+            assertEquals(nbt, isolated.save());
+            assertEquals(nbt, CirInstrument.disconnected(nbt));
+        }
         assertEquals(CirSession.View.empty(), CirInstrument.view(null));
         assertEquals(CirSession.View.empty(), CirInstrument.view(new CompoundTag()));
-
-        var malformedView = new CompoundTag();
-        malformedView.putString("View", "{broken");
-        assertEquals(CirSession.View.empty(), CirInstrument.view(malformedView));
-
-        var nullView = new CompoundTag();
-        nullView.putString("View", "null");
-        assertEquals(CirSession.View.empty(), CirInstrument.view(nullView));
     }
 
     @Test
@@ -205,5 +212,22 @@ class CirRadioTest {
         assertEquals(CirSession.Page.DOCUMENT, afterInput.view().page());
         assertEquals(0, afterInput.view().flags());
         assertTrue(afterInput.view().values().getFirst().isEmpty());
+    }
+
+    @Test
+    void pageTurnsInvalidateOldConfirmationAndTheOnlySignedRecordCanBeReclaimed() {
+        var inbox = new CirInbox();
+        var first = document(1, "正文\n".repeat(20));
+        assertTrue(inbox.store(first));
+        assertTrue(inbox.open(0, 0));
+        String old = inbox.context();
+        inbox.turn(1);
+        assertNotEquals(old, inbox.context());
+        inbox.turn(99);
+        assertEquals(first, inbox.signable());
+        inbox.signed();
+        for (int i = 2; i <= 65; i++) assertTrue(inbox.store(document(i, "命令")));
+        assertFalse(inbox.contains(first.id()));
+        assertFalse(inbox.store(document(66, "不得覆盖未签令")));
     }
 }

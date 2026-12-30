@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
-import static cn.kycraft.kuayue.interlocking.survey.RouteService.Direction.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyDocument.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -34,12 +33,12 @@ class AuditSurveyFixesTest {
                                 new Gate(ra.point(0), true, SignalKind.ENTRY, UUID.randomUUID(), "X"),
                                 new Gate(ra.point(50), false, SignalKind.ENTRY, UUID.randomUUID(), "XF")),
                         Set.of());
-        var routeA = new Route(new RouteService(line, BOTH, 0));
+        var routeA = new Route(new RouteService(line, true, 0));
         routeA.adopted = new RoutePlan();
         routeA.adopted.path = List.of(new Leg("main", 50, 0));
         routeA.adopted.start = new Waypoint(ra.point(50));
         routeA.adopted.end = new Waypoint(ra.point(0));
-        routeA.centres.add(new Located(ra.point(25)));
+        a.centres.add(new Located(ra.point(25)));
         if (withStationMarks) {
             routeA.mileage.add(SurveyFixtures.mark(ra.point(0), 10_000_000));
             routeA.mileage.add(SurveyFixtures.mark(ra.point(50), 10_050_000));
@@ -57,7 +56,7 @@ class AuditSurveyFixesTest {
                                 new Gate(ri.point(250), true, SignalKind.ENTRY, UUID.randomUUID(), "Y")),
                         Set.of());
         if (withManualInterval) {
-            var routeI = new Route(new RouteService(line, BOTH, 0));
+            var routeI = new Route(new RouteService(line, true, 0));
             routeI.adopted = new RoutePlan();
             routeI.adopted.start = new Waypoint(ri.point(50));
             routeI.adopted.end = new Waypoint(ri.point(250));
@@ -76,12 +75,12 @@ class AuditSurveyFixesTest {
                                 new Gate(rb.point(250), true, SignalKind.ENTRY, UUID.randomUUID(), "Y"),
                                 new Gate(rb.point(300), false, SignalKind.ENTRY, UUID.randomUUID(), "YF")),
                         Set.of());
-        var routeB = new Route(new RouteService(line, BOTH, 0));
+        var routeB = new Route(new RouteService(line, true, 0));
         routeB.adopted = new RoutePlan();
         routeB.adopted.path = List.of(new Leg("main", 300, 250));
         routeB.adopted.start = new Waypoint(rb.point(300));
         routeB.adopted.end = new Waypoint(rb.point(250));
-        routeB.centres.add(new Located(rb.point(275)));
+        b.centres.add(new Located(rb.point(275)));
         b.routes.add(routeB);
 
         return List.of(a, interval, b);
@@ -106,12 +105,12 @@ class AuditSurveyFixesTest {
                                 new Gate(ra.point(0), true, SignalKind.ENTRY, UUID.randomUUID(), "P"),
                                 new Gate(ra.point(50), false, SignalKind.ENTRY, UUID.randomUUID(), "PF")),
                         Set.of());
-        var routeA = new Route(new RouteService(otherLine, DOWN, 0));
+        var routeA = new Route(new RouteService(otherLine, false, 0));
         routeA.adopted = new RoutePlan();
         routeA.adopted.start = new Waypoint(ra.point(0));
         routeA.adopted.end = new Waypoint(ra.point(50));
         routeA.adopted.path = List.of(new Leg("other_main", 0, 50));
-        routeA.centres.add(new Located(ra.point(25)));
+        a.centres.add(new Located(ra.point(25)));
         a.routes.add(routeA);
 
         var interval = SurveyFixtures.document(otherLine);
@@ -150,12 +149,12 @@ class AuditSurveyFixesTest {
                                 new Gate(rb.point(150), true, SignalKind.ENTRY, UUID.randomUUID(), "Q"),
                                 new Gate(rb.point(200), false, SignalKind.ENTRY, UUID.randomUUID(), "QF")),
                         Set.of());
-        var routeB = new Route(new RouteService(otherLine, DOWN, 0));
+        var routeB = new Route(new RouteService(otherLine, false, 0));
         routeB.adopted = new RoutePlan();
         routeB.adopted.start = new Waypoint(rb.point(150));
         routeB.adopted.end = new Waypoint(rb.point(200));
         routeB.adopted.path = List.of(new Leg("other_main", 150, 200));
-        routeB.centres.add(new Located(rb.point(175)));
+        b.centres.add(new Located(rb.point(175)));
         b.routes.add(routeB);
 
         return List.of(a, interval, b);
@@ -215,11 +214,11 @@ class AuditSurveyFixesTest {
         var unorientedDocs = singleTrackCorridor(line, false, true);
         var a = unorientedDocs.get(0);
         var b = unorientedDocs.get(2);
-        a.routes.getFirst().service = new RouteService(line, DOWN, 0);
+        a.routes.getFirst().service = new RouteService(line, false, 0);
         a.routes.getFirst().adopted.start = new Waypoint(a.map.rails.getFirst().point(0));
         a.routes.getFirst().adopted.end = new Waypoint(a.map.rails.getFirst().point(50));
         a.routes.getFirst().adopted.path = List.of(new Leg("main", 0, 50));
-        b.routes.getFirst().service = new RouteService(line, DOWN, 0);
+        b.routes.getFirst().service = new RouteService(line, false, 0);
         b.routes.getFirst().adopted.start = new Waypoint(b.map.rails.getFirst().point(250));
         b.routes.getFirst().adopted.end = new Waypoint(b.map.rails.getFirst().point(300));
         b.routes.getFirst().adopted.path = List.of(new Leg("main", 250, 300));
@@ -270,13 +269,13 @@ class AuditSurveyFixesTest {
             iv.routes.add(route);
 
             var parts = SavedIntervalRoutes.parts(docs);
-            for (var dir : List.of(DOWN, UP)) {
+            for (int dir : List.of(1, -1)) {
                 var part =
                         parts.stream()
                                 .filter(
                                         p ->
                                                 p.document().stationId() == null
-                                                        && p.source().service().direction() == dir)
+                                                        && p.source().sign() == dir)
                                 .findFirst()
                                 .orElseThrow();
                 var reading = SurveyRoutes.mileage(part.document(), part.source()).at(100);
@@ -311,17 +310,21 @@ class AuditSurveyFixesTest {
         var branch =
                 new Rail(
                         "a2g", "e0", "e1", 0, 75, List.of(new Vec3(0, 0, 5), new Vec3(75, 0, 5)));
+        var returning = new Rail("a3g", "e2", "e3", 0, 75,
+                List.of(new Vec3(0, 0, 10), new Vec3(75, 0, 10)));
         doc.map =
                 new SurveyRails(
-                        List.of(main, branch),
+                        List.of(main, branch, returning),
                         List.of(
                                 new Gate(main.point(0), true, SignalKind.ENTRY),
                                 new Gate(main.point(75), false, SignalKind.ENTRY),
                                 new Gate(branch.point(0), true, SignalKind.ENTRY),
-                                new Gate(branch.point(75), false, SignalKind.ENTRY)),
+                                new Gate(branch.point(75), false, SignalKind.ENTRY),
+                                new Gate(returning.point(0), true, SignalKind.ENTRY),
+                                new Gate(returning.point(75), false, SignalKind.ENTRY)),
                         Set.of());
 
-        var both = new Route(new RouteService(line, BOTH, 0));
+        var both = new Route(new RouteService(line, true, 0));
         both.adopted = new RoutePlan();
         both.adopted.start = new Waypoint(main.point(0));
         both.adopted.end = new Waypoint(main.point(75));
@@ -330,7 +333,7 @@ class AuditSurveyFixesTest {
         both.mileage.add(SurveyFixtures.mark(main.point(75), 10_105_000));
 
         // Place DOWN route before BOTH route to ensure reference remapping is order-independent.
-        var down = new Route(new RouteService(line, DOWN, 1));
+        var down = new Route(new RouteService(line, false, 1));
         down.adopted = new RoutePlan();
         down.adopted.start = new Waypoint(branch.point(0));
         down.adopted.end = new Waypoint(branch.point(75));
@@ -341,18 +344,22 @@ class AuditSurveyFixesTest {
         refDown.source.point = main.point(30);
         refDown.source.visit = both.id;
         down.references.add(refDown);
+        down.mileage.add(SurveyFixtures.mark(branch.point(50), 10_080_000));
+        down.mileage.add(SurveyFixtures.mark(branch.point(75), 10_105_000));
 
-        var up = new Route(new RouteService(line, UP, 1));
+        var up = new Route(new RouteService(line, false, 1));
         up.adopted = new RoutePlan();
-        up.adopted.start = new Waypoint(branch.point(75));
-        up.adopted.end = new Waypoint(branch.point(0));
-        up.adopted.path = List.of(new Leg("a2g", 75, 0));
+        up.adopted.start = new Waypoint(returning.point(75));
+        up.adopted.end = new Waypoint(returning.point(0));
+        up.adopted.path = List.of(new Leg("a3g", 75, 0));
         var refUp = new MileageReference();
-        refUp.point = branch.point(30);
+        refUp.point = returning.point(30);
         refUp.source = new MileageSource();
         refUp.source.point = main.point(30);
         refUp.source.visit = both.id;
         up.references.add(refUp);
+        up.mileage.add(SurveyFixtures.mark(returning.point(0), 10_030_000));
+        up.mileage.add(SurveyFixtures.mark(returning.point(20), 10_050_000));
 
         doc.routes.addAll(List.of(down, up, both));
         double downOffset = offsets(down.path(), refDown.point).getFirst();
@@ -366,9 +373,9 @@ class AuditSurveyFixesTest {
         var projUp =
                 proj.routes.stream().filter(r -> r.id.equals(up.id)).findFirst().orElseThrow();
         assertEquals(
-                RouteMileage.derivedId(both.id, DOWN), projDown.references.getFirst().source.visit);
+                RouteMileage.derivedId(both.id, 1), projDown.references.getFirst().source.visit);
         assertEquals(
-                RouteMileage.derivedId(both.id, UP), projUp.references.getFirst().source.visit);
+                RouteMileage.derivedId(both.id, -1), projUp.references.getFirst().source.visit);
         assertTrue(
                 proj.routes.stream()
                         .anyMatch(r -> r.id.equals(projDown.references.getFirst().source.visit)));
@@ -404,12 +411,12 @@ class AuditSurveyFixesTest {
     void surveyDocumentCodecBumpsVersionAndRejectsVersion4Cleanly() {
         var doc = new SurveyDocument();
         var encoded = SurveyDocumentCodec.encode(doc);
-        assertEquals(5, SurveyDocumentCodec.VERSION);
-        assertEquals(5, encoded.getInt("Version"));
+        assertEquals(6, SurveyDocumentCodec.VERSION);
+        assertEquals(6, encoded.getInt("SchemaVersion"));
         assertEquals(doc, SurveyDocumentCodec.decode(encoded));
 
         var legacyV4 = new CompoundTag();
-        legacyV4.putInt("Version", 4);
+        legacyV4.putInt("SchemaVersion", 4);
         var visits = new ListTag();
         var legacyRoute = new CompoundTag();
         legacyRoute.putUUID("Id", UUID.randomUUID());
@@ -495,12 +502,9 @@ class AuditSurveyFixesTest {
             assertNotEquals(gateBId, gate.id());
             assertTrue(gate.number().startsWith("界"));
             assertNull(gate.configuration());
-            assertNotNull(gate.terminal(), "stripped anonymous boundary cut anchor must be kept");
-            assertEquals(expectedTermIds.get(gate.point().key()), gate.terminal().id());
-            assertEquals(gate.id(), gate.terminal().gate());
-            assertNull(gate.terminal().head());
-            assertFalse(gate.terminal().intoPositive());
-            assertEquals("", gate.terminal().directionName());
+            assertNull(gate.terminal(), "an interval cannot retain the station terminal");
+            assertEquals(gate.cutId(), gate.id());
+            assertNotEquals(expectedTermIds.get(gate.point().key()), gate.id());
         }
 
         // Inward station equipment remains intact.
@@ -585,7 +589,7 @@ class AuditSurveyFixesTest {
         stA.map = new SurveyRails(List.of(refStA), List.of(
                 new Gate(refStA.point(0), true, SignalKind.ENTRY, UUID.randomUUID(), "X"),
                 new Gate(refStA.point(50), false, SignalKind.ENTRY, UUID.randomUUID(), "XF")), Set.of());
-        var rA = new Route(new RouteService(refLine, BOTH, 0));
+        var rA = new Route(new RouteService(refLine, true, 0));
         rA.adopted = new RoutePlan();
         rA.adopted.start = new Waypoint(refStA.point(0));
         rA.adopted.end = new Waypoint(refStA.point(50));
@@ -599,7 +603,7 @@ class AuditSurveyFixesTest {
         ivConflict.map = new SurveyRails(List.of(refIv1), List.of(
                 new Gate(refIv1.point(0), false, SignalKind.ENTRY, UUID.randomUUID(), "XF"),
                 new Gate(refIv1.point(200), true, SignalKind.ENTRY, UUID.randomUUID(), "Y")), Set.of());
-        var ann = new Route(new RouteService(refLine, BOTH, 0));
+        var ann = new Route(new RouteService(refLine, true, 0));
         ann.mileage.addAll(List.of(
                 SurveyFixtures.mark(refIv1.point(20), 20_070_000),
                 SurveyFixtures.mark(refIv1.point(80), 20_999_000),
@@ -618,7 +622,7 @@ class AuditSurveyFixesTest {
         stB.map = new SurveyRails(List.of(refStB), List.of(
                 new Gate(refStB.point(0), true, SignalKind.ENTRY, UUID.randomUUID(), "Y"),
                 new Gate(refStB.point(50), false, SignalKind.ENTRY, UUID.randomUUID(), "YF")), Set.of());
-        var rB = new Route(new RouteService(refLine, BOTH, 0));
+        var rB = new Route(new RouteService(refLine, true, 0));
         rB.adopted = new RoutePlan();
         rB.adopted.start = new Waypoint(refStB.point(0));
         rB.adopted.end = new Waypoint(refStB.point(50));
@@ -665,7 +669,7 @@ class AuditSurveyFixesTest {
         iv2.map = new SurveyRails(List.of(r2), List.of(
                 new Gate(r2.point(250), true, SignalKind.ENTRY, UUID.randomUUID(), "Y")), List.of(),
                 Set.of(), Map.of(), List.of(r2.point(150)));
-        var chainMark = new Route(new RouteService(chainLine, BOTH, 0));
+        var chainMark = new Route(new RouteService(chainLine, true, 0));
         chainMark.mileage.add(SurveyFixtures.mark(r2.point(200), 10_200_000));
         iv2.routes.add(chainMark);
         chain.set(1, iv1);
@@ -685,7 +689,7 @@ class AuditSurveyFixesTest {
         gates.add(new Gate(extraRail.point(0), false, SignalKind.ENTRY, UUID.randomUUID(), "I0"));
         gates.add(new Gate(extraRail.point(100), true, SignalKind.ENTRY, UUID.randomUUID(), "I1"));
         mixedIv.map = new SurveyRails(rails, gates, Set.of());
-        var isoRoute = new Route(new RouteService(line, BOTH, 0));
+        var isoRoute = new Route(new RouteService(line, true, 0));
         isoRoute.mileage.add(SurveyFixtures.mark(extraRail.point(50), 99_000_000));
         mixedIv.routes.add(isoRoute);
         var mixedProblems = RouteMileage.orientAll(mixedDocs).routeProblems();
@@ -696,11 +700,100 @@ class AuditSurveyFixesTest {
         UUID soloLine = UUID.randomUUID();
         var solo = singleTrackCorridor(soloLine, false, false);
         var soloIv = solo.get(1);
-        var soloRoute = new Route(new RouteService(soloLine, BOTH, 0));
+        var soloRoute = new Route(new RouteService(soloLine, true, 0));
         soloRoute.mileage.add(SurveyFixtures.mark(soloIv.map.rails.getFirst().point(150), 10_170_000));
         soloIv.routes.add(soloRoute);
         assertEquals(
                 RouteMileage.MISSING_BOTH_MARKS,
                 RouteMileage.orientAll(solo).routeProblems().get(soloRoute.id));
+    }
+
+    @Test
+    void aNoticeCanUseAnIsolatedIntervalButCannotRestoreARejectedLine() {
+        var line = UUID.randomUUID();
+        var docs = singleTrackCorridor(line, true, true);
+        var interval = docs.get(1);
+        var rail = interval.map.rails.getFirst();
+        var manual = interval.routes.getFirst();
+        manual.service = new RouteService(line, false, 0);
+        manual.mileage.add(SurveyFixtures.mark(rail.point(60), 10_060_000));
+        manual.mileage.add(SurveyFixtures.mark(rail.point(180), 10_180_000));
+        var solo = SurveySnapshots.forNotices(List.of(interval));
+        assertEquals(1, solo.size());
+        assertEquals(Optional.of(Set.of()), solo.getFirst().successors());
+        manual.mileage.add(SurveyFixtures.mark(rail.point(100), 10_800_000));
+        assertTrue(RouteMileage.orientAll(docs).result(interval, manual).conflict());
+        var charts = SurveySnapshots.forNotices(docs);
+        assertFalse(charts.stream().anyMatch(p -> p.document().stationId() == null
+                && p.source().sign() > 0));
+        assertTrue(charts.stream().anyMatch(p -> p.document().stationId() == null
+                && p.source().sign() < 0));
+        assertTrue(SurveySnapshots.forNotices(List.of(interval)).isEmpty());
+    }
+
+    @Test
+    void separatelyMonotoneScansCannotProduceAnInconsistentInterval() {
+        var docs = new ArrayList<>(singleTrackCorridor(UUID.randomUUID(), true, false));
+        var left = docs.get(1);
+        var right = left.copy();
+        right.id = UUID.randomUUID();
+        docs.add(right);
+        var m = left.map.rails.getFirst();
+        var a = new SurveyDocument.Route(new RouteService(left.lines.getFirst().id(), true, 0));
+        var b = new SurveyDocument.Route(a.service);
+        a.mileage.add(SurveyFixtures.mark(m.point(60), 10_060_000));
+        a.mileage.add(SurveyFixtures.mark(m.point(110), 10_800_000));
+        b.mileage.add(SurveyFixtures.mark(m.point(160), 10_160_000));
+        b.mileage.add(SurveyFixtures.mark(m.point(230), 10_230_000));
+        left.routes.add(a);
+        right.routes.add(b);
+        assertTrue(RouteMileage.orientAll(docs).routeProblems().isEmpty());
+        var error = assertThrows(IllegalArgumentException.class, () -> SavedIntervalRoutes.parts(docs));
+        assertTrue(error.getMessage().contains(RouteMileage.CONFLICT_NON_MONOTONIC));
+    }
+
+    @Test
+    void calibratedMainLinesCheckBothSidesOfTheSameCutRegardlessOfAtlasOrder() {
+        for (boolean stationIncreasing : List.of(true, false)) {
+            var docs = singleTrackCorridor(UUID.randomUUID(), true, true);
+            var a = docs.getFirst();
+            var b = docs.get(1);
+            var ra = a.routes.getFirst();
+            var rb = b.routes.getFirst();
+            if (!stationIncreasing) {
+                for (var mark : ra.mileage) mark.millimetres = 21_000_000 - mark.millimetres;
+            }
+            var rail = b.map.rails.getFirst();
+            rb.mileage.add(SurveyFixtures.mark(rail.point(60), stationIncreasing ? 10_080_000 : 10_050_000));
+            rb.mileage.add(SurveyFixtures.mark(rail.point(90), stationIncreasing ? 10_050_000 : 10_080_000));
+            for (var pair : List.of(List.of(a, b), List.of(b, a))) {
+                var result = RouteMileage.orientAll(pair);
+                assertEquals(RouteMileage.CONFLICT_NEIGHBOR, result.routeProblems().get(ra.id));
+                assertEquals(RouteMileage.CONFLICT_NEIGHBOR, result.routeProblems().get(rb.id));
+                assertTrue(result.result(a, ra).conflict());
+                assertTrue(result.result(b, rb).conflict());
+                assertTrue(SurveySnapshots.resolved(pair).isEmpty());
+            }
+            // A separately numbered passage cannot contradict this passage.
+            rb.service = new RouteService(ra.service.line(), true, 1);
+            assertTrue(RouteMileage.orientAll(List.of(a, b)).routeProblems().isEmpty());
+            rb.service = ra.service;
+            for (var mark : rb.mileage) mark.millimetres = 30_000_000 - mark.millimetres;
+            assertTrue(RouteMileage.orientAll(List.of(a, b)).routeProblems().isEmpty());
+            assertEquals(50, rb.adopted.start.point.at());
+        }
+    }
+
+    @Test
+    void opposingStationCalibrationsConflictAcrossAnUnmarkedInterval() {
+        var docs = singleTrackCorridor(UUID.randomUUID(), true, false);
+        var b = docs.getLast();
+        var rail = b.map.rails.getFirst();
+        var route = b.routes.getFirst();
+        route.mileage.add(SurveyFixtures.mark(rail.point(250), 12_000_000));
+        route.mileage.add(SurveyFixtures.mark(rail.point(300), 11_950_000));
+        var result = RouteMileage.orientAll(docs);
+        assertTrue(result.result(b, route).conflict());
+        assertTrue(result.result(docs.getFirst(), docs.getFirst().routes.getFirst()).conflict());
     }
 }

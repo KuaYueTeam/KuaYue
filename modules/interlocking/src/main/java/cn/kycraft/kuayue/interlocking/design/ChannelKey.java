@@ -28,7 +28,31 @@ public record ChannelKey(String dimension, String boundary, String slot, LocalPo
         ASP_LU,
         ASP_L,
         ASP_OPEN,
-        DIR;
+        DIR,
+        LQ_REST,
+        NEXT_OPEN,
+        NEXT_ADVANCE,
+        CLEAR2,
+        CLEAR3,
+        FAJ,
+        FSJ,
+        KXJ,
+        RECEIVE,
+        SEND,
+        SUPERVISION,
+        ALLOW_CHANGE,
+        TOTAL_AUX,
+        RECEIVE_AUX,
+        SEND_AUX;
+
+        /** Entry signal repeater members, identical for relay and computer stations. */
+        public String indication() {
+            return switch (this) {
+                case ASP_OPEN -> "开放";
+                case ASP_H, ASP_HB, ASP_U, ASP_UU, ASP_UUS, ASP_LU, ASP_L -> "显示 " + name().substring(4);
+                default -> "";
+            };
+        }
 
         public boolean isLineSide() {
             return switch (this) {
@@ -46,7 +70,9 @@ public record ChannelKey(String dimension, String boundary, String slot, LocalPo
                         ASP_LU,
                         ASP_L,
                         ASP_OPEN,
-                        DIR -> true;
+                        DIR, LQ_REST, NEXT_OPEN, NEXT_ADVANCE, CLEAR2, CLEAR3,
+                        FAJ, FSJ, KXJ, RECEIVE, SEND, SUPERVISION, ALLOW_CHANGE,
+                        TOTAL_AUX, RECEIVE_AUX, SEND_AUX -> true;
                 default -> false;
             };
         }

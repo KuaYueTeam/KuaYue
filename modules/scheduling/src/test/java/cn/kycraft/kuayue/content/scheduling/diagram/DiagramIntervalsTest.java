@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling.diagram;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.content.scheduling.diagram.Timetable.*;
 import static cn.kycraft.kuayue.content.scheduling.diagram.TrainPlannerTest.*;
 
@@ -39,7 +41,7 @@ class DiagramIntervalsTest {
     }
 
     @Test
-    void oldInputsInRealSecondsAndNewOnesRoundTripWithoutRescaling() {
+    void railwaySecondsUseVersionedNbtWithoutRescaling() {
         var job =
                 new Job(
                         "2026-12-31",
@@ -56,20 +58,12 @@ class DiagramIntervalsTest {
         var w =
                 new DiagramFile.Workspace(
                         "test", List.of(result.routes().getFirst().line()), result, "");
-        var json = new String(DiagramFile.encode(w), java.nio.charset.StandardCharsets.UTF_8);
-        assertFalse(json.contains("\"opposing\""));
-        assertFalse(json.contains("\"shared\""));
-        // A previous worksheet stored both inferred sharing and a fourth minimum interval.
-        json =
-                json.replace("\"downMetres\":", "\"shared\":true,\"downMetres\":")
-                        .replace("\"platform\":", "\"opposing\":60,\"platform\":");
-        for (int value : List.of(0, 15, 16, 30, 50, 60, 90, 105, 120)) {
-            json =
-                    json.replace(
-                            "{\"railwaySeconds\":" + (value * 72) + "}", Integer.toString(value));
-        }
-        assertFalse(json.contains("railwaySeconds"));
-        var original = DiagramFile.decode(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var bytes = DiagramFile.encode(w);
+        var tag = RailwayNbt.read(bytes);
+        assertEquals(1, tag.getInt("SchemaVersion"));
+        assertTrue(tag.getCompound("Data").contains("saved"));
+        assertThrows(IllegalArgumentException.class, () -> DiagramFile.decode("{}".getBytes()));
+        var original = DiagramFile.decode(bytes);
         assertEquals(
                 8640,
                 original.saved().job().trains().getFirst().stops().get(1).dwell().railwaySeconds());

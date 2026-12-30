@@ -29,6 +29,14 @@ public record SignalConfiguration(
         this(columns, highPost, alignTop, lift, yaw, false);
     }
 
+    /** Electrical fit ignores mast height, tilt, yaw, and cosmetic spacing. */
+    public boolean sameInstallation(SignalConfiguration other) {
+        return other != null && division == other.division && indicator == other.indicator
+                && (columns.equals(other.columns)
+                || columns.stream().flatMap(c -> c.lamps().stream()).toList()
+                        .equals(other.columns.stream().flatMap(c -> c.lamps().stream()).toList()));
+    }
+
     public SignalConfiguration withDivision(boolean value) {
         return new SignalConfiguration(columns, highPost, alignTop, lift, yaw, value, indicator);
     }
@@ -98,7 +106,8 @@ public record SignalConfiguration(
 
         public Column {
             lamps = List.copyOf(lamps);
-            breaks = Set.copyOf(breaks);
+            // Housing boundaries follow the order of the lamps, including in saved survey comparisons.
+            breaks = Collections.unmodifiableSortedSet(new TreeSet<>(breaks));
             if (lamps.isEmpty() || lamps.size() > MAX_LAMPS)
                 throw new IllegalArgumentException("每柱需要 1—8 个灯位");
             for (int i : breaks)
@@ -177,8 +186,8 @@ public record SignalConfiguration(
     }
 
     /**
-     * 第一项为默认灯型。按闭塞制式和用途标注适用范围，不能由灯位数推断显示制式。 对照普速《技规》415–419、426 条和高速《技规》66、70、469–475 条，见
-     * SIGNAL-PLAN-LAYOUTS.md。
+     * 第一项为默认灯型。按闭塞制式和用途标注适用范围，不能由灯位数推断显示制式。
+     * 普速《技规》第 415–419、426 条的图示与游戏模型对应关系见 docs/survey-workspace.md。
      */
     public enum Preset {
         ENTRY("进站", new Template("五灯位高柱进站（含引导）", true, "U1 L | H U2 | B")),

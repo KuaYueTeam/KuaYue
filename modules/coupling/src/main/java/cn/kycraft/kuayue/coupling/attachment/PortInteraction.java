@@ -111,6 +111,10 @@ public final class PortInteraction extends MovingInteractionBehaviour {
     }
 
     static boolean operate(Player user, SocketHit hit) {
+        return operate(user, hit, user.isShiftKeyDown());
+    }
+
+    static boolean operate(Player user, SocketHit hit, boolean detach) {
         if (!(user instanceof ServerPlayer player)
                 || hit == null
                 || !hit.canUse(player)
@@ -128,24 +132,42 @@ public final class PortInteraction extends MovingInteractionBehaviour {
                         LinkMotion.SELECT);
         var selected = PENDING.get(player);
         var source = selected == null ? null : selected.resolve(player);
-        if (selected != null
-                && (source == null
-                        || source.port().id().equals(port.id())
-                        || hose && player.isShiftKeyDown())) {
+        if (selected != null && (source == null || source.port().id().equals(port.id()) || detach)) {
             PENDING.remove(player);
             send(player, selected.motion, LinkMotion.CANCEL);
-            if (source != null && !player.isShiftKeyDown()) return message(player, "cancel");
+            if (source != null && !detach) return message(player, "cancel");
             source = null;
         }
 
-        if (hose && player.isShiftKeyDown() && !cable) {
+        if (busy(player, port)) return message(player, "busy");
+        if (detach) {
+            if (port.mate() == null) return message(player, "cancel");
+            var peer = hit.peer();
+            if (peer == null || !port.coupled(peer.port())) return message(player, "missing");
+            int refundCount =
+                    port.drainRefundableCables() + peer.port().drainRefundableCables();
+            port.toggle(peer.port());
+            for (int r = 0; r < refundCount; r++) {
+                player.getInventory()
+                        .placeItemBackInInventory(new ItemStack(EndFittings.CABLE.get()));
+            }
+            peer.changed();
+            hit.changed();
+            sound(hit, SoundEvents.CHAIN_BREAK, 1.2f);
+        } else if (source == null && hose && !cable && (hit.valveHandle() || port.mate() != null)) {
             port.toggleValve();
             hit.changed();
             sound(hit, SoundEvents.LEVER_CLICK, port.open() ? 1.2f : .8f);
         } else if (source != null) {
-            if (!source.fits(hit) || busy(player, port)) {
+            if (!source.fits(hit)) {
                 feedback(player, hit, false);
                 return message(player, "missing");
+            }
+            int priorRefunds =
+                    source.port().takePendingRefundCables() + port.takePendingRefundCables();
+            for (int r = 0; r < priorRefunds; r++) {
+                player.getInventory()
+                        .placeItemBackInInventory(new ItemStack(EndFittings.CABLE.get()));
             }
             if (cable) {
                 source.port().installCable(port, !player.isCreative());
@@ -157,20 +179,8 @@ public final class PortInteraction extends MovingInteractionBehaviour {
             send(player, selected.motion, LinkMotion.JOIN);
             feedback(player, hit, source.port().line().equals(port.line()));
             sound(hit, SoundEvents.CHAIN_PLACE, 1.35f);
-        } else if (busy(player, port)) {
-            return message(player, "busy");
         } else if (port.mate() != null) {
-            var peer = hit.peer();
-            if (peer == null || !port.coupled(peer.port())) return message(player, "missing");
-            if (cable) return message(player, "occupied");
-            boolean refund = port.takeCable() | peer.port().takeCable();
-            port.toggle(peer.port());
-            if (refund)
-                player.getInventory()
-                        .placeItemBackInInventory(new ItemStack(EndFittings.CABLE.get()));
-            peer.changed();
-            hit.changed();
-            sound(hit, SoundEvents.CHAIN_BREAK, 1.2f);
+            return message(player, "occupied");
         } else if (!hose && (!cable || !port.exposed())) {
             port.toggleLid();
             hit.changed();
@@ -215,10 +225,15 @@ public final class PortInteraction extends MovingInteractionBehaviour {
     }
 
     public static void update(AbstractContraptionEntity entity, CarriagePorts.Mount fitting) {
-        if (fitting.socket() != null
-                || entity == null
-                || entity.level().isClientSide
-                || entity.getContraption() == null) return;
+        if (entity == null || entity.level().isClientSide || entity.getContraption() == null) {
+            return;
+        }
+        if (fitting.port().pendingRefundCables() > 0
+                && entity instanceof CarriageContraptionEntity cce
+                && cce.getContraption() instanceof com.simibubi.create.content.trains.entity.CarriageContraption cc) {
+            FittingPlacement.settlePendingCables(cce, cc.getAssemblyDirection(), fitting);
+        }
+        if (fitting.socket() != null) return;
         var info = entity.getContraption().getBlocks().get(fitting.pos());
         if (info == null || !(info.state().getBlock() instanceof EndFittingBlock)) return;
         var tag = info.nbt() == null ? new net.minecraft.nbt.CompoundTag() : info.nbt().copy();

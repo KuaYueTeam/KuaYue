@@ -10,7 +10,7 @@ import cn.kycraft.kuayue.interlocking.design.StationTelemetry.SectionSnapshot;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.SignalSnapshot;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.StationTelemetrySnapshot;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.ZoneSnapshot;
-import cn.kycraft.kuayue.interlocking.dispatch.StationMonitor;
+import cn.kycraft.kuayue.dispatch.StationMonitor;
 
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 
@@ -42,6 +42,8 @@ public final class CbiOperatorPackets {
         PRESS,
         LATCH,
         COMBO,
+        SEAL_CONFIRM,
+        SEAL_CANCEL,
         REPORT_TRAIN;
 
         StationMonitor.Query query() {
@@ -75,8 +77,8 @@ public final class CbiOperatorPackets {
                                     b.writeVarInt(r.menu);
                                     b.writeEnum(r.op);
                                     b.writeLong(r.revision);
-                                    b.writeUtf(r.arg1 == null ? "" : r.arg1, 256);
-                                    b.writeUtf(r.arg2 == null ? "" : r.arg2, 256);
+                                    b.writeUtf(r.arg1 == null ? "" : r.arg1, 1024);
+                                    b.writeUtf(r.arg2 == null ? "" : r.arg2, 1024);
                                     b.writeBoolean(r.flag);
                                 },
                                 b ->
@@ -84,8 +86,8 @@ public final class CbiOperatorPackets {
                                                 b.readVarInt(),
                                                 b.readEnum(Op.class),
                                                 b.readLong(),
-                                                b.readUtf(256),
-                                                b.readUtf(256),
+                                                b.readUtf(1024),
+                                                b.readUtf(1024),
                                                 b.readBoolean())),
                         (r, c) ->
                                 c.enqueueWork(
@@ -173,7 +175,6 @@ public final class CbiOperatorPackets {
             pt.putString("SingleLocked", p.singleLocked().name());
             pt.putString("SectionLocked", p.sectionLocked().name());
             pt.putBoolean("Online", p.online());
-            pt.putBoolean("Inverted", p.inverted());
             pts.add(pt);
         }
         tag.put("Points", pts);
@@ -200,6 +201,7 @@ public final class CbiOperatorPackets {
         for (var z : snap.zones()) {
             var zt = new CompoundTag();
             zt.putString("Area", z.area());
+            zt.putString("Zone", z.zoneId());
             zt.put("Forks", stringList(z.forkIds()));
             zt.putString("Name", z.name());
             zt.putString("Yzsj", z.yzsj().name());
@@ -264,7 +266,7 @@ public final class CbiOperatorPackets {
                             readValue(pt.getString("Valid")),
                             readValue(pt.getString("SingleLocked")),
                             readValue(pt.getString("SectionLocked")),
-                            pt.getBoolean("Online"), pt.getBoolean("Inverted")));
+                            pt.getBoolean("Online")));
         }
 
         var blks = new ArrayList<BlockSnapshot>();
@@ -293,7 +295,7 @@ public final class CbiOperatorPackets {
                     new ZoneSnapshot(
                             zt.getString("Area"),
                             readStringSet(zt.getList("Forks", Tag.TAG_STRING)),
-                            zt.getString("Name"),
+                            zt.getString("Zone"), zt.getString("Name"),
                             readValue(zt.getString("Yzsj")),
                             readValue(zt.getString("Alarm")),
                             readValue(zt.getString("T3m")),

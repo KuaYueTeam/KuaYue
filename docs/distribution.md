@@ -1,8 +1,26 @@
 # 构建与分发
 
-正式模组由 `distribution` 项目装配。`core`、`signal`、`interlocking`、`driving`、`train-parts`、`scheduling`、`ui`、`tech-tree`、`signage`、`coupling`、`update` 和 `provisions` 是库项目，使用同一模组身份。
+正式模组由 `distribution` 项目装配。`core`、`dispatch`、`radio`、`signal`、`interlocking`、`driving`、`train-parts`、`scheduling`、`ui`、`tech-tree`、`signage`、`coupling`、`update` 和 `provisions` 是库项目，使用同一模组身份。
+
+`dispatch` 提供站场只读表示接口和 DMIS 车次跟踪、车次窗与日志。`interlocking` 从测绘生成站场拓扑并提供现场表示，`scheduling` 处理计划、车站接班、报点和无线业务。`radio` 提供站端与车载共用的 GSM-R 网络及设备。信号外观归 `signal`。
 
 `distribution/build.gradle` 显式声明发行组成，负责 NeoForge 入口、启动顺序、开发运行、模组元数据、资源合并及发布。`contentTesting` 和 GameTest 夹具仅加入相应开发运行。
+
+## 铁路资料和现场回归
+
+联锁工程、组合模板、测绘图、CBI 计划和操表画面、运行图、车型库、LKJ 资料及调度中心存档都用二进制 NBT。版本键为整数 `SchemaVersion`，按各自的格式检查。组合模板文件和联锁工程文件使用压缩 NBT。操表画面和运行图发布包保留 `.cbi_screen` 与 `.ky_timetable` 专用扩展名。随模组分发的内置组合定义仍由资源加载器读取。
+
+本轮没有旧文件转换程序。请在独立存档验证，旧存档须先备份。已有世界中的不匹配记录可能被游戏当成未加载的数据，之后保存世界会覆盖原件。CIR 和 LKJ 的不可读主机资料在设备侧保留，不参与正常业务。
+
+在仓库根目录运行 `bash .github/ci/rail_game_tests.sh`，脚本会在独立测试世界中依次启动联锁和车载测试，检查必测项结果及清河、驾驶台场景记录。两套 CI 工作流都保留 `distribution/build/rail-game-tests/` 下的日志和逐拍记录。手动运行单组时可传入 `-PkuayueGameTestFolder=目录名`，目录位于 `distribution/build/` 下。
+
+## 移除铁路扩展前备份世界
+
+保留 Create 和 Lattice 时，打开已有单人世界会先检查铁路存档。缺少铁路扩展时，启动内置服务器前会显示原版备份确认界面，列出缺失的扩展命名空间和受影响的记录数。可选择备份并加载、直接加载或取消。取消会关闭世界并保留原数据。备份失败时停在确认页。
+
+继续加载时，Lattice 会跳过缺少对应扩展的区段、轨道边上的区段记录和附加数据，继续读取其他已注册类型。独立服务器在 NeoForge 读取世界模组清单时执行相同检查，使用世界存档日志标记 `WP`，以 `WARN` 级别输出受影响的总条数和各类型 ID 的条数，随后继续启动。缺少模组清单的旧存档在实际读入铁路数据时补报。联机玩家加入时不会收到备份提示。
+
+世界保存时会丢弃跳过的记录，自动保存也会生效。需要恢复时请装回原模组并还原移除前的世界备份。
 
 ## 常用命令
 
@@ -17,6 +35,9 @@
 ./gradlew :distribution:runServer
 KUAYUE_DEVICE_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestServer
 KUAYUE_INTERLOCKING_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestServer
+KUAYUE_CDS_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestServer
+KUAYUE_SIGNAL_INSTALLATION_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestServer
+KUAYUE_WHEEL_SHUNT_TESTS=1 ./gradlew -PkuayueCircuitGameTests :distribution:runGameTestServer
 ```
 
 发行 JAR 位于 `distribution/build/libs/`，名称为 `kuayue-<版本>.jar`。库项目的普通 JAR 用于模块依赖，安装游戏时使用 distribution 产物。Maven 的正式模组 publication 位于 `distribution`。`modules:build` 保留上游的聚合任务入口，委托 `distribution` 装配和发布。
@@ -34,6 +55,10 @@ GitHub Actions 由三部分组成：`KuaYue CI` 在 push 和 PR 上使用 `.gith
 `KUAYUE_RUN_DIR` 可指定普通开发运行的游戏目录。启用 `kuayueCircuitGameTests` 时，GameTest 使用 `distribution/build/circuit-game-test`，测试依赖和夹具不会进入发行 JAR。
 
 ## 检查范围
+
+跨模块必需服务通过 `ModuleService<T>` 登记，同一接口只接受一个提供者。重复登记会保留原提供者并报告冲突，缺少实现会在启动核验或首次使用时报告接口名。客户端界面只在客户端注册。软件与软盘物品仍在 KuaYue 中使用 Lattice 的 Reg 注册。
+
+Lattice 的铁路存档由当前服务器线程持有。单人游戏的客户端也通过同步数据查看现场。服务器停止时释放已加载的存档引用。
 
 `checkFeatureBoundaries` 读取编译后的 class 常量池，检查模块之间的禁止依赖。业务模块分别声明游戏 API、外部依赖和项目依赖。
 

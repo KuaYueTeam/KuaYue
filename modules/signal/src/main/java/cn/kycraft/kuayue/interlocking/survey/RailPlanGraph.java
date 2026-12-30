@@ -34,65 +34,80 @@ public final class RailPlanGraph {
 
     private final Map<TrackGraphLocation, Vertex> locations = new IdentityHashMap<>();
 
-    RailPlanGraph(
-            TrackGraph graph,
-            Collection<TrackGraphLocation> selected,
-            java.util.function.Predicate<TrackEdgePoint> include) {
-        Map<TrackNode, Vertex> nodes = new IdentityHashMap<>();
-        Set<TrackEdge> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        for (TrackNodeLocation nodeLocation : graph.getNodes()) {
-            TrackNode node = graph.locateNode(nodeLocation);
-            for (TrackEdge edge : graph.getConnectionsFrom(node).values()) {
-                if (edge.isInterDimensional() || seen.contains(edge)) continue;
-                TrackEdge reverse = graph.getConnectionsFrom(edge.node2).get(node);
-                if (reverse == null) continue;
-                seen.add(reverse);
-                NavigableMap<Double, Vertex> cuts = new TreeMap<>();
-                cuts.put(
-                        0d,
-                        nodes.computeIfAbsent(
-                                node, n -> new Vertex(n.getLocation().getLocation())));
-                cuts.put(
-                        edge.getLength(),
-                        nodes.computeIfAbsent(
-                                edge.node2, n -> new Vertex(n.getLocation().getLocation())));
-                for (var point : edge.getEdgeData().getPoints()) {
-                    if (!include.test(point)) continue;
-                    Vertex v = cut(cuts, edge, point.getLocationOn(edge));
-                    v.devices.add(point);
-                }
-                for (var loc : selected) {
-                    if (loc.graph != graph) continue;
-                    if (loc.edge.getFirst().equals(nodeLocation)
-                            && loc.edge.getSecond().equals(edge.node2.getLocation()))
-                        locations.put(loc, cut(cuts, edge, loc.position));
-                    else if (loc.edge.getSecond().equals(nodeLocation)
-                            && loc.edge.getFirst().equals(edge.node2.getLocation()))
-                        locations.put(loc, cut(cuts, edge, edge.getLength() - loc.position));
-                }
-                Map.Entry<Double, Vertex> previous = null;
-                for (var next : cuts.entrySet()) {
-                    if (previous != null) {
-                        var a =
-                                new Arc(
-                                        previous.getValue(),
-                                        next.getValue(),
-                                        edge,
-                                        previous.getKey(),
-                                        next.getKey());
-                        var b =
-                                new Arc(
-                                        a.to,
-                                        a.from,
-                                        reverse,
-                                        edge.getLength() - a.end,
-                                        edge.getLength() - a.start);
-                        a.from.arcs.add(a);
-                        b.from.arcs.add(b);
-                    }
-                    previous = next;
-                }
+    private final TrackGraph graph;
+    private final TrackGraphLocation seed;
+    private final java.util.function.Predicate<TrackEdgePoint> include;
+    private final Map<TrackNode, Vertex> nodes = new IdentityHashMap<>();
+    private final Map<Vertex, TrackNode> pending = new IdentityHashMap<>();
+    private final Set<TrackEdge> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+    RailPlanGraph(TrackGraphLocation seed, java.util.function.Predicate<TrackEdgePoint> include) {
+        graph = seed.graph;
+        this.seed = seed;
+        this.include = include;
+        var from = graph.locateNode(seed.edge.getFirst());
+        var to = graph.locateNode(seed.edge.getSecond());
+        if (from != null && to != null) connect(graph.getConnectionsFrom(from).get(to));
+    }
+
+    private Vertex node(TrackNode n) {
+        return nodes.computeIfAbsent(
+                n,
+                key -> {
+                    var v = new Vertex(key.getLocation().getLocation());
+                    pending.put(v, key);
+                    return v;
+                });
+    }
+
+    // Only materialise nodes reached by the survey walk, including devices at the exact node.
+    void expand(Vertex vertex) {
+        var n = pending.remove(vertex);
+        if (n != null) for (var edge : graph.getConnectionsFrom(n).values()) connect(edge);
+    }
+
+    private void connect(TrackEdge incoming) {
+        if (incoming == null || incoming.isInterDimensional() || !seen.add(incoming)) return;
+        var other = graph.getConnectionsFrom(incoming.node2).get(incoming.node1);
+        if (other == null) return;
+        seen.add(other);
+        boolean forward = RailRef.positive(incoming);
+        TrackEdge edge = forward ? incoming : other;
+        TrackEdge reverse = forward ? other : incoming;
+        NavigableMap<Double, Vertex> cuts = new TreeMap<>();
+        cuts.put(0d, node(edge.node1));
+        cuts.put(edge.getLength(), node(edge.node2));
+        for (var point : edge.getEdgeData().getPoints()) {
+            if (!include.test(point)) continue;
+            Vertex v = cut(cuts, edge, point.getLocationOn(edge));
+            v.devices.add(point);
+        }
+        if (seed.edge.getFirst().equals(incoming.node1.getLocation())
+                && seed.edge.getSecond().equals(incoming.node2.getLocation()))
+            locations.put(
+                    seed,
+                    cut(cuts, edge, forward ? seed.position : edge.getLength() - seed.position));
+        Map.Entry<Double, Vertex> previous = null;
+        for (var next : cuts.entrySet()) {
+            if (previous != null) {
+                var a =
+                        new Arc(
+                                previous.getValue(),
+                                next.getValue(),
+                                edge,
+                                previous.getKey(),
+                                next.getKey());
+                var b =
+                        new Arc(
+                                a.to,
+                                a.from,
+                                reverse,
+                                edge.getLength() - a.end,
+                                edge.getLength() - a.start);
+                a.from.arcs.add(a);
+                b.from.arcs.add(b);
             }
+            previous = next;
         }
     }
 

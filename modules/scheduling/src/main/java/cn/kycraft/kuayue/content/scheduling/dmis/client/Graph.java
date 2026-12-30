@@ -7,6 +7,8 @@ import cn.kycraft.kuayue.client.ui.DeskPaint;
 import cn.kycraft.kuayue.content.scheduling.dmis.*;
 import cn.kycraft.kuayue.content.scheduling.dmis.DispatchPlan.*;
 
+import net.minecraft.nbt.CompoundTag;
+
 import java.util.*;
 
 /** Diagram view. Mouse picks, ink and drag previews all use the same time/row transform. */
@@ -15,14 +17,17 @@ final class Graph {
     final DispatchDesk d;
     final DeskPaint p;
     final Set<Integer> expanded = new HashSet<>();
-    int[] rows = new int[ROWS.size()];
-    int[] offsets = new int[ROWS.size()];
+    int[] rows = new int[0];
+    int[] offsets = new int[0];
     List<Train> basic = List.of();
     double scale = 3, spacing = 47;
-    int left, top, right, bottom, origin = 1064, scroll, endY, toolPage, areaX, areaY;
-    int direction = 2, kind = 2, blue = CLOCK + 180, red = CLOCK + 360;
+    int left, top, right, bottom, origin, scroll, endY, toolPage, areaX, areaY;
+    int direction = 2, kind = 2, blue, red;
     boolean mouseReport;
     Train selected, draft, editing;
+    private int prefix;
+    private static final Set<String> TOOLS = Set.of("区间封锁", "区间慢行", "电网检修", "区间变更闭塞方式",
+            "区间作业(前行)", "区间作业(折返)", "轻型车辆", "站内封锁", "站内缓行", "站内天窗修", "图表注解", "记事注解");
     Mark extending;
     private final List<Caption> captions = new ArrayList<>();
 
@@ -33,8 +38,6 @@ final class Graph {
     }
 
     int idx, adjustEnd = -1;
-    Train deleted;
-    int deletedAt;
     Mark mark;
     String tool = "";
     int start = -1, startRow, dragPoint;
@@ -46,19 +49,23 @@ final class Graph {
     }
 
     void bind(boolean initial) {
-        int index = selected == null ? -1 : d.book.trains.indexOf(selected);
-        if (index < 0) {
-            String key = selected == null ? "" : selected.runKey;
-            clear();
-            if (!key.isBlank())
-                selected =
-                        d.book.trains.stream()
-                                .filter(x -> key.equals(x.runKey))
-                                .findFirst()
-                                .orElse(null);
+        if (!initial) {
+            // The dispatcher receives new reports while drawing. Rebind references, not the editor.
+            if (selected != null && !d.book.trains.contains(selected))
+                select(selected.runKey, selectedCall(), idx);
+            if (editing != null && !d.book.trains.contains(editing)) {
+                var view = new CompoundTag();
+                new ChartDrawing(draft, editing, prefix).write(view);
+                restoreDrawing(view);
+            }
+            if (mark != null && !d.book.marks.contains(mark)) {
+                mark = null;
+                extending = null;
+            }
+            return;
         }
-        if (selected != null) idx = Math.min(idx, selected.calls.size() - 1);
-        if (!initial) return;
+        clear();
+        expanded.clear();
         rows = new int[d.rows().size()];
         offsets = new int[rows.length];
         if (d.book.online()) {
@@ -66,7 +73,78 @@ final class Graph {
             blue = d.currentMinute() + 180;
             red = blue + 180;
             basic = d.menu.network.basic == null ? List.of() : d.menu.network.basic.trains;
-        } else basic = Zhengnan.sample().trains;
+        }
+    }
+
+    private String selectedCall() {
+        return selected != null && idx >= 0 && idx < selected.calls.size() ? point().key : "";
+    }
+
+    private void select(String run, String call, int fallback) {
+        Train train = ChartDrawing.service(d.book, run);
+        int index = ChartDrawing.index(train, call, fallback);
+        selected = index < 0 ? null : train;
+        idx = Math.max(0, index);
+    }
+
+    private void restoreDrawing(CompoundTag view) {
+        var drawing = ChartDrawing.read(view, d.book);
+        draft = drawing == null ? null : drawing.draft();
+        editing = drawing == null ? null : drawing.editing();
+        prefix = drawing == null ? 0 : drawing.prefix();
+        if (editing != null) idx = prefix - 1;
+    }
+
+    void presentation(CompoundTag v, boolean restore) {
+        if (!restore) {
+            v.putString("run", selected == null ? "" : selected.runKey);
+            v.putInt("call", idx);
+            v.putString("callKey", selectedCall());
+            v.putString("chart.adjustEnd", selected != null && adjustEnd > idx && adjustEnd < selected.calls.size()
+                    ? selected.calls.get(adjustEnd).key : "");
+            v.putIntArray("chart.expanded", expanded.stream().mapToInt(Integer::intValue).sorted().toArray());
+            v.putInt("chart.blue", blue);
+            v.putInt("chart.red", red);
+            v.putBoolean("chart.report", mouseReport);
+            v.putString("chart.tool", tool);
+            v.putInt("chart.start", start);
+            v.putInt("chart.row", startRow);
+            v.putString("chart.mark", mark == null ? "" : mark.type);
+            v.putIntArray("chart.range", mark == null ? new int[0]
+                    : new int[]{d.book.marks.indexOf(mark), mark.row, mark.from, mark.to});
+            v.putBoolean("chart.extend", extending != null);
+            new ChartDrawing(draft, editing, prefix).write(v);
+            return;
+        }
+        if (draggingPoint) return;
+        select(v.getString("run"), v.getString("callKey"), v.getInt("call"));
+        adjustEnd = ChartDrawing.index(selected, v.getString("chart.adjustEnd"), -1);
+        expanded.clear();
+        for (int row : v.getIntArray("chart.expanded"))
+            if (row >= 0 && row < rows.length) expanded.add(row);
+        blue = Math.clamp(v.getInt("chart.blue"), -LIMIT, LIMIT - 1);
+        red = Math.clamp(v.getInt("chart.red"), blue + 1, LIMIT);
+        mouseReport = v.getBoolean("chart.report");
+        tool = TOOLS.contains(v.getString("chart.tool")) ? v.getString("chart.tool") : "";
+        startRow = v.getInt("chart.row");
+        start = tool.isEmpty() || startRow < 0 || startRow >= rows.length
+                ? -1 : Math.clamp(v.getInt("chart.start"), -1, LIMIT);
+        mark = findMark(v.getString("chart.mark"), v.getIntArray("chart.range"));
+        extending = v.getBoolean("chart.extend") && d.book.marks.contains(mark) ? mark : null;
+        restoreDrawing(v);
+    }
+
+    private Mark findMark(String type, int[] range) {
+        if (!TOOLS.contains(type) || range.length != 4 || range[1] < 0 || range[1] >= rows.length
+                || range[2] < 0 || range[2] > range[3] || range[3] > LIMIT) return null;
+        if (range[0] == -1) {
+            if (mark != null && !d.book.marks.contains(mark) && mark.type.equals(type)
+                    && mark.row == range[1] && mark.from == range[2] && mark.to == range[3]) return mark;
+            return new Mark(type, range[1], range[2], range[3], type);
+        }
+        if (range[0] < 0 || range[0] >= d.book.marks.size()) return null;
+        var m = d.book.marks.get(range[0]);
+        return m.type.equals(type) && m.row == range[1] && m.from == range[2] && m.to == range[3] ? m : null;
     }
 
     int minTime() {
@@ -74,7 +152,7 @@ final class Graph {
         int earliest = 0;
         for (var t : d.book.trains)
             if (!t.calls.isEmpty()) earliest = Math.min(earliest, t.start().arr);
-        return earliest < 0 ? Math.max(-1440, Math.floorDiv(earliest - 60, 60) * 60) : 0;
+        return earliest < 0 ? Math.max(-LIMIT, Math.floorDiv(earliest - 60, 60) * 60) : 0;
     }
 
     int x(int t) {
@@ -132,12 +210,11 @@ final class Graph {
     }
 
     void clear() {
+        escape();
         selected = null;
         idx = 0;
         mark = null;
         adjustEnd = -1;
-        deleted = null;
-        escape();
     }
 
     boolean escape() {
@@ -199,9 +276,7 @@ final class Graph {
             p.well(x, bottom + 19, w, 90, WHITE);
             p.text("系统信息", x + 6, bottom + 24);
             p.text(
-                    (d.book.online()
-                                    ? d.book.moment(d.currentMinute())
-                                    : "2004-11-06 19:32:21")
+                    d.book.moment(d.currentMinute())
                             + "    "
                             + d.book.operator
                             + "    读入 "
@@ -214,7 +289,6 @@ final class Graph {
         }
         int yy = 42;
         for (int i = 0; i < rows.length; i++) {
-            if (!d.book.online() && i == MAIN) yy += 33;
             rows[i] = top + yy - scroll;
             offsets[i] = expanded.contains(i) ? (d.book.tracks(i).size() + 1) * 10 : 0;
             yy += Math.round((float) spacing) + offsets[i];
@@ -251,15 +325,13 @@ final class Graph {
         p.fill(
                 left,
                 top,
-                Math.max(0, x(d.book.online() ? d.currentMinute() : 1080) - left),
+                Math.max(0, x(d.currentMinute()) - left),
                 bottom - top,
                 0xffc8c5c9);
         for (int r = 0; r < rows.length; r++) {
             int sy = rows[r];
             if (sy > bottom || sy + offsets[r] < top) continue;
             p.center(d.rows().get(r), x + 21, sy - 5, 90, 15, GREEN);
-            if (!d.book.online() && d.flag("显示里程标"))
-                p.small("K" + kilometers(r) + "+0", x + 30, sy + 11, GRAY);
             p.fill(left, sy, right - left, 1, GREEN);
             if (offsets[r] > 0) {
                 for (int j = 0; j < d.book.tracks(r).size(); j++) {
@@ -276,8 +348,7 @@ final class Graph {
         int step = scale > .9 ? 10 : 30;
         for (int t = origin - Math.floorMod(origin, step); t <= lastVisible(); t += step) {
             for (int i = 0; i < rows.length; i++)
-                if ((d.book.online() || i != MAIN - 1)
-                        && i != rows.length - 1
+                if (i != rows.length - 1
                         && rows[i] < bottom
                         && rows[i + 1] >= top)
                     p.fill(
@@ -330,11 +401,6 @@ final class Graph {
         scrollbar(left, bottom, right - left, false, origin - min, LIMIT - min, lastVisible() - origin);
         scrollbar(right, top, bottom - top, true, scroll, endY, bottom - top);
         p.fill(right, bottom, 18, 18, FACE);
-    }
-
-    private int kilometers(int row) {
-        return new int[] {0, 5, 12, 19, 25, 34, 0, 8, 18, 31, 40, 51, 65, 73, 86, 97, 112, 126, 139}
-                [row];
     }
 
     void scrollbar(int x, int y, int length, boolean v, int pos, int total, int view) {
@@ -394,7 +460,7 @@ final class Graph {
         String text = number + t.hat;
         int width = Math.min(p.width(text), 80);
         int laneCount =
-                !d.book.online() && (y == rows[MAIN] || sign > 0 && y == rows[MAIN - 2]) ? 4 : 2;
+                2;
         for (int step = 0; step < laneCount * 4; step++) {
             int rise = 15 + (step % laneCount) * 15;
             int center = a - (step / laneCount) * (width / 2 + 4);
@@ -446,7 +512,6 @@ final class Graph {
         for (int i = 0; i < t.calls.size(); i++) {
             var c = t.calls.get(i);
             if (!base
-                    && d.book.online()
                     && t.number.equals(t.initialNumber)
                     && !c.departureNumber.isEmpty()
                     && !number.equals(c.departureNumber)) {
@@ -456,19 +521,23 @@ final class Graph {
             int a = x(c.arr),
                     b = x(c.dep),
                     y = at(c),
-                    color = base ? 0xffb7b7b7 : ink(t, !d.book.online() && c.actualArrival);
+                    color = base ? 0xffb7b7b7 : ink(t, false);
             if (prev != null) {
-                boolean actual =
-                        !d.book.online() && !base && prev.actualDeparture && c.actualArrival;
-                int seg = base ? color : ink(t, actual);
+                int seg = color;
                 int px = x(prev.dep), py = at(prev);
-                if (Math.abs(c.row - prev.row) == 1 || d.flag("连线"))
-                    p.line(px, py, a, y, seg, actual ? 2 : 1);
+                boolean joined = prev.outgoing != null || d.flag("连线");
+                if (joined) p.line(px, py, a, y, seg);
                 else if (d.flag("接入交出")) {
                     p.line(px, py, px + 7, py + dir * 12, seg);
                     p.line(a - 7, y - dir * 12, a, y, seg);
                 }
                 if (!base) {
+                    if ((joined || d.flag("接入交出")) && d.flag("显示反向行车")
+                            && d.book.reverseRunning(t, i - 1)) {
+                        int mx = joined ? (px + a) / 2 : px;
+                        int my = joined ? (py + y) / 2 : py;
+                        p.text("反", mx - 16, my + (y > py ? 2 : -16), RED);
+                    }
                     if (!prev.sectionNote.isBlank())
                         p.text(prev.sectionNote, (a + px) / 2 + 5, (y + py) / 2, RED);
                     if (!prev.halt.isBlank()) {
@@ -478,7 +547,7 @@ final class Graph {
                     }
                 }
             }
-            if (d.book.online() && !base) {
+            if (!base) {
                 int actual = ink(t, true);
                 if (prev != null && prev.actualDeparted != 0 && c.actualArrived != 0)
                     p.line(
@@ -509,7 +578,7 @@ final class Graph {
             }
             prev = c;
             if (b > a)
-                p.line(a, y, b, y, color, c.actualDeparture && !base && !d.book.online() ? 2 : 1);
+                p.line(a, y, b, y, color);
             if (base || a > right + 55 || b < left - 55 || y < top - 35 || y > bottom + 35)
                 continue;
             // Keep the number visible when the origin has scrolled off the chart.
@@ -565,14 +634,12 @@ final class Graph {
                 p.line(a - 4, y - 4, a + 4, y + 4, markColor, 2);
                 p.line(a - 4, y + 4, a + 4, y - 4, markColor, 2);
             }
-            if (d.flag("显示反向行车") && (t.up() ? c.track.equals("Ⅰ") : c.track.equals("Ⅱ")))
-                p.small("反", b + 5, y - 12, RED);
             if (d.flag("显示冲突") && d.book.conflict(t, c)) p.circle(a, y, 4, 0xff008000);
             if (d.flag("显示列车加锁的标记") && c.locked) {
                 p.fill(a + 3, y - 8, 7, 6, RED);
                 p.box(a + 4, y - 11, 5, 5, RED);
             }
-            if (d.flag("显示侧线通过") && a == b && !c.track.equals("Ⅰ") && !c.track.equals("Ⅱ"))
+            if (d.flag("显示侧线通过") && d.book.sidingThrough(t, i))
                 p.text(c.track, a + 6, y + 4, BLUE);
             if (d.flag("显示待避波浪线") && b - a > 8)
                 for (int tx = a; tx + 4 < b; tx += 4)
@@ -716,8 +783,8 @@ final class Graph {
                 d.action("结束画线");
                 return;
             }
-            draft.add(row, t, d.book.online());
-            if (d.book.online()) draft.end().track = d.book.tracks(row).getFirst();
+            draft.add(row, t, true);
+            draft.end().track = d.book.tracks(row).getFirst();
             return;
         }
         if (!tool.isEmpty()) {
@@ -775,18 +842,8 @@ final class Graph {
                             && (nearest == null || Math.abs(a - mx) < 3 || Math.abs(b - mx) < 3)) {
                 mark = m;
                 selected = null;
-                if (d.button == 1) {
-                    String type =
-                            m.type.equals("站内封锁")
-                                    ? "站内股道封锁"
-                                    : m.type.equals("区间慢行") ? "区间缓行" : m.type;
-                    String cancel = type.endsWith("封锁") ? type.replace("封锁", "开通") : type + "取消";
-                    d.menus.context(
-                            m.annotation()
-                                    ? "删除|属性"
-                                    : "删除|属性|延长画线||下发" + type + "命令|下发" + cancel + "命令",
-                            213);
-                } else if (d.twice) d.forms.mark(m);
+                if (d.button == 1) d.menus.mark(m, p.mx, p.my);
+                else if (d.twice) d.forms.mark(m);
                 return;
             }
         }
@@ -799,31 +856,24 @@ final class Graph {
         else choose(nearest, index);
         var c = point();
         if (d.button == 1) {
-            d.menus.train(c.arr == c.dep);
+            d.menus.train(c.arr == c.dep, p.mx, p.my);
             return;
         }
         if (mouseReport) {
-            if (d.book.online()) {
-                if (c.key.isBlank()) throw new IllegalArgumentException("请先保存计划线再收点");
-                boolean both = c.arr == c.dep;
-                boolean arrival = !both && mx < (x(c.arr) + x(c.dep)) / 2;
-                if (both && c.actualArrival && c.actualDeparture
-                        || arrival && c.actualArrival
-                        || !both && !arrival && c.actualDeparture) {
-                    d.notice("该点已报点，请在人工报点窗口修改");
-                    return;
-                }
-                d.menu.command(
-                        "actual",
-                        c.key,
-                        both || arrival ? d.book.moment(c.arr) : "",
-                        both || !arrival ? d.book.moment(c.dep) : "");
+            if (c.key.isBlank()) throw new IllegalArgumentException("请先保存计划线再收点");
+            boolean both = c.arr == c.dep;
+            boolean arrival = !both && mx < (x(c.arr) + x(c.dep)) / 2;
+            if (both && c.actualArrival && c.actualDeparture
+                    || arrival && c.actualArrival
+                    || !both && !arrival && c.actualDeparture) {
+                d.notice("该点已报点，请在人工报点窗口修改");
                 return;
             }
-            if (c.arr == c.dep) c.actual(!c.actualArrival);
-            else if (mx < (x(c.arr) + x(c.dep)) / 2) c.actualArrival = !c.actualArrival;
-            else c.actualDeparture = !c.actualDeparture;
-            d.save();
+            d.menu.command(
+                    "actual",
+                    c.key,
+                    both || arrival ? d.book.moment(c.arr) : "",
+                    both || !arrival ? d.book.moment(c.dep) : "");
             return;
         }
         if (d.twice) {
@@ -878,8 +928,8 @@ final class Graph {
     }
 
     void remove() {
-        deleted = require();
-        deletedAt = d.book.trains.indexOf(selected);
+        require();
+        d.checkpoint();
         d.book.trains.remove(selected);
         selected = null;
         d.save();
@@ -892,7 +942,6 @@ final class Graph {
         if (editing == null) d.book.trains.add(draft);
         else {
             int index = d.book.trains.indexOf(editing);
-            d.undoTrain = index;
             d.book.trains.set(index, draft);
             editing = null;
         }
@@ -912,6 +961,12 @@ final class Graph {
             return true;
         }
         if (name.equals("删除线") && mark != null) name = "删除";
+        if (TOOLS.contains(name)) {
+            escape();
+            tool = name;
+            mark = null;
+            return true;
+        }
         switch (name) {
             case "还原", "最大化" -> {
                 if (d.minimized) d.minimized = false;
@@ -928,12 +983,11 @@ final class Graph {
             case "满屏显示" -> {
                 scroll = 0;
                 scale = (right - left) / 1440.;
-                origin = d.book.online() ? Math.max(minTime(), d.currentMinute() - 75) : 1080;
+                origin = Math.max(minTime(), d.currentMinute() - 75);
                 spacing = Math.max(12, (bottom - top - 105.) / d.rows().size());
                 expanded.clear();
             }
             case "站场图" -> d.showMonitor();
-            case "郑南台示例" -> d.stations = true;
             case "显示TMIS日班计划" -> d.notice("未连接 TMIS 日班计划");
             case "调整回退" -> d.back();
             case "改股道",
@@ -961,48 +1015,17 @@ final class Graph {
                 else d.forms.show(name);
             }
             case "转实际" -> {
-                var t = require();
-                if (d.book.online()) {
-                    var c = point();
-                    if (c.key.isBlank()) throw new IllegalArgumentException("请先保存计划线再收点");
-                    if (c.actualArrival && c.actualDeparture) {
-                        d.notice("该点已报点，请在人工报点窗口修改");
-                        return true;
-                    }
-                    d.menu.command(
-                            "actual",
-                            c.key,
-                            c.actualArrival ? "" : d.book.moment(c.arr),
-                            c.actualDeparture ? "" : d.book.moment(c.dep));
-                } else {
-                    t.actualThrough(idx);
-                    d.save();
+                require();
+                var c = point();
+                if (c.key.isBlank()) throw new IllegalArgumentException("请先保存计划线再收点");
+                if (c.actualArrival && c.actualDeparture) {
+                    d.notice("该点已报点，请在人工报点窗口修改");
+                    return true;
                 }
+                d.menu.command("actual", c.key, c.actualArrival ? "" : d.book.moment(c.arr),
+                        c.actualDeparture ? "" : d.book.moment(c.dep));
             }
-            case "撤销删除" -> {
-                if (deleted != null) {
-                    d.book.trains.add(Math.min(deletedAt, d.book.trains.size()), deleted);
-                    choose(deleted, 0);
-                    deleted = null;
-                    d.save();
-                } else d.notice("没有可撤销的删除");
-            }
-            case "区间封锁",
-                    "区间慢行",
-                    "电网检修",
-                    "区间变更闭塞方式",
-                    "区间作业(前行)",
-                    "区间作业(折返)",
-                    "轻型车辆",
-                    "站内封锁",
-                    "站内缓行",
-                    "站内天窗修",
-                    "图表注解",
-                    "记事注解" -> {
-                escape();
-                tool = name;
-                mark = null;
-            }
+            case "撤销删除" -> d.menu.command("undo_delete");
             case "属性" -> d.forms.mark(mark);
             case "删除" -> {
                 d.book.marks.remove(mark);
@@ -1037,13 +1060,13 @@ final class Graph {
                 boolean split = name.equals("中间分割");
                 if ((before || split) && idx == t.calls.size() - 1 || (!before && idx == 0))
                     throw new IllegalArgumentException("截断后不足两站");
-                d.checkpoint();
                 if (split) {
-                    Train other = PlanFile.decode(d.undo).trains.get(d.undoTrain);
-                    other.calls.subList(0, idx).clear();
-                    other.origin = true;
-                    d.book.trains.add(other);
+                    if (d.menu.plan != d.book || d.menu.pending != 0)
+                        throw new IllegalArgumentException("请等待运行图更新");
+                    d.menu.command("split", t.runKey, t.calls.get(idx).key);
+                    break;
                 }
+                d.checkpoint();
                 if (before) {
                     t.calls.subList(0, idx).clear();
                     idx = 0;
@@ -1057,11 +1080,9 @@ final class Graph {
             }
             case "继续画线" -> {
                 editing = require();
-                draft =
-                        PlanFile.decode(PlanFile.encode(d.book))
-                                .trains
-                                .get(d.book.trains.indexOf(editing));
-                draft.calls.subList(idx + 1, draft.calls.size()).clear();
+                prefix = idx + 1;
+                draft = PlanFile.copy(editing);
+                draft.calls.subList(prefix, draft.calls.size()).clear();
                 selected = null;
             }
             case "区间停车", "机外停车", "取消区间/机外停车" -> {

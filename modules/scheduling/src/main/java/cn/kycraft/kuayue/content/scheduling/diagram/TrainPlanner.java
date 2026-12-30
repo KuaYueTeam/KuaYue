@@ -22,6 +22,7 @@ public final class TrainPlanner {
      * worksheets can still be opened for correction without changing their times.
      */
     public static Result planForEdit(List<Route> routes, Job job) {
+        ServiceCalendar.validate(job);
         var planned = plan(routes, job);
         for (var train : job.trains()) {
             for (int i = 1; i < train.stops().size(); i++) {
@@ -76,7 +77,7 @@ public final class TrainPlanner {
             int arrival = time + times[i];
             time = arrival + stop.dwell().railwaySeconds();
             check(
-                    time - entry.requestedDeparture() < CALENDAR_DAYS * DAY,
+                    time - entry.requestedDeparture() < CALENDAR_DAYS * DAY_SECONDS,
                     train.number() + " 单趟达到 31 日，请检查运行时分和停时");
             calls.add(new Call(stop.row(), stop.track(), arrival, time, times[i]));
         }

@@ -92,7 +92,7 @@ final class SignalTool extends Item {
             return true;
         }
         if (player.level().isClientSide) {
-            return WirePackets.lock.getAsBoolean();
+            return WirePackets.lock.require().getAsBoolean();
         }
         return player instanceof ServerPlayer sp && WirePackets.canLock(sp);
     }

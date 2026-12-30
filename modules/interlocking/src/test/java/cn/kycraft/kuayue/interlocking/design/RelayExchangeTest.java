@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -9,14 +11,12 @@ import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitSegment;
 import cn.kycraft.kuayue.interlocking.signal.line.InterstationTerminal;
 import cn.kycraft.kuayue.interlocking.survey.SurveyFixtures;
 
-import com.google.gson.JsonParser;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 class RelayExchangeTest {
@@ -45,7 +45,6 @@ class RelayExchangeTest {
 
     private record StationRig(
             InterlockingProject project,
-            String host,
             String owner,
             String cmdTrack,
             Page localState,
@@ -54,41 +53,9 @@ class RelayExchangeTest {
             Page rxLatch,
             String terminalDevice) {}
 
-    private static Page bindChildPin(InterlockingProject p, String child, String ownerName) {
-        var childTpl = new CombinationTemplate();
-        childTpl.uuid = UUID.randomUUID().toString();
-        childTpl.id = "EXT_CHILD";
-        childTpl.name = ownerName + "Child";
-        p.edits.templates.put(childTpl.uuid, childTpl);
-        p.edits.instances.put(child, new CombinationTemplate.Instance(childTpl.uuid, Map.of()));
-
-        var tpl = new CombinationTemplate();
-        tpl.uuid = UUID.randomUUID().toString();
-        tpl.id = "EXT_HOST";
-        tpl.name = ownerName;
-        tpl.roles.put(
-                "port",
-                new CombinationTemplate.Role(
-                        "port",
-                        "Port",
-                        InterlockingPlan.Kind.COMBINATION,
-                        childTpl.uuid,
-                        0,
-                        0));
-        p.edits.templates.put(tpl.uuid, tpl);
-        String host = UUID.randomUUID().toString();
-        p.edits.groups.put(
-                host, new InterlockingProject.Group(InterlockingPlan.Kind.COMBINATION, ownerName, new LinkedHashSet<>()));
-        p.edits.instances.put(
-                host,
-                new CombinationTemplate.Instance(
-                        tpl.uuid, Map.of("port", new CombinationTemplate.Link(child, false))));
-        return new Page(host, CombinationTemplate.binding("port"));
-    }
-
     /**
      * Builds a minimal station project whose {@code localState} relay is driven by {@code cmdTrack}
-     * occupation and published via a parent {@code Op.BIND} page into {@code txInput} onto {@code
+     * occupation and published directly into {@code txInput} onto {@code
      * txChannel}, while {@code rxInput} subscribes to {@code rxChannel} and sets {@code rxLatch}.
      */
     private static StationRig stationRig(
@@ -113,25 +80,22 @@ class RelayExchangeTest {
         txGraph.wire(cmdNot.id, txGraph.output(), 1);
         p.edits.graphs.put(localState.id(), txGraph);
 
-        var txInput = new Page(owner, "txPin");
+        var txInput = new Page(owner, "#txPin");
         p.edits.inputs.put(
-                txInput.id(), new CombinationTemplate.Input("txPin", "TxPin", false, false, false));
+                txInput.id(), new CombinationTemplate.DigitalPort("txPin", "TxPin", false, false, false));
         p.edits.externalBindings.put(
                 txInput.id(),
                 new InterlockingProject.ExternalBinding(txChannel, true, false, true, terminal));
 
-        var bindPage = bindChildPin(p, owner, "LinkHost");
-        var bindGraph = new LogicGraph();
-        var bindOut = bindGraph.add(Op.BIND, bindPage.owner(), bindPage.member(), 200, 0);
-        bindOut.bindings.add(txInput.member());
-        bindOut.sources.add(0);
-        var txRead = bindGraph.add(Op.READ, owner, localState.member(), 0, 0);
-        bindGraph.wire(txRead.id, bindOut, 0);
-        p.edits.graphs.put(bindPage.id(), bindGraph);
+        var txExpression = new LogicGraph();
+        var txSink = txExpression.add(Op.RESULT, owner, txInput.member(), 200, 0);
+        var txRead = txExpression.add(Op.READ, owner, localState.member(), 0, 0);
+        txExpression.wire(txRead.id, txSink, 0);
+        p.edits.graphs.put(txInput.id(), txExpression);
 
-        var rxInput = new Page(owner, "rxPin");
+        var rxInput = new Page(owner, "#rxPin");
         p.edits.inputs.put(
-                rxInput.id(), new CombinationTemplate.Input("rxPin", "RxPin", all, initial, false));
+                rxInput.id(), new CombinationTemplate.DigitalPort("rxPin", "RxPin", all, initial, false));
         p.edits.externalBindings.put(
                 rxInput.id(),
                 new InterlockingProject.ExternalBinding(
@@ -149,7 +113,6 @@ class RelayExchangeTest {
         p.rebuild();
         return new StationRig(
                 p,
-                bindPage.owner(),
                 owner,
                 cmdTrack,
                 localState,
@@ -320,28 +283,25 @@ class RelayExchangeTest {
 
         // Consume 3 more contacts inside externalWrites (total = 17 > 16 -> requires repeater).
         var ch = ChannelKey.device(DIM, "a", "pulse");
-        var bindPage = bindChildPin(p, owner, "FanoutHost");
-        var bindGraph = new LogicGraph();
-        var bindOut = bindGraph.add(Op.BIND, bindPage.owner(), bindPage.member(), 160, 0);
         for (int i = 0; i < 3; i++) {
-            var pin = new Page(owner, "ext" + i);
+            var pin = new Page(owner, "#ext" + i);
             p.edits.inputs.put(
                     pin.id(),
-                    new CombinationTemplate.Input("ext" + i, "Ext" + i, false, false, false));
+                    new CombinationTemplate.DigitalPort("ext" + i, "Ext" + i, false, false, false));
             p.edits.externalBindings.put(
                     pin.id(), new InterlockingProject.ExternalBinding(ch, true, false, true));
-            bindOut.bindings.add(pin.member());
-            bindOut.sources.add(0);
-            bindGraph.wire(bindGraph.add(Op.READ, owner, relay.member(), 0, i * 40).id, bindOut, i);
+            var graph = new LogicGraph();
+            var sink = graph.add(Op.RESULT, owner, pin.member(), 160, 0);
+            graph.wire(graph.add(Op.READ, owner, relay.member(), 0, i * 40).id, sink, 0);
+            p.edits.graphs.put(pin.id(), graph);
         }
-        p.edits.graphs.put(bindPage.id(), bindGraph);
         p.rebuild();
 
         var plan = new RelayPlan(p);
         assertEquals(17, plan.counts.get(relay));
         assertEquals(2, plan.sockets.get(relay).size());
         assertEquals(3, plan.externalWrites.size());
-        assertTrue(plan.uses.get(relay).contains(new Page(owner, "ext2")));
+        assertTrue(plan.uses.get(relay).contains(new Page(owner, "#ext2")));
 
         var runtime = new RelayRuntime(plan);
         Arrays.fill(runtime.islands, 0);
@@ -360,41 +320,38 @@ class RelayExchangeTest {
         var ba = ChannelKey.device(DIM, "y@2", "64d_pos");
         var rig = stationRig(ab, ba, false, false, true, true);
 
-        // AuthoringCodec v5 round-trip.
+        // AuthoringCodec v6 round-trip.
         var editsBytes = AuthoringCodec.edits(rig.project().edits);
         var decodedEdits = AuthoringCodec.edits(editsBytes);
         assertEquals(rig.project().edits.externalBindings, decodedEdits.externalBindings);
 
-        // Reject old AuthoringCodec v3 and missing externalBindings in v5.
-        var editsJson =
-                JsonParser.parseString(new String(editsBytes, StandardCharsets.UTF_8))
-                        .getAsJsonObject();
-        editsJson.addProperty("version", 3);
-        assertThrows(
+        // Reject old AuthoringCodec v3 and missing externalBindings in v6.
+        var sourceEdits = RailwayNbt.read(editsBytes);
+        sourceEdits.putInt("SchemaVersion", 3);
+        assertThrows(IllegalArgumentException.class, () -> AuthoringCodec.edits(RailwayNbt.write(sourceEdits)));
+        sourceEdits.putInt("SchemaVersion", AuthoringCodec.EDITS_VERSION);
+        sourceEdits.getCompound("Data").remove("externalBindings");
+        var missingBindings = assertThrows(
                 IllegalArgumentException.class,
-                () -> AuthoringCodec.edits(editsJson.toString().getBytes(StandardCharsets.UTF_8)));
-        editsJson.addProperty("version", 5);
-        editsJson.getAsJsonObject("data").remove("externalBindings");
-        assertThrows(
-                NullPointerException.class,
-                () -> AuthoringCodec.edits(editsJson.toString().getBytes(StandardCharsets.UTF_8)));
+                () -> AuthoringCodec.edits(RailwayNbt.write(sourceEdits)));
+        assertTrue(missingBindings.getMessage().contains("externalBindings"));
 
         var source = DesignFiles.encode(rig.project());
-        assertEquals(3, source.getInt("Version"));
-        source.putInt("Version", 2);
+        assertEquals(3, source.getInt("SchemaVersion"));
+        source.putInt("SchemaVersion", 2);
         assertThrows(IllegalArgumentException.class, () -> DesignFiles.decode(source));
 
-        // RelayPlanCodec v6 round-trip (compact binary NBT).
+        // The installed machine now owns the normal position. Reject older site bindings.
         var plan = new RelayPlan(rig.project());
         var tag = RelayPlanCodec.encode(plan);
-        assertEquals(6, tag.getInt("Version"));
+        assertEquals(10, tag.getInt("SchemaVersion"));
         var restored = RelayPlanCodec.decode(tag);
         assertEquals(plan.externalReads, restored.externalReads);
         assertEquals(plan.externalWrites, restored.externalWrites);
 
-        for (int version : List.of(2, 4, 5)) {
+        for (int version : List.of(2, 4, 5, 6, 7, 8, 9)) {
             var oldVersion = tag.copy();
-            oldVersion.putInt("Version", version);
+            oldVersion.putInt("SchemaVersion", version);
             assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(oldVersion));
         }
         var oldSource = tag.copy();
@@ -457,6 +414,55 @@ class RelayExchangeTest {
         mutate.accept(def);
         copy.putByteArray("Definition", RelayPlanCodec.writeDefinitionTag(def));
         assertThrows(IllegalArgumentException.class, () -> RelayPlanCodec.decode(copy));
+    }
+
+    @Test
+    void failedTrackInputDropsTheTrackRelayAndBothProofInputs() {
+        var rig = stationRig(ChannelKey.device(DIM, "A@1", "64d_pos"),
+                ChannelKey.device(DIM, "B@1", "64d_pos"), false, false, false, false);
+        String key = rig.cmdTrack();
+        var project = rig.project();
+        var observed = project.graph(rig.localState());
+        observed.nodes.stream().filter(n -> n.op == Op.READ && n.target.equals(key))
+                .findFirst().orElseThrow().port = "占用已知";
+        project.edits.graphs.put(rig.localState().id(), observed);
+        project.rebuild();
+        var plant = installedPlant("A", new RelayPlan(project), key);
+        var field = new FieldControl();
+        var segment = new TrackCircuitSegment(UUID.randomUUID());
+        field.reconcile(List.of(plant.field.proposal(Map.of(key, segment), plant.bindings.keySet())));
+        segment.markAbnormal();
+        plant.prepare(0);
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "占用")));
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "空闲")));
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "接收有效")));
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "有效")));
+        plant.finishTick(0);
+        assertEquals(Value.OFF, plant.sim.memory.getOrDefault(rig.localState().id(), Value.OFF));
+        segment.onEarlyGlobalTick();
+        plant.prepare(1);
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "占用")));
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "空闲")));
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "接收有效")));
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "有效")));
+        plant.finishTick(1);
+        assertEquals(Value.ON, plant.sim.memory.get(rig.localState().id()));
+
+        field.reconcile(List.of(plant.field.proposal(Map.of(), plant.bindings.keySet())));
+        plant.prepare(2);
+        assertTrue(plant.field.missing.contains(key));
+        assertEquals(Value.ON, plant.sim.inputs.get(new Page(key, "占用")));
+        assertEquals(Value.OFF, plant.sim.inputs.get(new Page(key, "接收有效")));
+
+        plant.finishTick(2);
+        assertEquals(Value.OFF, plant.sim.memory.get(rig.localState().id()));
+
+        var trial = new DesignTrial(rig.project());
+        trial.occupation(key, Value.UNKNOWN);
+        assertEquals(Value.ON, trial.snapshot().get(key, "占用"));
+        assertEquals(Value.OFF, trial.snapshot().get(key, "空闲"));
+        assertEquals(Value.OFF, trial.snapshot().get(key, "接收有效"));
+        assertEquals(Value.OFF, trial.snapshot().get(key, "占用已知"));
     }
 
     @Test
@@ -618,5 +624,21 @@ class RelayExchangeTest {
         stepPlants(3, List.of(plantA, plantB));
         assertEquals(Value.OFF, plantA.sim.memory.get(rigA.rxLatch().id()));
         assertEquals(Value.OFF, plantB.sim.memory.get(rigB.rxLatch().id()));
+    }
+
+    @Test
+    void physicalPortsRejectSelfAndDoublePairingAndLoseTheirPeerOnDisconnect() {
+        var exchange = new RelayExchange();
+        var a = UUID.randomUUID();
+        var b = UUID.randomUUID();
+        assertThrows(IllegalArgumentException.class, () -> exchange.pair(a,a));
+        assertNull(exchange.peer(a));
+        exchange.pair(a,b);
+        assertThrows(IllegalArgumentException.class, () -> exchange.pair(a,UUID.randomUUID()));
+        assertEquals(b, exchange.peer(a));
+        assertEquals(a, exchange.peer(b));
+        exchange.unpair(b);
+        assertNull(exchange.peer(a));
+        assertNull(exchange.peer(b));
     }
 }

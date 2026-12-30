@@ -103,7 +103,9 @@ public final class LkjProjectEdits {
                             v.kind(),
                             v.direction(),
                             v.at(),
-                            v.stationId()));
+                            v.stationId(),
+                            r.corrections().stream().anyMatch(c -> c.signalId().equals(v.id()) && c.automatic()),
+                            v.huAdvance()));
         }
         for (int i = 0; i < r.boundaries().size(); i++) {
             var v = r.boundaries().get(i);
@@ -132,14 +134,7 @@ public final class LkjProjectEdits {
         }
         for (int i = 0; i < r.corrections().size(); i++) {
             var v = r.corrections().get(i);
-            rows.add(
-                    row(
-                            Kind.CORRECTION,
-                            i,
-                            v.signalId(),
-                            v.at(),
-                            v.direction(),
-                            v.automatic()));
+            rows.add(row(Kind.CORRECTION, i, v.signalId(), v.automatic()));
         }
         for (int ci = 0; ci < r.connections().size(); ci++) {
             var v = r.connections().get(ci);
@@ -224,9 +219,7 @@ public final class LkjProjectEdits {
     /** The target signal identity read back from the stored coordinate and kept number. */
     private static String signalId(Route target, UUID stationId, Choice choice) {
         if (target == null) return "";
-        var candidates = LkjBranches.at(target, stationId, choice.entryAt());
-        return LkjBranches.named(candidates, choice.name())
-                .or(() -> candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty())
+        return LkjBranches.targetSignal(target, stationId, choice)
                 .map(signal -> signal.id().toString())
                 .orElse("");
     }
@@ -255,6 +248,58 @@ public final class LkjProjectEdits {
         return value.isBlank() ? null : signal(r, value);
     }
 
+    private static final int MAX_NUMBER = 99_999_999;
+
+    /** Allocate after the current high water mark without renumbering any existing entry. */
+    public static int nextNumber(Project p) {
+        int max = p.journeys().stream().mapToInt(Journey::number).max().orElse(0);
+        return availableAfter(p, max);
+    }
+
+    /** Prefer the adjacent number but never take another journey's number. */
+    public static int availableAfter(Project p, int number) {
+        var used = new HashSet<Integer>();
+        for (var j : p.journeys()) used.add(j.number());
+        int next = number;
+        do {
+            next = next >= MAX_NUMBER ? 1 : next + 1;
+            if (!used.contains(next) && next != number) return next;
+        } while (next != number);
+        throw new IllegalArgumentException("没有可用的交路号");
+    }
+
+    private static int parseNumber(String text) {
+        if (!text.strip().matches("[0-9]{1,8}") || Integer.parseInt(text.strip()) == 0)
+            throw new IllegalArgumentException("交路号须为 1 至 8 位正整数");
+        return Integer.parseInt(text.strip());
+    }
+
+    /** Both numbers change atomically. Blank disables export but keeps reverse edits and UUIDs. */
+    public static Project renumber(Project p, UUID normalId, String normal, String reverse) {
+        var base = p.journey(normalId).filter(j -> !j.reverse()).orElseThrow(
+                () -> new IllegalArgumentException("请重新选择正向交路"));
+        var pair = p.reverseOf(normalId).orElse(null);
+        int a = parseNumber(normal);
+        int b = reverse.isBlank() ? 0 : parseNumber(reverse);
+        if (pair == null && b != 0) throw new IllegalArgumentException("本交路无独立的反向径路");
+        if (a == b) throw new IllegalArgumentException("正反向交路号不能相同");
+        for (var j : p.journeys()) {
+            if (j == base || j == pair || j.inactive()) continue;
+            if (j.number() == a || j.number() == b)
+                throw new IllegalArgumentException("交路号 " + j.number() + " 已使用");
+        }
+        var numbers = new HashMap<UUID, Integer>();
+        numbers.put(base.id(), a);
+        if (pair != null) numbers.put(pair.id(), b);
+        var journeys = p.journeys().stream().map(j -> !numbers.containsKey(j.id()) ? j
+                : new Journey(j.id(), numbers.get(j.id()), j.name(), j.upRouteId(), j.downRouteId(),
+                        j.reverseOf())).toList();
+        var routes = p.routes().stream().map(r -> numbers.containsKey(r.journeyId())
+                && r.number() != numbers.get(r.journeyId()) ? r.withNumber(numbers.get(r.journeyId())) : r).toList();
+        return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys,
+                p.surveyEdits(), p.survey());
+    }
+
     public static Project edit(Project p, UUID route, Kind kind, int index, Map<String, String> fields) {
         return edit(p, route, new LkjRecordSchema.Edit(kind, index,
                 LkjRecordSchema.parse(kind, fields)));
@@ -265,11 +310,9 @@ public final class LkjProjectEdits {
         int index = operation.index();
         var v = operation.draft();
         if (kind == Kind.ROUTE) {
-            int number =
-                    v.text("number").isBlank()
-                            ? p.journeys().stream().mapToInt(Journey::number).max().orElse(0) + 1
-                            : v.integer("number");
             Route old = index < 0 ? null : p.routes().get(index);
+            int number = v.text("number").isBlank() ? (old == null ? nextNumber(p) : old.number())
+                    : parseNumber(v.text("number"));
             UUID id = old == null ? UUID.randomUUID() : old.id();
             var b = old == null ? new Builder(id) : new Builder(old);
             b.number = number;
@@ -277,16 +320,37 @@ public final class LkjProjectEdits {
             b.length = v.number("length");
             b.direction = v.enumeration("direction", Direction.class);
             var routes = new ArrayList<>(p.routes());
-            if (old == null) routes.add(b.build());
-            else routes.set(index, b.build());
             var journeys = new ArrayList<>(p.journeys());
-            if (old == null) journeys.add(new Journey(b.journeyId, number, b.name, null, id));
-            else {
-                var journey = p.journeyFor(old.id()).orElseThrow();
-                journeys.set(journeys.indexOf(journey), new Journey(journey.id(), number, b.name,
-                        journey.upRouteId(), journey.downRouteId()));
+            if (old == null) {
+                if (journeys.stream().anyMatch(j -> j.number() == number))
+                    throw new IllegalArgumentException("交路号 " + number + " 已使用");
+                // A hand-written entry has no survey yet. Its reverse is independently editable.
+                var reverse = new Builder(UUID.randomUUID());
+                reverse.lineId = b.lineId;
+                reverse.lineDirection = LineDirection.UP;
+                reverse.number = availableAfter(p, number);
+                reverse.name = b.name;
+                reverse.length = b.length;
+                routes.add(reverse.build());
+                routes.add(b.build());
+                journeys.add(new Journey(b.journeyId, number, b.name, null, id));
+                journeys.add(new Journey(reverse.journeyId, reverse.number, b.name,
+                        reverse.id, null, b.journeyId));
+                return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys,
+                        p.surveyEdits(), p.survey());
             }
-            return new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys);
+            var replacement = b.build();
+            routes.set(index, replacement);
+            var journey = p.journeyFor(old.id()).orElseThrow();
+            journeys.set(journeys.indexOf(journey), new Journey(journey.id(), number, b.name,
+                    journey.upRouteId(), journey.downRouteId(), journey.reverseOf()));
+            var edited = new Project(p.id(), p.name(), p.outputDirectory(), p.stations(), routes, journeys,
+                    LkjSurveyEdits.changed(p, old, replacement), p.survey());
+            var normal = journey.reverse() ? p.journey(journey.reverseOf()).orElseThrow() : journey;
+            var pair = p.reverseOf(normal.id()).orElse(null);
+            String reverse = pair == null || pair.inactive() ? "" : Integer.toString(pair.number());
+            return renumber(edited, normal.id(), Integer.toString(journey.reverse() ? normal.number() : number),
+                    journey.reverse() ? Integer.toString(number) : reverse);
         }
         var r = find(p, route);
         var b = new Builder(r);
@@ -327,17 +391,16 @@ public final class LkjProjectEdits {
                             new Mileage(v.number("from"), v.number("to"), v.number("kilometreAtFrom"), v.integer("sign")));
             case GRADE -> set(b.grades, index, new Grade(v.number("from"), v.number("to"), v.number("perMille")));
             case LIMIT -> set(b.limits, index, new SpeedLimit(v.number("from"), v.number("to"), v.number("kmh")));
-            case SIGNAL ->
-                    set(
-                            b.signals,
-                            index,
-                            new Signal(
-                                    index < 0 ? UUID.randomUUID() : r.signals().get(index).id(),
-                                    v.text("number"),
-                                    v.enumeration("kind", SignalKind.class),
-                                    v.enumeration("direction", Direction.class),
-                                    v.number("at"),
-                                    v.enumeration("kind", SignalKind.class) == SignalKind.BLOCK ? null : station(p, v.text("station"))));
+            case SIGNAL -> {
+                var old = index < 0 ? null : r.signals().get(index);
+                var type = v.enumeration("kind", SignalKind.class);
+                var next = new Signal(old == null ? UUID.randomUUID() : old.id(), v.text("number"), type,
+                        v.enumeration("direction", Direction.class), v.number("at"),
+                        type == SignalKind.BLOCK ? null : station(p, v.text("station")),
+                        old == null ? null : old.sourceSignalId(), v.enumeration("huAdvance", HuAdvance.class));
+                set(b.signals, index, next);
+                signalCorrection(b, next, v.bool("automatic"));
+            }
             case BOUNDARY ->
                     set(
                             b.boundaries,
@@ -379,16 +442,15 @@ public final class LkjProjectEdits {
                                     v.text("name"),
                                     v.number("from"),
                                     v.number("to")));
-            case CORRECTION ->
-                    set(
-                            b.corrections,
-                            index,
-                            new Correction(
-                                    index < 0 ? UUID.randomUUID() : r.corrections().get(index).id(),
-                                    signal(r, v.text("signal")),
-                                    v.number("at"),
-                                    v.enumeration("direction", Direction.class),
-                                    v.bool("automatic")));
+            case CORRECTION -> {
+                UUID targetId = v.identity("signal");
+                var target = r.signals().stream().filter(s -> s.id().equals(targetId))
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException("信号机不属于当前径路"));
+                UUID id = index < 0 ? UUID.randomUUID() : r.corrections().get(index).id();
+                if (b.corrections.stream().anyMatch(c -> c.signalId().equals(target.id()) && !c.id().equals(id)))
+                    throw new IllegalArgumentException("该信号机已有校正点，请编辑原记录");
+                set(b.corrections, index, new Correction(id, target, v.bool("automatic")));
+            }
             case COMBINATION -> {
                 UUID target = v.identity("route");
                 var targetRoute = p.route(target).orElseThrow(() -> new IllegalArgumentException("目标径路不存在"));
@@ -451,7 +513,8 @@ public final class LkjProjectEdits {
                     throw new IllegalArgumentException("不能移动已有选项所属分区");
                 int number =
                         v.text("number").isBlank()
-                                ? choices.stream().mapToInt(Choice::number).max().orElse(0) + 1
+                                ? connection.kind() == ChoiceKind.TRANSFER ? 0
+                                        : choices.stream().mapToInt(Choice::number).max().orElse(0) + 1
                                 : v.integer("number");
                 var targetRoute = p.route(v.identity("route"))
                         .orElseThrow(() -> new IllegalArgumentException("目标径路不存在"));
@@ -462,7 +525,10 @@ public final class LkjProjectEdits {
                                 v.text("name"),
                                 targetRoute.id(),
                                 v.number("entryAt"),
-                                v.enumeration("direction", Direction.class));
+                                v.enumeration("direction", Direction.class),
+                                LkjSurveyEdits.target(targetRoute, v.number("entryAt"), v.text("name")));
+                if (ix >= 0 && number == 0 && choices.get(ix).number() > 0 && connection.kind() == ChoiceKind.BRANCH)
+                    return LkjBranchEdits.makeDefault(p, r, connection, choices.get(ix), choice);
                 set(choices, ix, choice);
                 b.connections.set(
                         ci,
@@ -474,17 +540,43 @@ public final class LkjProjectEdits {
                                 connection.defaultChoiceId() == null
                                         ? choice.id()
                                         : connection.defaultChoiceId(),
-                                choices));
+                                choices, connection.leaving()));
             }
             default -> throw new IllegalArgumentException("记录类型无效");
         }
-        return project(p, stations, replace(p.routes(), route, b.build()));
+        return project(p, stations, r, b.build());
     }
 
+    /** The switch edits this route's existing correction records, never the field equipment. */
+    private static void signalCorrection(Builder b, Signal next, boolean enabled) {
+        for (int i = 0; i < b.corrections.size(); i++) {
+            var point = b.corrections.get(i);
+            if (!point.signalId().equals(next.id())) continue;
+            b.corrections.set(i, new Correction(point.id(), next, enabled));
+            return;
+        }
+        if (enabled) b.corrections.add(new Correction(UUID.randomUUID(), next, true));
+    }
+
+    /** Deleting a main entry removes its sidings and paired return path, even when unnumbered. */
     public static Project delete(Project p, UUID route, Kind kind, int index) {
         if (kind == Kind.ROUTE) {
-            var routes = new ArrayList<>(p.routes());
-            var removed = routes.remove(index);
+            var removed = p.routes().get(index);
+            var ids = new HashSet<UUID>();
+            ids.add(removed.id());
+            var owner = p.journey(removed.journeyId()).orElse(null);
+            if (owner != null && removed.id().equals(owner.routeId(removed.lineDirection()))) {
+                // A directional entry owns its siding paths. The paired direction follows
+                // the same physical track, even when the reverse is currently unnumbered.
+                var pair = p.reverseOf(owner.id()).orElse(null);
+                for (var path : p.routes()) {
+                    if (path.journeyId().equals(owner.id()) && path.lineDirection() == removed.lineDirection()
+                            || pair != null && path.journeyId().equals(pair.id())
+                                    && path.lineDirection() == removed.lineDirection().opposite())
+                        ids.add(path.id());
+                }
+            }
+            var routes = p.routes().stream().filter(r -> !ids.contains(r.id())).toList();
             var journeys =
                     p.journeys().stream()
                             .map(
@@ -493,12 +585,12 @@ public final class LkjProjectEdits {
                                                     j.id(),
                                                     j.number(),
                                                     j.name(),
-                                                    removed.id().equals(j.upRouteId())
+                                                    ids.contains(j.upRouteId())
                                                             ? null
                                                             : j.upRouteId(),
-                                                    removed.id().equals(j.downRouteId())
+                                                    ids.contains(j.downRouteId())
                                                             ? null
-                                                            : j.downRouteId()))
+                                                            : j.downRouteId(), j.reverseOf()))
                             .filter(j -> j.upRouteId() != null || j.downRouteId() != null)
                             .toList();
             var cleanedRoutes = new ArrayList<Route>(routes.size());
@@ -508,7 +600,7 @@ public final class LkjProjectEdits {
                 for (var c : r.connections()) {
                     var kept = new ArrayList<Choice>(c.choices().size());
                     for (var ch : c.choices()) {
-                        if (removed.id().equals(ch.routeId())) removedChoices.add(ch.id());
+                        if (ids.contains(ch.routeId())) removedChoices.add(ch.id());
                         else kept.add(ch);
                     }
                     UUID nextDefault =
@@ -522,13 +614,13 @@ public final class LkjProjectEdits {
                                     c.switchSignalId(),
                                     c.kind(),
                                     nextDefault,
-                                    kept));
+                                    kept, c.leaving()));
                 }
                 var nextCombinations =
                         r.combinations().stream()
                                 .filter(
                                         comb ->
-                                                !removed.id().equals(comb.routeId())
+                                                !ids.contains(comb.routeId())
                                                         && !removedChoices.contains(
                                                                 comb.branchChoiceId())
                                                         && !removedChoices.contains(
@@ -538,7 +630,7 @@ public final class LkjProjectEdits {
                         r.tracks().stream()
                                 .map(
                                         t ->
-                                                removed.id().equals(t.pathRouteId())
+                                                ids.contains(t.pathRouteId())
                                                         ? new Track(
                                                                 t.id(),
                                                                 t.stockId(),
@@ -569,7 +661,9 @@ public final class LkjProjectEdits {
                 cleanedRoutes.add(b.build());
             }
             return new Project(
-                    p.id(), p.name(), p.outputDirectory(), p.stations(), cleanedRoutes, journeys);
+                    p.id(), p.name(), p.outputDirectory(), p.stations(), cleanedRoutes, journeys,
+                    p.surveyEdits().stream().filter(e -> !ids.contains(e.route())).toList(),
+                    p.survey().withoutRoutes(ids));
         }
         if (kind == Kind.BRANCH) {
             // The listed branch index addresses one row of this snapshot; deleting it goes through
@@ -592,7 +686,10 @@ public final class LkjProjectEdits {
             case MILEAGE -> b.mileage.remove(index);
             case GRADE -> b.grades.remove(index);
             case LIMIT -> b.limits.remove(index);
-            case SIGNAL -> b.signals.remove(index);
+            case SIGNAL -> {
+                var removed = b.signals.remove(index);
+                b.corrections.removeIf(c -> c.signalId().equals(removed.id()));
+            }
             case BOUNDARY -> b.boundaries.remove(index);
             case NEUTRAL -> b.neutral.remove(index);
             case CURVE -> b.curves.remove(index);
@@ -637,11 +734,11 @@ public final class LkjProjectEdits {
                                 c.switchSignalId(),
                                 c.kind(),
                                 nextDefault,
-                                choices));
+                                choices, c.leaving()));
             }
             default -> throw new IllegalArgumentException();
         }
-        return project(p, p.stations(), replace(p.routes(), route, b.build()));
+        return project(p, p.stations(), target, b.build());
     }
 
     /** A stock-managed branch may only be changed through the 支 protocol. */
@@ -672,12 +769,10 @@ public final class LkjProjectEdits {
                 .orElseThrow(() -> new IllegalArgumentException("请先选择交路"));
     }
 
-    private static List<Route> replace(List<Route> routes, UUID id, Route value) {
-        return routes.stream().map(r -> r.id().equals(id) ? value : r).toList();
-    }
-
-    private static Project project(Project p, List<Station> s, List<Route> r) {
-        return new Project(p.id(), p.name(), p.outputDirectory(), s, r, p.journeys());
+    private static Project project(Project p, List<Station> stations, Route before, Route after) {
+        var routes = p.routes().stream().map(r -> r.id().equals(before.id()) ? after : r).toList();
+        return new Project(p.id(), p.name(), p.outputDirectory(), stations, routes, p.journeys(),
+                LkjSurveyEdits.changed(p, before, after), p.survey());
     }
 
     private static final class Builder {

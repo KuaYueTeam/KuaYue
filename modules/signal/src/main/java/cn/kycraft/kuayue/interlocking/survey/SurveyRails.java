@@ -118,6 +118,15 @@ public final class SurveyRails {
             return directionName().isEmpty() ? label : label + " · " + directionName();
         }
 
+        /** Local geometrical correspondence across two drawings. No equipment identity is encoded. */
+        public UUID cutId() {
+            // Surveyed rail references are stable across clipping. Synthetic drawings without a
+            // rail reference may use different edge names on the two sides of the same endpoint.
+            String at = point.address().isEmpty() ? point.xyz().toString() : point.address();
+            return UUID.nameUUIDFromBytes(("cut/" + at + "/" + forward)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+
         public boolean entry() {
             return kind == SignalKind.ENTRY;
         }
@@ -138,6 +147,13 @@ public final class SurveyRails {
     public record Leg(String edge, double from, double to) {
         public double length() {
             return Math.abs(to - from);
+        }
+
+        /** Whether the two legs share positive rail length in either direction. */
+        public boolean overlaps(Leg other) {
+            return edge.equals(other.edge)
+                    && Math.min(Math.max(from, to), Math.max(other.from, other.to))
+                            - Math.max(Math.min(from, to), Math.min(other.from, other.to)) > EPS;
         }
 
         public boolean contains(Point p) {
@@ -300,6 +316,10 @@ public final class SurveyRails {
     }
 
     public Rail rail(Point p) {
+        return matchingRails(p).findFirst().orElse(null);
+    }
+
+    private java.util.stream.Stream<Rail> matchingRails(Point p) {
         return rails.stream()
                 .filter(
                         r ->
@@ -308,9 +328,14 @@ public final class SurveyRails {
                                         && p.at <= r.hi + EPS
                                         && (p.address.isEmpty()
                                                 || r.point(p.at).key().equals(p.key()))
-                                        && r.xyz(p.at).distanceTo(p.xyz) < 0.12)
-                .findFirst()
-                .orElse(null);
+                                        && r.xyz(p.at).distanceTo(p.xyz) < 0.12);
+    }
+
+    // At a survey cut two distinct ends may have the same address. Never join them.
+    private Set<String> verticesAt(Point p) {
+        var ends = new LinkedHashSet<String>();
+        matchingRails(p).forEach(r -> ends.add(r.vertex(p.at)));
+        return ends;
     }
 
     public Point pointAt(String edge, double at) {
@@ -345,7 +370,8 @@ public final class SurveyRails {
         return true;
     }
 
-    private Point along(List<Leg> path, double distance) {
+    /** Walk signed legs in order and return the measured point, or null beyond the path. */
+    public Point along(List<Leg> path, double distance) {
         for (var leg : path) {
             if (distance <= leg.length() + EPS)
                 return pointAt(
@@ -360,6 +386,12 @@ public final class SurveyRails {
 
     boolean boundaryAt(Point p) {
         return p != null && boundaries.stream().anyMatch(q -> q.key().equals(p.key()));
+    }
+
+    /** The entry signal faces a train moving into the station. */
+    boolean entryFaces(Point point, boolean positive) {
+        return gates.stream().anyMatch(g -> g.entry() && g.forward == positive
+                && PaperNetwork.matches(g.point, point));
     }
 
     boolean entryAt(Point p) {
@@ -453,35 +485,27 @@ public final class SurveyRails {
      * Enumerate actual saved connections; unlike shortest(), this never picks a route by length.
      */
     List<List<Leg>> paths(Point start, Point end, Predicate<Leg> first, Predicate<Leg> last) {
-        var a = rail(start);
-        var b = rail(end);
-        if (a == null || b == null) return List.of();
+        var starts = verticesAt(start);
+        var ends = verticesAt(end);
+        if (starts.isEmpty() || ends.isEmpty()) return List.of();
         var adjacency = split(List.of(start, end));
         var found = new ArrayList<List<Leg>>();
-        enumerate(
-                adjacency,
-                a.vertex(start.at()),
-                b.vertex(end.at()),
-                null,
-                first,
-                last,
-                new HashSet<>(),
-                new ArrayList<>(),
-                found);
+        for (String from : starts)
+            enumerate(adjacency, from, ends, null, first, last, new HashSet<>(), new ArrayList<>(), found);
         return List.copyOf(found);
     }
 
     private void enumerate(
             Map<String, List<Step>> adjacency,
             String here,
-            String end,
+            Set<String> ends,
             Step prior,
             Predicate<Leg> first,
             Predicate<Leg> last,
             Set<String> visited,
             List<Leg> path,
             List<List<Leg>> found) {
-        if (here.equals(end) && !path.isEmpty()) {
+        if (ends.contains(here) && !path.isEmpty()) {
             if (last.test(path.getLast())) found.add(List.copyOf(path));
             if (found.size() > 256) throw new IllegalArgumentException("已测路径过多，请明确经过股道");
             return;
@@ -490,7 +514,7 @@ public final class SurveyRails {
         for (var step : adjacency.getOrDefault(here, List.of())) {
             if (!permits(prior, step) || prior == null && !first.test(step.leg())) continue;
             path.add(step.leg());
-            enumerate(adjacency, step.to(), end, step, first, last, visited, path, found);
+            enumerate(adjacency, step.to(), ends, step, first, last, visited, path, found);
             path.removeLast();
         }
         visited.remove(here);
@@ -551,21 +575,9 @@ public final class SurveyRails {
             Predicate<Leg> firstLeg,
             Predicate<Leg> lastLeg,
             boolean checkTies) {
-        if (pins.size() < 2 || pins.stream().anyMatch(p -> rail(p) == null))
+        var vertices = pins.stream().map(this::verticesAt).toList();
+        if (vertices.size() < 2 || vertices.stream().anyMatch(Set::isEmpty))
             return new PathResult(List.of(), false);
-        var vertices =
-                pins.stream()
-                        .map(
-                                p ->
-                                        rails.stream()
-                                                .filter(
-                                                        r ->
-                                                                r.edge.equals(p.edge)
-                                                                        && p.at >= r.lo - EPS
-                                                                        && p.at <= r.hi + EPS)
-                                                .map(r -> r.vertex(p.at))
-                                                .collect(java.util.stream.Collectors.toSet()))
-                        .toList();
         var adj = split(pins);
         record State(String vertex, Step last, int index) {}
         record Visit(State state, double cost) {}
@@ -706,7 +718,69 @@ public final class SurveyRails {
                 .orElse(List.of());
     }
 
-    /** Complete the chosen side of a mainline only while each saved continuation is unique. */
+    /** Positive common rail length, independent of direction. Touching endpoints do not count. */
+    public static boolean overlaps(List<Leg> left, List<Leg> right) {
+        return right.stream().anyMatch(leg -> overlaps(left, leg));
+    }
+
+    static boolean overlaps(List<Leg> old, Leg next) {
+        return old.stream().anyMatch(next::overlaps);
+    }
+
+    /** Outgoing arms at the pencil tip. The first step follows the entry signal into the station. */
+    List<List<Leg>> arms(Point start, List<Leg> path) {
+        var prev = path.isEmpty() ? null : path.getLast();
+        var from = prev == null ? start : pointAt(prev.edge, prev.to);
+        if (prev != null && boundaryAt(from)) return List.of();
+        var rail = rail(from);
+        if (rail == null) return List.of();
+        var pins = new ArrayList<>(divisions);
+        pins.add(start);
+        var adj = split(pins);
+        var result = new ArrayList<List<Leg>>();
+        for (var step : adj.getOrDefault(rail.vertex(from.at), List.of())) {
+            var leg = step.leg;
+            if (prev == null) {
+                if (!leg.edge.equals(start.edge)) continue;
+                if (entryAt(start) && !entryFaces(start, leg.to > leg.from)) continue;
+            } else if (!continues(prev, leg)) continue;
+            if (overlaps(path, leg)) continue;
+            var arm = new ArrayList<Leg>();
+            var current = step;
+            while (true) {
+                arm.add(current.leg);
+                if (boundaryAt(pointAt(current.leg.edge, current.leg.to))) break;
+                var incoming = current;
+                var next = adj.getOrDefault(current.to, List.of()).stream()
+                        .filter(s -> permits(incoming, s) && !overlaps(arm, s.leg) && !overlaps(path, s.leg))
+                        .toList();
+                if (next.size() != 1) break;
+                current = next.getFirst();
+            }
+            result.add(List.copyOf(arm));
+        }
+        return List.copyOf(result);
+    }
+
+    /** Walk out of both stock exits, stopping at the next choice or entry signal. */
+    List<Branch> approaches(List<Leg> path) {
+        if (path.isEmpty()) return List.of();
+        var result = new ArrayList<Branch>();
+        for (boolean backwards : List.of(false, true)) {
+            var oriented = backwards ? reverse(path) : path;
+            var last = oriented.getLast();
+            var tip = pointAt(last.edge, last.to);
+            if (tip == null || boundaryAt(tip)) continue;
+            var adj = split(List.of(tip));
+            for (var step : adj.getOrDefault(rail(tip).vertex(tip.at), List.of())) {
+                if (!continues(last, step.leg) || overlaps(path, step.leg)) continue;
+                var tail = extendUnique(List.of(step.leg));
+                result.add(new Branch(backwards, tip, tail));
+            }
+        }
+        return result;
+    }
+
     List<Leg> extendUnique(List<Leg> path) {
         if (path.isEmpty()) return path;
         var result = new ArrayList<>(path);
@@ -719,32 +793,7 @@ public final class SurveyRails {
             var choices =
                     adjacency.getOrDefault(rail(tip).vertex(tip.at), List.of()).stream()
                             .filter(s -> continues(prior, s.leg))
-                            .filter(
-                                    s ->
-                                            result.stream()
-                                                    .noneMatch(
-                                                            l ->
-                                                                    l.edge.equals(s.leg.edge)
-                                                                            && Math.min(
-                                                                                                    Math
-                                                                                                            .max(
-                                                                                                                    l.from,
-                                                                                                                    l.to),
-                                                                                                    Math
-                                                                                                            .max(
-                                                                                                                    s.leg.from,
-                                                                                                                    s.leg.to))
-                                                                                            - Math
-                                                                                                    .max(
-                                                                                                            Math
-                                                                                                                    .min(
-                                                                                                                            l.from,
-                                                                                                                            l.to),
-                                                                                                            Math
-                                                                                                                    .min(
-                                                                                                                            s.leg.from,
-                                                                                                                            s.leg.to))
-                                                                                    > EPS))
+                            .filter(s -> !overlaps(result, s.leg))
                             .toList();
             if (choices.size() != 1) break;
             last = choices.getFirst().leg;
@@ -786,6 +835,13 @@ public final class SurveyRails {
                 : r.xyz(Math.min(r.hi, p.at + .1))
                         .subtract(r.xyz(Math.max(r.lo, p.at - .1)))
                         .normalize();
+    }
+
+    /** Only the two exit signals delimit a completed station stock, independent of insulation. */
+    public boolean betweenExits(List<Leg> path) {
+        return !path.isEmpty()
+                && atExit(path.getFirst().edge(), path.getFirst().from())
+                && atExit(path.getLast().edge(), path.getLast().to());
     }
 
     boolean atExit(String edge, double at) {

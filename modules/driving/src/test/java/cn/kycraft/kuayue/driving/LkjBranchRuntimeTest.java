@@ -4,6 +4,11 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.driving.card.DutyCard;
 import cn.kycraft.kuayue.driving.data.LkjData.*;
+import cn.kycraft.kuayue.driving.data.LkjGpsData;
+import cn.kycraft.kuayue.driving.survey.LkjLineMap.Vertex;
+import cn.kycraft.lattice.create.content.train.security.TrainInputEvents;
+
+import net.minecraft.world.phys.Vec3;
 
 import org.junit.jupiter.api.Test;
 
@@ -59,6 +64,34 @@ class LkjBranchRuntimeTest {
         assertTrue(runtime.configure(1, 1, 100).accepted());
         assertTrue(runtime.start(0, 0).accepted());
         return runtime;
+    }
+
+    @Test
+    void gpsRequiresSuccessivePositionsOnOneBranchAndNeverChoosesItsNumber() {
+        var runtime = runtime();
+        for (int i = 1; i <= 310; i++) runtime.speed(i, 20);
+        var gps = new LkjGpsData(runtime.data().batchId(), Map.of(
+                MAIN, straight(Vec3.ZERO, new Vec3(900, 0, 0)),
+                EAST, straight(new Vec3(500, 0, 0), new Vec3(500, 0, 900)),
+                WEST, straight(new Vec3(500, 0, 0), new Vec3(500, 0, -900))));
+        var matcher = new LkjGpsPosition();
+        var receiver = UUID.randomUUID();
+        var frame = new TrainInputEvents.MotionFrame(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        var ref = new TrainInputEvents.CabReference(UUID.randomUUID(), frame, 1);
+        assertNull(matcher.sample(310, receiver, ref, branchFix(10), 20, runtime, gps));
+        assertNull(matcher.sample(311, receiver, ref, branchFix(-11), 20, runtime, gps));
+        assertEquals("请核对支线号", matcher.sample(312, receiver, ref, branchFix(-12), 20, runtime, gps).warning());
+        assertNull(matcher.sample(313, receiver, ref, branchFix(-13), 20, runtime, gps));
+        assertTrue(runtime.choices().isEmpty());
+        assertEquals(MAIN, runtime.pieces().getLast().routeId());
+    }
+
+    private static LkjGpsData.Path straight(Vec3 start, Vec3 end) {
+        return new LkjGpsData.Path("world", List.of(new Vertex(start, 0), new Vertex(end, 900)));
+    }
+
+    private static GpsReceiver.Fix branchFix(double z) {
+        return new GpsReceiver.Fix("world", new Vec3(500, 0, z));
     }
 
     @Test

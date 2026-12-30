@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 
 import cn.kycraft.kuayue.storage.WorkVolume;
@@ -8,7 +10,6 @@ import net.minecraft.nbt.*;
 import net.minecraft.server.packs.resources.ResourceManager;
 
 import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /** Portable packages include only reachable definitions; neither worlds nor running State. */
@@ -27,50 +28,45 @@ public final class TemplateLibrary {
         }
     }
 
-    record CatalogData(
-            Map<String, String> builtin,
-            Map<String, String> personal,
-            Map<String, String> exchange) {}
-
-    private static Map<String, String> packData(Map<String, Pack> packs) {
-        var result = new LinkedHashMap<String, String>();
-        packs.forEach(
-                (id, pack) ->
-                        result.put(
-                                id,
-                                Base64.getEncoder().encodeToString(AuthoringCodec.template(pack))));
+    private static ListTag packData(Map<String, Pack> packs) {
+        var result = new ListTag();
+        packs.forEach((id, pack) -> {
+            var row = new CompoundTag();
+            row.putString("Id", id);
+            row.put("Pack", AuthoringCodec.templateTag(pack));
+            result.add(row);
+        });
         return result;
     }
 
-    private static Map<String, Pack> packModels(Map<String, String> packs) {
+    private static Map<String, Pack> packModels(CompoundTag root, String name) {
         var result = new LinkedHashMap<String, Pack>();
-        packs.forEach(
-                (id, bytes) ->
-                        result.put(id, AuthoringCodec.template(Base64.getDecoder().decode(bytes))));
+        for (var item : root.getList(name,Tag.TAG_COMPOUND)) {
+            var row = (CompoundTag)item;
+            result.put(row.getString("Id"), AuthoringCodec.template(row.getCompound("Pack")));
+        }
         return result;
     }
 
     static byte[] encode(Object object) {
         if (object instanceof Pack pack) return AuthoringCodec.template(pack);
         var catalog = (Catalog) object;
-        return JSON.toJson(
-                        new CatalogData(
-                                packData(catalog.builtin()),
-                                packData(catalog.personal()),
-                                packData(catalog.exchange())))
-                .getBytes(StandardCharsets.UTF_8);
+        var root = new CompoundTag();
+        RailwayNbt.stamp(root);
+        root.put("Builtin", packData(catalog.builtin()));
+        root.put("Personal", packData(catalog.personal()));
+        root.put("Exchange", packData(catalog.exchange()));
+        return RailwayNbt.write(root);
     }
 
     static <T> T decode(byte[] bytes, Class<T> type) {
         if (type == Pack.class) return type.cast(AuthoringCodec.template(bytes));
         if (type != Catalog.class)
             throw new IllegalArgumentException("Unsupported library snapshot");
-        var data = JSON.fromJson(new String(bytes, StandardCharsets.UTF_8), CatalogData.class);
-        return type.cast(
-                new Catalog(
-                        packModels(data.builtin),
-                        packModels(data.personal),
-                        packModels(data.exchange)));
+        var root = RailwayNbt.read(bytes);
+        RailwayNbt.check(root);
+        return type.cast(new Catalog(packModels(root, "Builtin"),
+                packModels(root, "Personal"), packModels(root, "Exchange")));
     }
 
     public static CombinationTemplate readTemplate(java.io.Reader reader) {
@@ -79,6 +75,7 @@ public final class TemplateLibrary {
 
     public static Map<String, Pack> builtin(ResourceManager resources) throws IOException {
         var definitions = new LinkedHashMap<String, CombinationTemplate>();
+        var origins = new HashMap<String,String>();
         for (var entry :
                 resources
                         .listResources(
@@ -86,7 +83,17 @@ public final class TemplateLibrary {
                         .entrySet()) {
             try (var reader = entry.getValue().openAsReader()) {
                 var t = readTemplate(reader);
-                definitions.put(t.uuid, t);
+                // A manual placement from the standard palette and an automatic
+                // placement should start from exactly the same definition.
+                if (entry.getKey().getNamespace().equals("kuayue")
+                        && entry.getKey().getPath().startsWith("interlocking/templates/standard/")) {
+                    SharedReads.combine(t);
+                    RelayRows.arrange(t.board);
+                }
+                var prior = definitions.putIfAbsent(t.uuid, t);
+                if (prior != null && !sameDefinition(prior, t))
+                    throw new IllegalArgumentException("模板 ID 重复 " + origins.get(t.uuid) + " / " + entry.getKey());
+                origins.putIfAbsent(t.uuid, entry.getKey().toString());
             }
         }
         var result = new LinkedHashMap<String, Pack>();
@@ -94,35 +101,61 @@ public final class TemplateLibrary {
         return result;
     }
 
+    private record Cached(cn.kycraft.kuayue.storage.WorkFiles.Meta meta, Pack pack) {}
+    private final Map<String, Cached> cache = new HashMap<>();
+
+    static boolean inLibrary(String path) {
+        return path.startsWith(PERSONAL + "/") || path.startsWith(EXCHANGE + "/");
+    }
+
+    void invalidate() { cache.clear(); }
+
+    static Pack read(WorkVolume volume, String path) throws IOException {
+        var tag = NbtIo.readCompressed(new ByteArrayInputStream(volume.read(path)),
+                NbtAccounter.create(32L << 20));
+        return AuthoringCodec.template(tag);
+    }
+
     public Map<String, Pack> list(boolean exchange) throws IOException {
         var result = new LinkedHashMap<String, Pack>();
-        for (var file : volume.list(exchange ? EXCHANGE : PERSONAL)) {
+        var names = new HashMap<String, String>();
+        var dir = exchange ? EXCHANGE : PERSONAL;
+        var seen = new HashSet<String>();
+        for (var file : volume.listMeta(dir)) {
             if (!file.name().endsWith(".nbt")) continue;
+            String path = dir + "/" + file.name();
+            seen.add(path);
+            Pack pack;
             try {
-                var tag =
-                        NbtIo.readCompressed(
-                                new ByteArrayInputStream(file.bytes()),
-                                NbtAccounter.create(32L << 20));
-                var pack = decode(tag.getByteArray("Combination"), Pack.class).checked();
-                result.put(pack.root(), pack);
+                var known = cache.get(path);
+                pack = known != null && known.meta().equals(file) ? known.pack() : read(volume, path);
+                cache.put(path, new Cached(file, pack));
             } catch (RuntimeException | IOException ex) {
-                org.slf4j.LoggerFactory.getLogger(TemplateLibrary.class)
-                        .warn("忽略损坏的组合模板 {}", file.name(), ex);
+                org.slf4j.LoggerFactory.getLogger(TemplateLibrary.class).warn("忽略损坏的组合模板 {}", file.name(), ex);
+                continue;
             }
+            var first = result.putIfAbsent(pack.root(), pack);
+            if (first != null && !Arrays.equals(encode(first), encode(pack)))
+                throw new IllegalArgumentException("组合模板 ID 冲突 " + names.get(pack.root()) + " / " + path);
+            names.putIfAbsent(pack.root(), path);
         }
+        cache.keySet().removeIf(path -> path.startsWith(dir + "/") && !seen.contains(path));
         return result;
     }
 
     public void save(Pack pack, boolean exchange) throws IOException {
+        var path = (exchange ? EXCHANGE : PERSONAL) + "/" + UUID.fromString(pack.root()) + ".nbt";
+        write(volume, path, pack);
+        cache.remove(path);
+    }
+
+    static void write(WorkVolume volume, String path, Pack pack) throws IOException {
         var checked = pack.checked();
         CombinationTemplate.edit(checked);
-        CompoundTag tag = new CompoundTag();
-        tag.putByteArray("Combination", encode(checked));
+        var tag = AuthoringCodec.templateTag(checked);
         var bytes = new ByteArrayOutputStream();
         NbtIo.writeCompressed(tag, bytes);
-        volume.write(
-                (exchange ? EXCHANGE : PERSONAL) + "/" + UUID.fromString(pack.root()) + ".nbt",
-                bytes.toByteArray());
+        volume.write(path, bytes.toByteArray());
     }
 
     public void delete(String id) throws IOException {

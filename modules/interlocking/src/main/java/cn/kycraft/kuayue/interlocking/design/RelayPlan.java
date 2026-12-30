@@ -8,7 +8,11 @@ import cn.kycraft.kuayue.interlocking.survey.*;
 
 import java.util.*;
 
-/** Frozen compiler product. World recovery never invokes the authoring compiler. */
+/**
+ * Frozen compiler product. Recovery uses the saved Definition. When Source is present,
+ * RelayPlanCodec also constructs a compiler to verify ports and wiring against the project.
+ * That verification does not replace the installed definition with newly generated wiring.
+ */
 public final class RelayPlan {
     public enum Type {
         NORMAL,
@@ -185,7 +189,6 @@ public final class RelayPlan {
             List<InterlockingPlan.JointEnd> ends,
             SurveyRails.Point joint,
             int machineSlot,
-            boolean inverted,
             StationDesign.Profile profile) implements FieldIndex.Site {
         Site {
             ends = List.copyOf(ends);
@@ -242,6 +245,7 @@ public final class RelayPlan {
             Map<String, String> hosts,
             Map<Page, ExternalRead> externalReads,
             List<ExternalWrite> externalWrites,
+            List<LinePorts.Link> lineLinks,
             List<AxleBinding> axleBindings,
             List<StandardPorts.PortBindingDescriptor> portBindings,
             StationTelemetry.StandardIndications indications) {}
@@ -270,6 +274,7 @@ public final class RelayPlan {
     final List<Sheet> sheets;
     final Map<Page, ExternalRead> externalReads;
     final List<ExternalWrite> externalWrites;
+    final List<LinePorts.Link> lineLinks;
     final List<AxleBinding> axleBindings;
     final List<StandardPorts.PortBindingDescriptor> portBindings;
     final StationTelemetry.StandardIndications indications;
@@ -302,7 +307,6 @@ public final class RelayPlan {
                                     p.plan.jointEnds(id),
                                     p.plan.jointLocations.get(id),
                                     p.plan.machineSlots.getOrDefault(id, 0),
-                                    p.inverted(id),
                                     p.station.ends.containsKey(id) ? p.station.profile(id) : null));
                     schemas.put(id, p.schema(id));
                     recipients.put(id, List.copyOf(p.codeRecipients(id)));
@@ -344,6 +348,7 @@ public final class RelayPlan {
                 hosts,
                 c.externalReads,
                 c.externalWrites,
+                c.lineLinks,
                 c.axleBindings,
                 c.portBindings,
                 c.indications);
@@ -381,6 +386,7 @@ public final class RelayPlan {
         hosts = ordered(d.hosts);
         externalReads = ordered(d.externalReads);
         externalWrites = List.copyOf(d.externalWrites);
+        lineLinks = List.copyOf(d.lineLinks);
         axleBindings = List.copyOf(d.axleBindings);
         portBindings = d.portBindings == null ? List.of() : List.copyOf(d.portBindings);
         indications =
@@ -451,6 +457,7 @@ public final class RelayPlan {
                 hosts,
                 externalReads,
                 externalWrites,
+                lineLinks,
                 axleBindings,
                 portBindings,
                 indications);

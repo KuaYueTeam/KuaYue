@@ -9,6 +9,30 @@ import net.neoforged.neoforge.common.NeoForge;
 
 /** Physical insulation passage; no signal aspect or location is inferred from occupancy. */
 public class TrackInsulator extends CustomBoundary implements AxlePassageSensor {
+    // One generation per server-side change. Each dimension observes it independently
+    // at the next shared 6502/CBI scan, after the graph has finished propagating.
+    private static long generation;
+
+    /** Returns a change stamp for live circuit connections, never a persisted circuit ID. */
+    public static long circuitGeneration() {
+        return generation;
+    }
+
+    @Override
+    public void markDirty(boolean direction) {
+        if (!shouldUpdate(direction)) generation++;
+        super.markDirty(direction);
+    }
+
+    @Override
+    protected void onPropagateFinished(boolean direction) {
+        generation++;
+    }
+
+    static void retired() {
+        generation++;
+    }
+
     /** Symmetric with the project signal markers; stations and duplicate joints stay disallowed. */
     @Override
     public boolean canCoexistWith(

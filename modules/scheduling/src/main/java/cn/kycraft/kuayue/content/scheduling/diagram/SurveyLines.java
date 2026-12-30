@@ -14,20 +14,24 @@ import java.util.*;
 public final class SurveyLines {
     private SurveyLines() {}
 
-    private record Path(List<Part> stations, List<Double> sections) {
+    private record Path(List<Part> parts, List<Part> stations, List<Double> sections) {
         boolean up() {
-            return stations.getFirst().source().service().direction() == RouteService.Direction.UP;
+            return stations.getFirst().source().sign() < 0;
         }
 
         UUID line() {
             return stations.getFirst().source().service().line();
         }
 
-        List<UUID> ids() {
-            return stations.stream().map(p -> p.document().stationId()).toList();
+        PhysicalPath identity(Primary surveyed) {
+            StringBuilder key = new StringBuilder(line().toString());
+            for (var p : parts) key.append('/').append(p.document().id()).append('/').append(p.source().id());
+            return new PhysicalPath(UUID.nameUUIDFromBytes(
+                    key.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)), surveyed);
         }
     }
 
+    /** Return one selectable entry per measured physical path, in increasing mileage order. */
     public static List<Line> read(byte[] scan) throws java.io.IOException {
         return resolve(SurveySnapshots.resolved(SurveyScan.read(scan)));
     }
@@ -41,26 +45,36 @@ public final class SurveyLines {
             for (var q : parts) {
                 if (p == q || !SurveySnapshots.connects(p, q)) continue;
                 next.computeIfAbsent(p.source().id(), k -> new ArrayList<>()).add(q);
-                incoming.add(q.source().id());
+                if (p.source().service().line().equals(q.source().service().line()))
+                    incoming.add(q.source().id());
             }
         for (var p : parts)
-            if (p.document().stationId() != null && !incoming.contains(p.source().id()))
+            if (p.document().stationId() != null && !incoming.contains(p.source().id())) {
+                if (p.source().sign() == 0) {
+                    errors.add(p.document().name() + " 缺少公里标，无法确定行别");
+                    continue;
+                }
                 walk(next, new ArrayList<>(List.of(p)), paths, errors);
+            }
         var lines = new ArrayList<Line>();
+        // Compare the complete path, including any interval-only sheets. Matching station lists,
+        // track names and equal lengths alone do not identify the same stretch of rail.
         var paired = new HashSet<Path>();
         for (var down : paths) {
             if (down.up()) continue;
-            int count = lines.size();
+            boolean shared = false;
             for (var up : paths) {
-                if (!up.up()
-                        || !down.line().equals(up.line())
-                        || !down.ids().equals(up.ids().reversed())) continue;
-                lines.add(combine(down, up));
-                paired.add(up);
+                if (!up.up() || paired.contains(up) || !down.line().equals(up.parts().getLast().source().service().line())) continue;
+                if (SurveySnapshots.sameLineReversed(down.parts(), up.parts())) {
+                    paired.add(up);
+                    shared = true;
+                    break;
+                }
             }
-            if (lines.size() == count) lines.add(combine(down, null));
+            lines.add(physical(down, shared ? Primary.BOTH : Primary.INCREASING));
         }
-        for (var up : paths) if (up.up() && !paired.contains(up)) lines.add(combine(null, up));
+        for (var up : paths)
+            if (up.up() && !paired.contains(up)) lines.add(physical(up, Primary.DECREASING));
         check(
                 !lines.isEmpty(),
                 errors.isEmpty() ? "未找到连通的两站，请核对图册内的站界、区间及已保存正线" : errors.iterator().next());
@@ -72,7 +86,8 @@ public final class SurveyLines {
         check(chain.size() <= 512 && paths.size() < 128, "径路过长或分支过多，请缩小图册范围");
         var last = chain.getLast();
         var choices = next.getOrDefault(last.source().id(), List.of());
-        if (choices.isEmpty() && chain.size() > 1 && last.document().stationId() != null) {
+        if (chain.size() > 1 && last.document().stationId() != null
+                && choices.stream().noneMatch(p -> p.source().service().line().equals(last.source().service().line()))) {
             try {
                 paths.add(measure(chain));
             } catch (IllegalArgumentException e) {
@@ -91,6 +106,7 @@ public final class SurveyLines {
         var stations = new ArrayList<Part>();
         var sections = new ArrayList<Double>();
         double metres = 0;
+        Part previous = null;
         for (var p : chain) {
             var path = p.source().path();
             if (p.document().stationId() == null) {
@@ -105,64 +121,58 @@ public final class SurveyLines {
                             .toList();
             check(centres.size() == 1, p.document().name() + " 请在该行别正线上标定唯一车站中心");
             double centre = centres.getFirst();
-            if (!stations.isEmpty()) sections.add(metres + centre);
-            stations.add(p);
+            // Two half routes at a common centre count as one station with no extra distance.
+            if (previous == null || !previous.sheetId().equals(p.sheetId())) {
+                if (!stations.isEmpty()) sections.add(metres + centre);
+                stations.add(p);
+            }
+            previous = p;
             metres = SurveyRails.length(path) - centre;
         }
-        return new Path(stations, sections);
+        check(stations.size() >= 2, "交接点两侧没有连通的车站");
+        return new Path(List.copyOf(chain), stations, sections);
     }
 
-    private static Line combine(Path down, Path up) {
-        var ref = down != null ? down : up;
-        var ordered = down != null ? down.stations : up.stations.reversed();
+    private static Line physical(Path path, Primary surveyed) {
+        var ordered = path.up() ? path.stations.reversed() : path.stations;
         var stations = new ArrayList<Station>();
-        var sections = new ArrayList<Section>();
-        int n = ordered.size();
-        for (int i = 0; i < n; i++) {
-            var doc = ordered.get(i).document();
-            var tracks =
-                    doc.stocks().stream()
-                            .filter(s -> !s.pending() && !s.path().isEmpty())
-                            .map(s -> new Track(s.id(), s.name()))
-                            .toList();
-            int d = down == null ? -1 : mainTrack(tracks, down.stations.get(i));
-            int u = up == null ? -1 : mainTrack(tracks, up.stations.get(n - 1 - i));
-            stations.add(new Station(doc.stationId(), doc.name(), tracks, d, u));
-            if (i == 0) continue;
-            sections.add(
-                    new Section(
-                            down == null ? 0 : down.sections.get(i - 1),
-                            up == null ? 0 : up.sections.get(n - 1 - i)));
+        for (var part : ordered) {
+            var doc = part.document();
+            var tracks = doc.stocks().stream()
+                    .filter(RailwaySnapshot.Stock::hasUsablePath)
+                    .map(s -> new Track(s.id(), s.name())).toList();
+            int main = mainTrack(tracks, part);
+            var mains = new LinkedHashSet<UUID>();
+            for (var other : doc.routes()) {
+                if (!other.service().line().equals(part.source().service().line())) continue;
+                int index = findTrack(tracks, new Part(doc, other));
+                if (index >= 0) mains.add(tracks.get(index).id());
+            }
+            stations.add(new Station(doc.stationId(), doc.name(), tracks, main, main, mains));
         }
-        String name =
-                ordered.stream()
-                        .flatMap(p -> p.document().lines().stream())
-                        .filter(l -> l.id().equals(ref.line()))
-                        .map(RailwaySnapshot.Line::name)
-                        .findFirst()
-                        .orElse("线路");
-        return new Line(ref.line(), name, stations, sections);
+        var sections = (path.up() ? path.sections.reversed() : path.sections).stream()
+                .map(m -> new Section(m, m)).toList();
+        String name = ordered.stream().flatMap(p -> p.document().lines().stream())
+                .filter(l -> l.id().equals(path.line())).map(RailwaySnapshot.Line::name)
+                .findFirst().orElse("线路");
+        return new Line(path.line(), name, stations, sections, path.identity(surveyed));
     }
 
     private static int mainTrack(List<Track> tracks, Part station) {
-        for (var wp : station.source().waypoints())
-            for (int i = 0; i < tracks.size(); i++)
-                if (tracks.get(i).id().equals(wp.stockId())) return i;
-        var matches =
-                station.document().stocks().stream()
-                        .filter(
-                                s ->
-                                        !s.pending()
-                                                && s.point() != null
-                                                && !s.path().isEmpty()
-                                                && !SurveyRails.offsets(
-                                                                station.source().path(), s.point())
-                                                        .isEmpty())
-                        .map(RailwaySnapshot.Stock::id)
-                        .toList();
+        int index = findTrack(tracks, station);
+        if (index < 0)
+            throw new IllegalArgumentException(station.document().name() + " 请登记股道并确认正线经由股道");
+        return index;
+    }
+
+    private static int findTrack(List<Track> tracks, Part station) {
+        var matches = station.document().stocks().stream()
+                .filter(s -> s.hasUsablePath() && SurveyRails.overlaps(station.source().path(), s.path()))
+                .map(RailwaySnapshot.Stock::id)
+                .toList();
         if (matches.size() == 1)
             for (int i = 0; i < tracks.size(); i++)
                 if (tracks.get(i).id().equals(matches.getFirst())) return i;
-        throw new IllegalArgumentException(station.document().name() + " 请登记股道并确认正线经由股道");
+        return -1;
     }
 }

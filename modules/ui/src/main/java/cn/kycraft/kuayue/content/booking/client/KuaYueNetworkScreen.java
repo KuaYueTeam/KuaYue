@@ -10,6 +10,8 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -44,6 +46,7 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
     private final boolean messenger;
     private final int windowWidth, windowHeight;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private final KuaYueTextField input = new KuaYueTextField(219);
     private record OutputLine(String text, boolean ascii) {}
     private record OutputRow(net.minecraft.util.FormattedCharSequence text, String ascii) {}
@@ -92,6 +95,111 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
         print("KuaYueOS2000 命令提示符 [版本 5.00]");
         print("版权所有(C) 2026 KuaYue Team");
         print("");
+    }
+
+    @Override public void presentation(CompoundTag view, boolean restore) {
+        if (messenger) return;
+        input.presentation(view, "input", restore);
+        if (!restore) {
+            view.putString("cwd", folder);
+            view.putInt("scroll", scroll);
+            view.putString("draft", historyDraft);
+            view.putInt("index", historyIndex);
+            var commands = new ListTag();
+            for (var line : history) commands.add(StringTag.valueOf(line));
+            view.put("history", commands);
+            view.putBoolean("bbs", bbs);
+            if (mud != null) view.putIntArray("mud", mud.snapshot());
+            view.putBoolean("playing", playingMud);
+            if (textEditor != null) captureEditor(view);
+            // Keep the newest scrollback that fits after the interactive state.
+            int budget = 131072 - view.sizeInBytes() - 512;
+            if (view.contains("editor")) budget += view.get("editor").sizeInBytes();
+            var output = new ListTag();
+            for (var it = lines.descendingIterator(); it.hasNext();) {
+                var line = it.next();
+                String value = line.text();
+                if (value.length() > 2047) value = value.substring(0, 2046) + "…";
+                var encoded = StringTag.valueOf((line.ascii() ? "1" : "0") + value);
+                budget -= encoded.sizeInBytes() + 8;
+                if (budget < 0) break;
+                output.add(0, encoded);
+            }
+            view.put("output", output);
+            return;
+        }
+        // Restore the terminal without submitting a command, fetching a page or saving a file.
+        var directory = os.files.entry(view.getString("cwd"));
+        folder = directory != null && directory.kind() == KuaYueFiles.Kind.DIRECTORY
+                && !os.files.inRecycle(directory.id()) ? directory.id() : KuaYueFiles.SYSTEM_DISK;
+        history.clear();
+        var commands = view.getList("history", Tag.TAG_STRING);
+        for (int i = 0; i < Math.min(50, commands.size()); i++) {
+            String line = commands.getString(i);
+            if (line.length() <= 219) history.add(line);
+        }
+        historyIndex = Math.clamp(view.getInt("index"), 0, history.size());
+        historyDraft = view.getString("draft");
+        lines.clear();
+        var output = view.getList("output", Tag.TAG_STRING);
+        for (int i = 0; i < Math.min(160, output.size()); i++) {
+            var line = output.getString(i);
+            if (!line.isEmpty()) lines.addLast(new OutputLine(line.substring(1), line.startsWith("1")));
+        }
+        scroll = Math.clamp(view.getInt("scroll"), 0, 131072);
+        bbs = view.getBoolean("bbs");
+        if (!bbs) pendingBoard = null;
+        mud = KynRailwayMud.restore(view.getIntArray("mud"));
+        playingMud = bbs && mud != null && view.getBoolean("playing");
+        followEditor(view);
+    }
+
+    private void captureEditor(CompoundTag view) {
+        if (editedFile != null) view.putString("file", editedFile.id());
+        else {
+            view.putString("directory", editDestination.folder());
+            view.putString("filename", editDestination.name());
+        }
+        view.putString("notice", editNotice);
+        textEditor.selection(view, false);
+        String draft = textEditor.getValue();
+        var chunks = new ListTag();
+        for (int start = 0; start < draft.length(); start += 2048)
+            chunks.add(StringTag.valueOf(draft.substring(start, Math.min(start + 2048, draft.length()))));
+        view.put("editor", chunks);
+    }
+
+    private void followEditor(CompoundTag view) {
+        if (!view.contains("editor", Tag.TAG_LIST)) {
+            textEditor = null;
+            editedFile = null;
+            editDestination = null;
+            return;
+        }
+        var target = os.files.entry(view.getString("file"));
+        var destination = new Destination(view.getString("directory"), view.getString("filename"));
+        if (view.contains("file")) {
+            if (target == null || target.kind() != KuaYueFiles.Kind.TEXT || os.files.inRecycle(target.id())) return;
+        } else {
+            var directory = os.files.entry(destination.folder());
+            if (destination.name().isBlank() || directory == null || directory.kind() != KuaYueFiles.Kind.DIRECTORY
+                    || os.files.inRecycle(directory.id())) return;
+        }
+        var chunks = view.getList("editor", Tag.TAG_STRING);
+        var draft = new StringBuilder();
+        for (int i = 0; i < chunks.size(); i++) draft.append(chunks.getString(i));
+        if (textEditor == null || (target != null ? editedFile == null || !target.id().equals(editedFile.id())
+                : !destination.equals(editDestination))) {
+            beginEditing(target, target == null ? destination : null);
+        }
+        String text = draft.toString();
+        if (target != null && target.content().equals(text)) {
+            editedFile = target;
+            savedText = text;
+        }
+        if (!textEditor.getValue().equals(text)) textEditor.setValue(text);
+        textEditor.selection(view, true);
+        editNotice = view.getString("notice");
     }
 
     @Override protected void init() {
@@ -738,7 +846,11 @@ final class KuaYueNetworkScreen extends Screen implements KuaYueOsSession.Window
         if (target != null && (target.kind() != KuaYueFiles.Kind.TEXT || os.files.inRecycle(target.id()))) {
             throw new IllegalArgumentException("EDIT 只能编辑可用的文本文件。");
         }
-        editDestination = target == null ? destination(path) : null;
+        beginEditing(target, target == null ? destination(path) : null);
+    }
+
+    private void beginEditing(KuaYueFiles.Entry target, Destination destination) {
+        editDestination = destination;
         editedFile = target;
         savedText = target == null ? "" : target.content();
         editNotice = "";

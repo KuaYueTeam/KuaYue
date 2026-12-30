@@ -96,7 +96,8 @@ public final class SwitchZones {
             }
             fullAdj.computeIfAbsent(ends.a(), k -> new LinkedHashSet<>()).add(span.id());
             fullAdj.computeIfAbsent(ends.b(), k -> new LinkedHashSet<>()).add(span.id());
-            if (stockTracks.contains(span.track())) {
+            // Only the measured stock separates throats. Its circuit can extend beyond either signal.
+            if (plan.stockSpans.contains(span.id())) {
                 stockVerticesAll.add(ends.a());
                 stockVerticesAll.add(ends.b());
             } else {
@@ -152,7 +153,10 @@ public final class SwitchZones {
             if (points.isEmpty() && signals.isEmpty()) continue;
 
             var tracks = new LinkedHashSet<String>();
-            for (var s : spans) tracks.add(plan.spans.get(s).track());
+            for (var s : spans) {
+                String t = plan.spans.get(s).track();
+                if (!stockTracks.contains(t)) tracks.add(t);
+            }
 
             var stockV = new LinkedHashSet<String>();
             for (var v : vertices) if (stockVerticesAll.contains(v)) stockV.add(v);
@@ -246,15 +250,12 @@ public final class SwitchZones {
     }
 
     private static Vec3 stockAxis(InterlockingPlan plan, String area) {
-        var stockTracks = new HashSet<String>();
-        for (var d : plan.devices.values())
-            if (d.kind() == Kind.STOCK && area.equals(d.area()))
-                stockTracks.addAll(plan.members.getOrDefault(d.id(), List.of()));
         Vec3 best = Vec3.ZERO;
         double bestLen = 0;
+        boolean measured = plan.stockSpans.stream().anyMatch(id -> area.equals(plan.spans.get(id).area()));
         for (var span : plan.spans.values()) {
             if (!area.equals(span.area()) || span.line().size() < 2) continue;
-            if (!stockTracks.isEmpty() && !stockTracks.contains(span.track())) continue;
+            if (measured && !plan.stockSpans.contains(span.id())) continue;
             var delta = span.line().getLast().subtract(span.line().getFirst());
             double len = delta.length();
             if (len > bestLen) {

@@ -36,7 +36,14 @@ final class Td5Elements {
             int top,
             int bottom) {}
 
-    Td5Elements(Td5Planner p) {
+    private final Map<String, List<Integer>> lettering;
+
+    private void caption(String source, String code) {
+        lettering.computeIfAbsent(elementId(p.area, source, code), k -> new ArrayList<>()).add(labels.size() - 1);
+    }
+
+    Td5Elements(Td5Planner p, Map<String, List<Integer>> lettering) {
+        this.lettering = lettering;
         this.p = p;
     }
 
@@ -185,6 +192,7 @@ final class Td5Elements {
                         top ? 2.5 : p.height - p.blockRows - 1.5);
         labels.add(new Label(label, q.shift(0, -.78), 7));
         String key = r.zone.id() + " " + code;
+        caption(p.area, key);
         String title = r.zone.name() + " " + code + " " + label;
         if (code.equals("YZSA") || code.equals("TCA")) maintained(key, title, q, hue, 6.1);
         else button(p.area, key, title, q, hue, 6.1);
@@ -208,6 +216,7 @@ final class Td5Elements {
                         top ? 2.5 : p.height - p.blockRows - 1.5);
         labels.add(new Label(label, q.shift(0, -.78), 7));
         String key = r.zone.id() + " " + code;
+        caption(p.area, key);
         String title = r.zone.name() + " " + code + " " + label;
         lamp(p.area, key, title, q, hue, 3);
     }
@@ -219,6 +228,7 @@ final class Td5Elements {
             String label = String.join("/", group.stream().map(Fork::name).toList());
             var id = group.getFirst().id();
             labels.add(new Label(label, new XY(x, 1.26), 8));
+            caption(id, "CA");
             int count = 0;
             for (var f : group) {
                 var pairs = new HashSet<Integer>();
@@ -284,6 +294,7 @@ final class Td5Elements {
             String shortName = p.names.getOrDefault(trackId, dev == null ? trackId : dev.title());
             var q = new XY(x(r, i++, r.bottom), p.height - p.blockRows - 1.5);
             labels.add(new Label(shortName + "解", q.shift(0, -.78), 6));
+            caption(trackId, "SGA");
             button(trackId, "SGA", shortName + " SGA 故障解锁", q, RED, 6.1);
         }
         aux(r, i++, false, "TGA", "接通光带", WHITE);
@@ -296,6 +307,7 @@ final class Td5Elements {
             for (var g : r.guides) {
                 var q = new XY(x(r, i++, r.bottom), p.height - p.blockRows - 1.5);
                 labels.add(new Label(g.label() + "引导", q.shift(0, -.78), 7));
+                caption(g.id(), "YA");
                 button(g.id(), "YA", g.label() + " YA 引导按钮", q, WHITE, 6.1);
             }
             aux(r, i, false, "YZSA", "引导总锁", WHITE);
@@ -428,6 +440,7 @@ final class Td5Elements {
                 button(g.id(), "DA", g.label() + " DA", pos.shift(-s * .84, 0), WHITE, 4.05);
             var label = g.la() ? cap.shift(0, -s * .29) : pos.shift(-s * (g.da() ? .19 : .32), 0);
             labels.add(new Label(g.label(), label, g.entry() ? 8 : 6));
+            caption(g.id(), g.la() ? "LA" : g.da() ? "DA" : "rep");
         }
         for (var ins : p.map.insulators) {
             var j = ins.point();
@@ -473,15 +486,6 @@ final class Td5Elements {
                     };
             if (!names.add(label)) throw new Limit("股道标识重复 " + label);
             var legs = s.path();
-            if (legs.isEmpty()
-                    && s.pins().size() == 2
-                    && s.pins().getFirst().edge().equals(s.pins().getLast().edge()))
-                legs =
-                        List.of(
-                                new Leg(
-                                        s.pins().getFirst().edge(),
-                                        s.pins().getFirst().at(),
-                                        s.pins().getLast().at()));
             var stock =
                     new Stock(
                             label,
@@ -645,8 +649,30 @@ final class Td5Elements {
             String gateId = entry.getKey();
             var kind = entry.getValue();
             String source = "block/" + gateId;
+            int firstLabel = labels.size();
+            int firstFixture = fixtures.size();
             String gateName = p.names.getOrDefault(gateId, p.plan.devices.get(gateId).title());
             double cx = (idx + 0.5) * slotWidth;
+            if (kind.direction()) {
+                labels.add(new Label(p.plan.signals.get(gateId).withDirection(gateName)
+                        + " 自动闭塞", new XY(cx, y - 1.35), 7));
+                if (kind == BlockKind.REVERSE) {
+                    maintained(source, "YGFA", gateName + " 允许改方", new XY(cx - 3, y), GREEN, 5.8);
+                    labels.add(new Label("允改", new XY(cx - 3, y - .72), 6));
+                }
+                maintained(source, "ZFZA", gateName + " 总辅助", new XY(cx - 1.9, y), RED, 5.8);
+                labels.add(new Label("总辅", new XY(cx - 1.9, y - .72), 6));
+                button(source, "JFA", gateName + " 接车辅助", new XY(cx - .8, y), YELLOW, 5.8);
+                labels.add(new Label("接辅", new XY(cx - .8, y - .72), 6));
+                button(source, "FFA", gateName + " 发车辅助", new XY(cx + .3, y), GREEN, 5.8);
+                labels.add(new Label("发辅", new XY(cx + .3, y - .72), 6));
+                lamp(source, "JQD", gateName + " 接车方向", new XY(cx + 1.35, y), YELLOW, 4);
+                lamp(source, "FQD", gateName + " 发车方向", new XY(cx + 2.05, y), GREEN, 4);
+                lamp(source, "JQD_R", gateName + " 监督区间", new XY(cx + 2.75, y), RED, 4);
+                lamp(source, "FZD", gateName + " 辅助办理", new XY(cx + 3.45, y), WHITE, 4);
+                idx++;
+                continue;
+            }
             labels.add(
                     new Label(
                             p.plan.signals.get(gateId).withDirection(gateName)
@@ -697,6 +723,10 @@ final class Td5Elements {
                 button(source, "FLA", gateName + " 复零", new XY(cx + 2.4, y), YELLOW, 5.8);
                 labels.add(new Label("复零", new XY(cx + 2.4, y - .72), 6));
                 y = base;
+            }
+            if (fixtures.size() > firstFixture) {
+                var owned = lettering.computeIfAbsent(fixtures.get(firstFixture).element(), k -> new ArrayList<>());
+                for (int i = firstLabel; i < labels.size(); i++) owned.add(i);
             }
             idx++;
         }

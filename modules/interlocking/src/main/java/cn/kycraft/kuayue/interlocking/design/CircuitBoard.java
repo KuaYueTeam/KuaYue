@@ -183,6 +183,12 @@ public final class CircuitBoard {
             feeds.removeIf(f -> f.point.equals(id));
         }
 
+        void removeRead(int pin) {
+            logic.removeRead(pin);
+            feeds.removeIf(f -> f.source == pin);
+            wires.replaceAll(w -> w.control == pin ? new Wire(w.a, w.b, -1, w.inverted) : w);
+        }
+
         public void removeNode(Node node) {
             logic.remove(node);
             feeds.removeIf(f -> node.owns(f.source));

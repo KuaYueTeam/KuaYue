@@ -17,4 +17,8 @@ dependencies {
     annotationProcessor 'org.projectlombok:lombok:1.18.42'
 }
 
-dependencies { implementation project(":modules:signal") }
+dependencies {
+    implementation project(':modules:signal')
+    implementation project(':modules:dispatch')
+    implementation project(':modules:radio')
+}

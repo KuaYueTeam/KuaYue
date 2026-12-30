@@ -13,12 +13,18 @@ jobs:
           fetch-tags: true
           path: KuaYue
 
+      - name: Read pinned Lattice revision
+        id: lattice
+        working-directory: KuaYue/.github/ci
+        run: |
+          python3 -c 'import resolve_inputs as ci; print("sha=" + ci.load_lattice_lock()["sha"])' >> "$GITHUB_OUTPUT"
+
       - name: Checkout Lattice
         uses: actions/checkout@v4
         with:
-          repository: KasugaLibGroup/KasugaLibNext
+          repository: LatticeTeam/Lattice
           # The signal branch uses the matching Lattice train-device APIs.
-          ref: ${{ (github.head_ref || github.ref_name) == 'feat/signal-system' && 'feat/signal-system' || 'master' }}
+          ref: ${{ (github.head_ref || github.ref_name) == 'feat/signal-system' && 'feat/signal-system' || steps.lattice.outputs.sha }}
           fetch-depth: 0
           fetch-tags: true
           path: KasugaLibNext
@@ -57,6 +63,17 @@ jobs:
       - name: Run combined headless integration test
         working-directory: KuaYue
         run: xvfb-run -a -s "-screen 0 1280x720x24" ./gradlew :modules:build:integrationTest -PlatticeDependencyMode=on -PlatticeMavenLocal=false --no-daemon
+
+      - name: Verify field interlocking and on-board devices
+        working-directory: KuaYue
+        run: bash .github/ci/rail_game_tests.sh -PlatticeDependencyMode=on -PlatticeMavenLocal=false --no-daemon
+
+      - name: Upload railway GameTest logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: railway-game-tests
+          path: KuaYue/distribution/build/rail-game-tests/*
 
       - name: Run clean published JAR launch check
         working-directory: KuaYue

@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 import cn.kycraft.kuayue.interlocking.survey.*;
@@ -55,7 +57,7 @@ class RelayPersistenceValidationTest {
         var bad = good.copy();
         bad.putUUID("Id", UUID.randomUUID());
         bad.putString("Name", "Unsupported");
-        bad.getCompound("Definition").putInt("Version", 999);
+        bad.getCompound("Definition").putInt("SchemaVersion", 999);
         var malformed = new CompoundTag();
         malformed.putString("Name", "Broken");
         var records = new ListTag();
@@ -63,6 +65,7 @@ class RelayPersistenceValidationTest {
         records.add(good);
         records.add(malformed);
         var root = new CompoundTag();
+        RailwayNbt.stamp(root);
         root.put("Plants", records);
         var initial = assertDoesNotThrow(() -> RelayWorld.load(root, null));
         var world = initial;
@@ -95,6 +98,7 @@ class RelayPersistenceValidationTest {
         records.add(good);
         records.add(duplicate);
         var root = new CompoundTag();
+        RailwayNbt.stamp(root);
         root.put("Plants", records);
         var world = RelayWorld.load(root, null);
         assertEquals("First", world.plants.get(good.getUUID("Id")).name);
@@ -192,5 +196,48 @@ class RelayPersistenceValidationTest {
             assertDoesNotThrow(() -> runtime.tick(0));
             assertEquals("", runtime.fault);
         }
+    }
+
+    @Test
+    void directionCircuitChecksTheLocalDriverWithoutBlockingDraftsOrSpareInputs() throws Exception {
+        var p = StandardPortAndTelemetryTest.buildQinghe6502();
+        var entry = p.edits.externalBindings.entrySet().stream()
+                .filter(e -> e.getValue().publish() && e.getValue().channel().local() != null
+                        && e.getValue().channel().local().port() == ChannelKey.Port.FSJ)
+                .findFirst().orElseThrow();
+        var pin = InterlockingProject.Page.parse(entry.getKey());
+        var driver = pin;
+        var graph = p.graph(driver);
+        int slot = 0;
+        assertNotEquals(0, graph.output().sources.get(slot));
+        graph.output().sources.set(slot, 0);
+        p.edits.graphs.put(driver.id(), graph);
+        p.rebuild();
+        var draft = DesignFiles.decode(DesignFiles.encode(p));
+        assertTrue(draft.check().stream().anyMatch(message -> message.contains("FSJ")));
+        var error = assertThrows(IllegalArgumentException.class, () -> RelayEquipment.planPrint(draft));
+        assertTrue(error.getMessage().contains("FSJ"), error.getMessage());
+        assertThrows(IllegalArgumentException.class, () -> new RelayPlan(draft));
+
+        // An explicitly open contact still has a source. Unused custom outputs are optional.
+        var fixed = draft.graph(driver);
+        fixed.wire(fixed.add(LogicGraph.Op.FALSE, "", "", 0, 0).id, fixed.output(), slot);
+        draft.edits.graphs.put(driver.id(), fixed);
+        var owner = draft.addGroup(cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.COMBINATION, "备用");
+        var spare = new InterlockingProject.Page(owner, "#spare");
+        draft.edits.inputs.put(spare.id(), new CombinationTemplate.DigitalPort("spare", "备用", false, false, false));
+        draft.edits.externalBindings.put(spare.id(), new InterlockingProject.ExternalBinding(
+                ChannelKey.device("minecraft:overworld", "spare", "X"), true, false, true, ""));
+        draft.rebuild();
+        var plan = RelayEquipment.planPrint(draft).plan();
+        assertTrue(plan.externalWrites.stream().anyMatch(w -> w.channel().equals(entry.getValue().channel())));
+        var saved = RelayPlanCodec.encode(plan);
+        saved.remove("Source");
+        assertEquals(plan.definition(), RelayPlanCodec.decode(saved).definition());
+
+        draft.edits.externalBindings.remove(pin.id());
+        draft.rebuild();
+        assertTrue(draft.check().stream().anyMatch(message -> message.contains("FSJ")));
+        assertThrows(IllegalArgumentException.class, () -> RelayEquipment.planPrint(draft));
     }
 }

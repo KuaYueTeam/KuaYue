@@ -18,7 +18,9 @@ class BogeyCircuitConnectorDeviceTest {
     private static final UUID SEG_B = UUID.randomUUID();
 
     private static final class TestDevice extends BogeyCircuitConnectorDevice {
-        private final boolean collect;
+        private boolean collect;
+        private RailContactOwner physical;
+        private Set<UUID> points = Set.of();
         private final Map<UUID, TrackCircuitSegment> table;
 
         TestDevice(boolean collect, Map<UUID, TrackCircuitSegment> table) {
@@ -33,8 +35,13 @@ class BogeyCircuitConnectorDeviceTest {
         }
 
         @Override
+        protected RailContactOwner physicalOwner() {
+            return physical;
+        }
+
+        @Override
         protected Set<UUID> collectSegments() {
-            return Set.of();
+            return points;
         }
 
         @Override
@@ -84,6 +91,95 @@ class BogeyCircuitConnectorDeviceTest {
         device.notifySignalCollection();
         assertEquals(Set.of(SEG_A), device.occupancy().segments());
         assertTrue(segA.hasOccupied(), "notifySignalCollection must apply occupancy to segment");
+    }
+
+    @Test
+    void missedAndIncompleteReadingsHoldOnlyTheLastShuntedSectionUntilACompleteScan() {
+        var a = new TrackCircuitSegment(SEG_A);
+        var b = new TrackCircuitSegment(SEG_B);
+        var device = new TestDevice(true, Map.of(SEG_A, a, SEG_B, b));
+        device.points = Set.of(SEG_A);
+        device.tick(null);
+        device.checkSample(0);
+        assertTrue(a.hasOccupied());
+        assertFalse(a.isAbnormal());
+
+        a.onEarlyGlobalTick();
+        device.checkSample(1); // train.tick never called the device
+        assertTrue(a.hasOccupied());
+        assertTrue(a.isAbnormal());
+        assertTrue(a.getOwners().isEmpty());
+        assertFalse(b.hasOccupied());
+
+        a.onEarlyGlobalTick();
+        device.points = null; // no usable wheel location
+        device.tick(null);
+        device.checkSample(2);
+        assertTrue(a.isAbnormal());
+        assertTrue(a.hasOccupied());
+        a.onEarlyGlobalTick();
+        device.points = Set.of();
+        device.tick(null);
+        device.checkSample(3);
+        assertFalse(a.isAbnormal());
+        assertFalse(a.hasOccupied());
+    }
+
+    @Test
+    void physicalTakeoverDoesNotTreatAbsenceOfShadowSamplesAsFaults() {
+        var a = new TrackCircuitSegment(SEG_A);
+        var device = new TestDevice(true, Map.of(SEG_A, a));
+        device.points = Set.of(SEG_A);
+        device.tick(null);
+        a.onEarlyGlobalTick();
+        device.collect = false;
+        device.physical = RailContactOwner.create(TRAIN_ID);
+        device.checkSample(1);
+        assertFalse(a.hasOccupied());
+    }
+
+    @Test
+    void committedPhysicalSweepSurvivesEarlyResetAndMergesOnceWithCurrentContacts() {
+        var a = new TrackCircuitSegment(SEG_A);
+        var b = new TrackCircuitSegment(SEG_B);
+        var device = new TestDevice(false, Map.of(SEG_A, a, SEG_B, b));
+        device.physical = RailContactOwner.create(TRAIN_ID);
+        device.recordSweptSegment(SEG_A);
+        device.recordSweptSegment(SEG_B);
+        a.onEarlyGlobalTick();
+        b.onEarlyGlobalTick();
+        device.earlyTick(null);
+        device.tick(null);
+        device.recordSweptSegment(SEG_A);
+        b.occupy(device.physical);
+        a.publishChange(null);
+        b.publishChange(null);
+        assertEquals(Set.of(device.physical), a.getOwners());
+        assertEquals(Set.of(device.physical), b.getOwners());
+        assertTrue(device.occupancy().isEmpty());
+        a.onEarlyGlobalTick();
+        b.onEarlyGlobalTick();
+        a.publishChange(null);
+        b.publishChange(null);
+        assertFalse(a.hasOccupied());
+        assertFalse(b.hasOccupied());
+    }
+
+    @Test
+    void debugComparesSnapshotsEvenForEqualHashesAndReleasesWhenDisabled() {
+        var device = new TestDevice(true, Map.of());
+        var left = Set.of(new UUID(0, 1));
+        var right = Set.of(new UUID(0, 1L << 32));
+        assertEquals(left.hashCode(), right.hashCode());
+        assertTrue(device.changedForDebug(true));
+        assertFalse(device.changedForDebug(true));
+        device.occupancy().reseed(left);
+        assertTrue(device.changedForDebug(true));
+        device.occupancy().reseed(right);
+        assertTrue(device.changedForDebug(true));
+        assertFalse(device.changedForDebug(true));
+        assertFalse(device.changedForDebug(false));
+        assertTrue(device.changedForDebug(true));
     }
 
     @Test

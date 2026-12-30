@@ -68,8 +68,21 @@ public final class UsbDrives {
         return id == null ? "" : id.toString().substring(0, 8);
     }
 
-    /** Copy a regular VFS file between two volumes using the same relative path. */
+    /** Reject actions queued before a removable disk was swapped or ejected. */
+    public static void requireCurrent(UUID expected, UUID current) {
+        if (expected == null || !expected.equals(current))
+            throw new IllegalArgumentException("U 盘已更换或移除，请重新选择");
+    }
+
+    /** Copy a regular VFS file to the same relative path, without replacing an existing file. */
     public static void copyFile(WorkVolume source, WorkVolume target, String path) throws IOException {
+        copyFile(source, target, path, false);
+    }
+
+    /** The server may replace an existing file only after the player confirms the destination. */
+    public static void copyFile(WorkVolume source, WorkVolume target, String path, boolean replace)
+            throws IOException {
+        if (!replace && target.paths().contains(path)) throw new IOException("目标文件已存在，请确认替换");
         copyFile(source, path, target, path);
     }
 

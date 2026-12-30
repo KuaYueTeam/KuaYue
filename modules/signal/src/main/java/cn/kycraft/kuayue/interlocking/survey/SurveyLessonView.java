@@ -6,48 +6,24 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
-import java.util.List;
 import java.util.UUID;
 
 /** Read-only toolbar and naming examples. Never replace the player's hand, session or screen. */
 public final class SurveyLessonView {
-    private SurveyDialog stock, direction;
-    private RouteService.Direction directionValue;
-    private int directionWidth, directionHeight;
+    private SurveyDialog stock;
 
     public static void mainline(GuiGraphics g, boolean finish) {
         SurveyClient.drawToolbar(g, true, snapshot(SurveyToolState.Tool.MAINLINE, finish, ""));
     }
 
     public void direction(GuiGraphics g, boolean up, boolean save, float partial) {
-        direction(g, up ? RouteService.Direction.UP : RouteService.Direction.DOWN, save, partial);
-    }
-
-    public void direction(
-            GuiGraphics g, RouteService.Direction value, boolean save, float partial) {
-        if (direction == null
-                || value != directionValue
-                || directionWidth != g.guiWidth()
-                || directionHeight != g.guiHeight()) {
-            directionValue = value;
-            directionWidth = g.guiWidth();
-            directionHeight = g.guiHeight();
-            var state =
-                    new SurveyToolState(
-                            new UUID(0, 0),
-                            SurveyToolState.Tool.MAINLINE,
-                            SurveyToolState.Action.FINISH,
-                            false,
-                            "",
-                            "",
-                            0,
-                            "context",
-                            new UUID(0, 1) + "/" + value.token,
-                            List.of(new SurveyDocument.Line(new UUID(0, 1), "清河线")));
-            direction = new SurveyDialog(state);
-            direction.init(Minecraft.getInstance(), directionWidth, directionHeight);
-        }
-        direction.preview(g, "", save, partial);
+        int x = g.guiWidth()-170;
+        int y = 30;
+        var font = Minecraft.getInstance().font;
+        g.fill(x,y,x+162,y+96,0xff17252c);
+        g.drawString(font, "清河线 · 第 1 次", x+9, y+8, SurveyCanvas.MAIN, false);
+        g.drawString(font, "拖动定正线", x+9, y+30, SurveyCanvas.TEXT, false);
+        g.drawString(font, "进站机 ↔ 进站机 / 站中心", x+9, y+52, SurveyCanvas.TEXT, false);
     }
 
     private int w, h;
@@ -65,15 +41,16 @@ public final class SurveyLessonView {
                 "",
                 0,
                 "stock",
-                text,
-                List.of());
+                text);
     }
 
     public static void tools(GuiGraphics g, boolean stock, boolean finish, boolean view) {
-        var tool =
-                view
-                        ? SurveyToolState.Tool.VIEW
-                        : stock ? SurveyToolState.Tool.STOCK : SurveyToolState.Tool.SURVEY;
+        if (!view && !stock) {
+            g.drawCenteredString(Minecraft.getInstance().font,"空白图纸 · 右键钢轨开始测绘",
+                    g.guiWidth()/2,g.guiHeight()-90,0xfff2e9bd);
+            return;
+        }
+        var tool = view ? SurveyToolState.Tool.VIEW : SurveyToolState.Tool.STOCK;
         SurveyClient.drawToolbar(g, true, snapshot(tool, finish, ""));
     }
 

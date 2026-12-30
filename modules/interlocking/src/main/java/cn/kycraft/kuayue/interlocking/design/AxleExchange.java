@@ -14,7 +14,7 @@ import java.util.*;
 /** A baseline is committed to both physical cabinets in one server-thread transaction. */
 final class AxleExchange {
     private record Sample(End end, long in, long out, boolean reset) {
-        static Sample read(TerminalLines lines, End e) {
+        static Sample read(TerminalLines.Scan lines, End e) {
             var ab = e.axle();
             if (!readable(e) || !e.wiring().sameWiring(e.row().terminal())) return null;
             var h = lines.head(e.row());
@@ -80,14 +80,12 @@ final class AxleExchange {
     static void invalidate(TerminalLines lines, Row a, Row b) {
         lines.counter(a, new CompoundTag());
         lines.counter(b, new CompoundTag());
-        a.consume();
-        b.consume();
     }
 
     static AxleState exchange(
-            TerminalLines lines, End a, End b, long now, boolean resumed, Set<UUID> held) {
-        var l = Sample.read(lines, a);
-        var r = Sample.read(lines, b);
+            TerminalLines lines, TerminalLines.Scan scan, End a, End b, long now, boolean resumed, AxleReset reset) {
+        var l = Sample.read(scan, a);
+        var r = Sample.read(scan, b);
         var x = a.row();
         var y = b.row();
         if (l == null || r == null || a.axle().headId().equals(b.axle().headId())) {
@@ -113,34 +111,24 @@ final class AxleExchange {
             invalidate(lines, x, y);
             return FAILED;
         }
-        if (!l.reset) held.remove(a.id());
-        if (!r.reset) held.remove(b.id());
-        boolean left = l.reset && held.add(a.id());
-        boolean right = r.reset && held.add(b.id());
-        boolean reset =
-                !resumed && (left && lines.unchanged(x, now) || right && lines.unchanged(y, now));
-        if (left || right) {
-            x.consume();
-            y.consume();
-        }
-        if (reset) {
-            if (valid) {
-                var current =
-                        AxleEvaluator.evaluate(
-                                List.of(l.delta(first.copy()), r.delta(second.copy())));
-                if (current.healthy() && !current.clear()) return current;
-            }
+        var current = valid
+                ? AxleEvaluator.evaluate(List.of(l.delta(first), r.delta(second)))
+                : FAILED;
+        int buttons = (l.reset ? AxleReset.LEFT : 0) | (r.reset ? AxleReset.RIGHT : 0);
+        if (reset.sample(now, a.profile().automaticRequest(), buttons,
+                !resumed && (!valid || current.clear()), l.in, l.out, r.in, r.out)) {
             var epoch = UUID.randomUUID();
             first = l.baseline(b.id(), epoch);
             second = r.baseline(a.id(), epoch);
+            current = AxleEvaluator.evaluate(List.of(l.delta(first), r.delta(second)));
         } else if (!valid) return FAILED;
-        var result = AxleEvaluator.evaluate(List.of(l.delta(first), r.delta(second)));
-        if (!result.healthy()) {
+        if (!current.healthy()) {
+            reset.interrupt();
             invalidate(lines, x, y);
             return FAILED;
         }
         lines.counter(x, first);
         lines.counter(y, second);
-        return result;
+        return current;
     }
 }

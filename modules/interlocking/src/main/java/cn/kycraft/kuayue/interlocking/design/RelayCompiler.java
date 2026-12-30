@@ -4,6 +4,7 @@ import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlan.*;
 
+import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.AreaKind;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind;
 import cn.kycraft.kuayue.interlocking.plan.SwitchZones;
@@ -56,17 +57,32 @@ final class RelayCompiler {
         return "需要至少 " + PanelSurface.width(p) + "x" + PanelSurface.height(p) + " 大小的控制盘";
     }
 
+    List<LinePorts.Link> lineLinks = List.of();
+
     RelayCompiler(InterlockingProject p) {
         project = p;
-        TerminalPorts.validate(p, true);
+        if (!p.edits.blockCabinet) {
+            for (var route : p.enabledRoutes) {
+                var issue = p.station.circuitProblem(p.plan.ways.get(route));
+                if (!issue.isEmpty()) throw new IllegalArgumentException(p.name(route) + " · " + issue);
+            }
+        }
+        TerminalPorts.validate(p, TerminalPorts.Stage.COMPILE);
         panels = List.copyOf(p.edits.panels.values());
         for (var d : p.plan.devices.values())
             if ((d.kind() == Kind.TRACK
                             || d.kind() == Kind.POINTS
                             || d.kind() == Kind.SIGNAL
                             || d.kind() == Kind.TERMINAL)
-                    && !p.plan.external.contains(d.id())) terminals.add(d.id());
+                    && !p.plan.external.contains(d.id())
+                    && (!p.edits.blockCabinet || d.kind() == Kind.TERMINAL
+                            && p.station.ends.values().stream().anyMatch(end ->
+                                    p.station.profile(end.gate()).outside()
+                                    && p.station.terminal(end.gate()) != null
+                                    && p.station.terminal(end.gate()).id().toString().equals(d.id()))))
+                terminals.add(d.id());
         for (var k : p.pages()) {
+            if (p.edits.blockCabinet && !p.edits.instances.containsKey(k.owner())) continue;
             var m = p.definition(k);
             var out = p.graph(k).output();
             var kind = m.relayKind(p.combinations.templateCode(k.owner()), out);
@@ -87,7 +103,7 @@ final class RelayCompiler {
                             supply.put(s, build(s.owner(), g, s.node(), true, new HashMap<>()));
                         });
         compileExternalBindings();
-        publishLinePorts();
+        if (!p.edits.blockCabinet) publishLinePorts();
         compileAxleBindings();
         while (!deferred.isEmpty()) {
             var k = deferred.iterator().next();
@@ -121,7 +137,9 @@ final class RelayCompiler {
     /** Publish interval occupancy and station entry repeater ports on entry terminal anchors. */
     private void publishLinePorts() {
         var owned = new LinkedHashSet<>(terminals);
-        for (var lw : LinePorts.writes(project, owned)) {
+        var wiring = LinePorts.wiring(project, owned);
+        lineLinks = wiring.links();
+        for (var lw : wiring.writes()) {
             if (project.definition(lw.page()) != null) compile(lw.page());
             reads.merge(lw.page(), 1, Integer::sum);
             pendingWrites.add(
@@ -136,7 +154,7 @@ final class RelayCompiler {
             var page = entry.getKey();
             var ch = entry.getValue();
             externalReads.putIfAbsent(
-                    page, new ExternalRead(page, ch, false, false, LinePorts.requireLinked(ch)));
+                    page, new ExternalRead(page, ch, false, false, true));
         }
     }
 
@@ -164,21 +182,11 @@ final class RelayCompiler {
                                 binding.requireLinked()));
             }
             if (binding.publish()) {
-                for (var driver : p.combinations.drivers.getOrDefault(k, List.of())) {
-                    var g = p.graph(driver);
-                    var out = g.output();
-                    int idx = out.bindings.indexOf(k.member());
-                    if (idx >= 0 && out.sources.get(idx) != 0) {
-                        var expr =
-                                build(driver.owner(), g, out.sources.get(idx), false, new HashMap<>());
-                        pendingWrites.add(
-                                new PendingWrite(
-                                        k,
-                                        binding.channel(),
-                                        driver.owner(),
-                                        binding.terminalDevice(),
-                                        expr));
-                    }
+                var g = p.combinations.connected(k);
+                if (g != null) {
+                    var expr = build(k.owner(), g, g.output().sources.getFirst(), false, new HashMap<>());
+                    pendingWrites.add(new PendingWrite(
+                            k, binding.channel(), k.owner(), binding.terminalDevice(), expr));
                 }
             }
         }
@@ -353,20 +361,10 @@ final class RelayCompiler {
         if (pin != null && !expressions.containsKey(k)) {
             if (!visiting.add(k))
                 throw new IllegalArgumentException("输入循环 " + p.name(target) + " · " + pin.name());
-            var terms = new ArrayList<Expr>();
-            for (var driver : p.combinations.drivers.getOrDefault(k, List.of())) {
-                var g = p.graph(driver);
-                var out = g.output();
-                int idx = out.bindings.indexOf(port);
-                if (idx >= 0 && out.sources.get(idx) != 0)
-                    terms.add(
-                            build(driver.owner(), g, out.sources.get(idx), false, new HashMap<>()));
-            }
-            expressions.put(
-                    k,
-                    terms.isEmpty()
-                            ? pin.initial() ? Expr.LIVE : Expr.OPEN
-                            : Expr.join(pin.all() ? Op.AND : Op.OR, terms));
+            var g = p.combinations.connected(k);
+            expressions.put(k, g == null
+                    ? pin.initial() ? Expr.LIVE : Expr.OPEN
+                    : build(k.owner(), g, g.output().sources.getFirst(), false, new HashMap<>()));
             visiting.remove(k);
         } else if (pin == null && p.definition(k) != null) {
             if (p.definition(k).state()) deferred.add(k);
@@ -459,7 +457,7 @@ final class RelayCompiler {
             if (s.id() != null) areaOrder.putIfAbsent(s.id().toString(), areaOrder.size());
 
         var deviceSlot = new HashMap<String, ZoneSlot>();
-        var fNameSlot = new HashMap<String, ZoneSlot>();
+        var fSlot = new HashMap<String, ZoneSlot>();
         boolean multiStation = project.station.managedStationAreas().size() > 1;
         for (var e : areaOrder.entrySet()) {
             String areaId = e.getKey();
@@ -472,7 +470,7 @@ final class RelayCompiler {
             var zones = SwitchZones.decompose(project.plan, areaId, prefix, null);
             for (var z : zones) {
                 var slot = new ZoneSlot(areaIdx, z.index());
-                fNameSlot.put(z.name(), slot);
+                fSlot.put(InterlockingPlan.key(z.id() + "/F"), slot);
                 for (var pt : z.points()) deviceSlot.putIfAbsent(pt, slot);
                 for (var sig : z.signals()) deviceSlot.putIfAbsent(sig, slot);
                 for (var trk : z.tracks()) deviceSlot.putIfAbsent(trk, slot);
@@ -481,8 +479,8 @@ final class RelayCompiler {
 
         var slots = new HashMap<String, ZoneSlot>();
         for (String owner : owners) {
-            if (code(owner).equals("F") && fNameSlot.containsKey(project.name(owner))) {
-                slots.put(owner, fNameSlot.get(project.name(owner)));
+            if (code(owner).equals("F") && fSlot.containsKey(owner)) {
+                slots.put(owner, fSlot.get(owner));
                 continue;
             }
             String h = host(owner);
@@ -695,7 +693,6 @@ final class RelayCompiler {
         var p = project;
         var qByTrack = new LinkedHashMap<String, String>();
         var driveByFork = new LinkedHashMap<String, String>();
-        var fByName = new LinkedHashMap<String, String>();
         var fByHost = new LinkedHashMap<String, String>();
         var blockPrimaryByGate = new LinkedHashMap<String, String>();
         var axleUnitByGate = new LinkedHashMap<String, String>();
@@ -712,18 +709,23 @@ final class RelayCompiler {
                     if (host != null) driveByFork.putIfAbsent(host, owner);
                 }
                 case "F" -> {
-                    fByName.putIfAbsent(p.name(owner), owner);
                     String h = host(owner);
                     if (h != null) fByHost.putIfAbsent(h, owner);
                 }
                 default -> {}
             }
         }
+        var gateByTerminal = new HashMap<UUID, String>();
+        for (var end : p.station.ends.values()) {
+            var row = p.station.terminal(end.gate());
+            if (row != null && p.station.manages(end.area()))
+                gateByTerminal.put(row.id(), end.gate());
+        }
         for (var entry : p.edits.externalBindings.entrySet()) {
             var ch = entry.getValue().channel();
             if (ch.local() == null) continue;
-            String gateId = ch.local().terminalId().toString();
-            if (!p.plan.signals.containsKey(gateId)) continue;
+            String gateId = gateByTerminal.get(ch.local().terminalId());
+            if (gateId == null) continue;
             String owner = Page.parse(entry.getKey()).owner();
             String tpl = p.combinations.templateCode(owner);
             if (tpl.equals("JZ")) axleUnitByGate.putIfAbsent(gateId, owner);
@@ -824,6 +826,14 @@ final class RelayCompiler {
             String primary = blockPrimaryByGate.get(gateId);
             String axle = axleUnitByGate.get(gateId);
             var lampPages = new LinkedHashMap<String, Page>();
+            if (p.station.profile(gateId).directionCircuit()) {
+                var source = "block/" + gateId;
+                for (var key : List.of("FQD", "JQD", "JQD_R", "FZD")) {
+                    var element = Td5Layout.elementId(dev.area(), source, key);
+                    if (p.panelElements.containsKey(element))
+                        lampPages.put(key, new Page(element, "点亮"));
+                }
+            }
             if (primary != null) {
                 for (String key :
                         List.of(
@@ -838,6 +848,11 @@ final class RelayCompiler {
                                 "FSBJ_FB")) {
                     Page pg = definedPage(primary, "@" + key);
                     if (pg != null) lampPages.put(key, pg);
+                }
+                if (p.edits.blockCabinet) {
+                    lampPages.put("KTJ", new Page(primary, "@KTJ"));
+                    lampPages.put("XZJ", new Page(childTarget(primary, "B2"), "@XZJ"));
+                    lampPages.put("PERMIT", new Page(primary, "@permit"));
                 }
                 Page ready = definedPage(primary, "@ready");
                 if (ready != null) lampPages.put("OPEN", ready);
@@ -875,7 +890,8 @@ final class RelayCompiler {
         // Zones / throats
         var zones = new ArrayList<StationTelemetry.ZoneIndication>();
         for (var zone : allManagedZones()) {
-            String f = fByName.get(zone.name());
+            String f = InterlockingPlan.key(zone.id() + "/F");
+            if (!p.combinations.instances.containsKey(f)) f = null;
             if (f == null)
                 for (String pt : zone.points()) {
                     f = fByHost.get(pt);
@@ -893,6 +909,7 @@ final class RelayCompiler {
                     new StationTelemetry.ZoneIndication(
                             zone.area(),
                             zone.points(),
+                            zone.id(), zone.signals(), zone.tracks(),
                             zone.name(),
                             yzsjPage,
                             alarmPage,
@@ -900,6 +917,12 @@ final class RelayCompiler {
                             timer30sPage));
         }
 
+        if (p.edits.blockCabinet) {
+            signals.clear();
+            sections.clear();
+            points.clear();
+            zones.clear();
+        }
         indications =
                 new StationTelemetry.StandardIndications(
                         signals, sections, points, blocks, zones);
@@ -937,6 +960,7 @@ final class RelayCompiler {
                 });
         logic.forEach((k, e) -> collectButtonRacks(k.owner(), e, buttonRacks));
         supply.forEach((s, e) -> collectButtonRacks(s.owner(), e, buttonRacks));
+        for (var write : externalWrites) collectButtonRacks(write.sourceOwner(), write.expr(), buttonRacks);
 
         var seenKeys = new HashSet<String>();
         var zonesByArea = new LinkedHashMap<String, List<SwitchZones.SwitchZone>>();
@@ -1028,6 +1052,10 @@ final class RelayCompiler {
                                 StandardPorts.Role.FUA,
                                 StandardPorts.Role.SGA,
                                 StandardPorts.Role.FLA,
+                                StandardPorts.Role.YGFA,
+                                StandardPorts.Role.ZFZA,
+                                StandardPorts.Role.JFA,
+                                StandardPorts.Role.FFA,
                                 StandardPorts.Role.YGA)) {
                     String key = Td5Layout.elementId(area, source, role.name());
                     var el = p.panelElements.get(key);
@@ -1063,7 +1091,7 @@ final class RelayCompiler {
                     String key = Td5Layout.elementId(area, area, zPrefix + role.name());
                     var el = p.panelElements.get(key);
                     if (el != null && el.role() == Td5Layout.Role.BUTTON && seenKeys.add(key)) {
-                        var port = new StandardPorts.ZonePort(area, zone.points(), role);
+                        var port = new StandardPorts.ZonePort(area, zone.points(), role, zone.id());
                         portBindings.add(
                                 new StandardPorts.PortBindingDescriptor(
                                         key,

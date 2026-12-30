@@ -2,6 +2,8 @@ package cn.kycraft.kuayue.interlocking.survey;
 
 
 import cn.kycraft.kuayue.driving.data.LkjData;
+import cn.kycraft.kuayue.driving.data.LkjProjectEdits;
+import cn.kycraft.kuayue.driving.data.LkjRecordSchema;
 import cn.kycraft.kuayue.interlocking.signal.SignalConfiguration;
 
 import net.minecraft.core.BlockPos;
@@ -69,19 +71,41 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         var type = cn.kycraft.kuayue.interlocking.signal.SignalModule.DIVISION_POINT.getEntry();
         loc.graph.removePoint(type, link.pointId());
         check(loc.graph.getPoint(type, link.pointId()) == null, "模拟重建后切点遗失");
-        copy.prepareSurvey(level, loc.graph);
+        copy.tick(level);
         check(loc.graph.getPoint(type, link.pointId()) != null, "重读后按原轨位恢复切点");
         BoundaryEditor.handle(player, new BoundaryEditor.Request(BoundaryEditor.Op.CLOSE,site,null,null));
         var first = survey(null, "", 10, 0);
         var original = StationSheet.of(first).snapshot();
         check(original.map.gates.size() == 1 && original.map.gates.getFirst().division(), "通过信号分管切图");
         check(original.map.insulators.size() == 1, "保留同址绝缘节");
+        var restoredCut = loc.graph.getPoint(type, link.pointId());
+        check(new BoundaryOwner(site, link.bindingId()).equals(restoredCut.owner), "恢复原切点归属");
+        check(target.boundaryOwner().sign().equals(site), "通过信号机记住管界标");
+        var archive = BoundaryArchive.get(level);
+        var broken = archive.save(new net.minecraft.nbt.CompoundTag(), level.registryAccess());
+        broken.putString("Bindings", "not-a-list");
+        var damaged = BoundaryArchive.load(broken, level.registryAccess());
+        check(damaged.links.damaged, "损坏档案不能充当空表");
         var tools = StockSurvey.get(player);
         tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
         player.setPos(rail.apply(10, 8).getCenter().add(0, 1, 0));
-        SurveyPaper.apply(player, rail.apply(10, 8), null);
-        tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+        try {
+            level.getDataStorage().set("kuayue_signal_boundaries", damaged);
+            damaged.links.tick(level);
+            SurveyPaper.apply(player, rail.apply(10, 8), null);
+            tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+            check(loc.graph.getPoint(type, link.pointId()) == restoredCut, "取消测绘保留切点");
+            tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
+            player.setPos(rail.apply(10, 0).getCenter().add(0, 1, 0));
+            SurveyPaper.apply(player, rail.apply(10, 0), null);
+            tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+            check(target.managed(), "损坏档案不清除分管属性");
+        } finally {
+            level.getDataStorage().set("kuayue_signal_boundaries", archive);
+            player.setPos(rail.apply(10, 8).getCenter().add(0, 1, 0));
+        }
         check(original.equals(StationSheet.of(first).snapshot()), "取消追加不改图");
+        tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
         SurveyPaper.apply(player, rail.apply(10, 8), null);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         var saved = StationSheet.of(first).snapshot();
@@ -102,7 +126,18 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         check(!links.remove(site, link.bindingId()), "重复解除不反向添加");
         check(loc.graph.getPoint(cn.kycraft.kuayue.interlocking.signal.SignalModule.DIVISION_POINT.getEntry(),link.pointId()) == null,
                 "移除自有轨道点");
+        // Simulate an old point arriving after its sign was removed during graph migration.
+        var oldOwner = target.boundaryOwner();
         level.destroyBlock(site, false);
+        check(!target.managed(), "正常拆除立即解绑");
+        links.tick(level);
+        check(!links.pending, "拆牌清理已完成");
+        target.boundaryOwner(oldOwner);
+        loc.graph.addPoint(type, restoredCut);
+        restoredCut.tick(loc.graph, true);
+        check(links.pending, "迁回的旧点触发归属检查");
+        links.tick(level);
+        check(loc.graph.getPoint(type, link.pointId()) == null, "无人测绘也自动清理旧切点");
         check(machine.signal() == target && !target.managed(), "拆牌不拆信号机");
         check(links.index.targets(site).isEmpty(), "拆牌清空绑定");
         System.out.println("SIGNAL BOUNDARY PASS: item / signal / joint / separate line / survey / detach");
@@ -113,25 +148,41 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         forwardId = forward;
         reverseId = reverse;
         sheet = survey("通过信号验收站", "PS", 20, 0);
-        // Exercise the current visual tool flow: stock -> name -> mainline context -> ends ->
-        // Finish.
         toolClick(sheet, StationSheet.Mode.TRACK, rail.apply(50, 0), false);
         var tools = StockSurvey.get(player);
         tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
         tools.answer(player, "answer", "Ⅰ股", tools.dialogToken());
         check(StationSheet.of(sheet).document.stocks.size() == 1, "当前工具完成股道登记");
-        tools.context(player);
-        tools.answer(
-                player,
-                "answer",
-                StationSheet.of(sheet).document.selection.line + "/down",
-                tools.dialogToken());
         toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(50, 0), false);
-        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(10, 0), false);
-        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(90, 0), false);
-        tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
-        check(!StationSheet.pathOf(StationSheet.of(sheet).visit(false)).isEmpty(), "当前工具保存完整正线");
+        check(tools.editor && tools.target != null, "现场选股道后打开同一张工作图");
+        var data = PaperArchive.get(sheet);
+        var point = SurveyTarget.of(data.sheet.map, tools.target);
+        var entries = data.sheet.map.gates.stream().filter(SurveyRails.Gate::entry)
+                .map(SurveyRails.Gate::point)
+                .sorted(java.util.Comparator.comparingDouble(p -> p.xyz().x)).toList();
+        check(entries.size() == 2, "实测两端进站信号机");
+        var west = SurveyTarget.of(data.sheet.map, entries.getFirst());
+        var east = SurveyTarget.of(data.sheet.map, entries.getLast());
+        SurveyEditorActions.handle(player, tools,
+                "centre\t" + point.rail() + "\t" + point.metres() + "\t正场", data.revision);
+        check(StationSheet.of(sheet).document.centres.size() == 1, "在Ⅰ股单独标站中心");
+        SurveyEditorActions.handle(player, tools,
+                "mainline\t" + west.rail() + "\t" + west.metres() + "\t" + data.sheet.selection.line
+                        + "\tsingle\t0\t" + east.rail() + "\t" + east.metres() + "\t\t",
+                PaperArchive.get(sheet).revision);
+        var routes = StationSheet.of(sheet).document.routes;
+        check(routes.size() == 1, "单线只画一条正线");
+        var id = routes.getFirst().id();
+        SurveyEditorActions.handle(player, tools,
+                "mark\t" + west.rail() + "\t" + west.metres() + "\t" + id + "\tMILEAGE\tK0+000",
+                PaperArchive.get(sheet).revision);
+        SurveyEditorActions.handle(player, tools,
+                "mark\t" + east.rail() + "\t" + east.metres() + "\t" + id + "\tMILEAGE\tK0+090",
+                PaperArchive.get(sheet).revision);
+        tools.closeEditor();
         var saved = PaperArchive.read(test.getLevel(), PaperArchive.id(sheet)).orElseThrow();
+        check(saved.routes().size() == 1 && saved.centresOn(saved.routes().getFirst().path()).size() == 1,
+                "两端进站信号机间的正线经过实标站中心");
         check(
                 saved.map().gates.stream()
                                 .filter(g -> g.kind() == SurveyRails.SignalKind.BLOCK)
@@ -195,32 +246,32 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
                         && combined.configuration()
                                 .equals(SignalConfiguration.Preset.EXIT_SHUNT.configuration()),
                 "出站兼调车仍属出站，改回普通出站后存档图纸保留月白灯");
+        var source = restored.routes().getFirst().id();
+        var down = RouteMileage.derivedId(source, 1);
+        var up = RouteMileage.derivedId(source, -1);
         var project =
                 cn.kycraft.kuayue.driving.survey.SurveyImportGameTestAccess.extract(
                         LkjData.Project.empty("通过信号快照提取"),
-                        List.of(restored),
-                        restored.routes().stream()
-                                .map(SurveyDocument.Route::id)
-                                .collect(java.util.stream.Collectors.toSet()));
-        check(project.routes().size() == 1, "明确采用的实测径路离线提取（不是完整交路导入验收）");
-        var route = project.routes().getFirst();
+                        List.of(restored), java.util.Set.of(down, up));
+        check(project.routes().size() == 2, "单线测绘快照按公里标生成上、下行两条径路");
+        var route = project.route(down).orElseThrow();
         check(
                 route.signals().stream()
                                 .filter(
                                         s ->
-                                                s.id().equals(exitId)
+                                                s.equipment().equals(exitId)
                                                         && s.kind() == LkjData.SignalKind.EXIT)
                                 .count()
                         == 1,
                 "出站兼调车在 LKJ 径路中保留为一架出站信号机");
         var a =
                 route.signals().stream()
-                        .filter(s -> s.id().equals(forwardId))
+                        .filter(s -> s.equipment().equals(forwardId))
                         .findFirst()
                         .orElseThrow();
         var b =
                 route.signals().stream()
-                        .filter(s -> s.id().equals(reverseId))
+                        .filter(s -> s.equipment().equals(reverseId))
                         .findFirst()
                         .orElseThrow();
         check(
@@ -236,6 +287,21 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
                 route.signals().stream().filter(s -> s.kind() == LkjData.SignalKind.BLOCK).count()
                         == 2,
                 "导入无重复通过信号");
+        var opposite = project.route(up).orElseThrow().signals().stream()
+                .filter(s -> s.equipment().equals(forwardId)).findFirst().orElseThrow();
+        check(opposite.direction() == LkjData.Direction.REVERSE && Math.abs(opposite.at() - 55) < .001,
+                "同一通过信号机在上行径路中反向经过");
+        var kind = LkjProjectEdits.Kind.SIGNAL;
+        var row = LkjProjectEdits.rows(project, down).stream()
+                .filter(r -> r.kind() == kind && r.index() == route.signals().indexOf(a)).findFirst().orElseThrow();
+        var fields = LkjRecordSchema.displayFields(kind, row.values());
+        fields.put("automatic", "true");
+        var edited = LkjProjectEdits.edit(project, down, kind, row.index(), fields);
+        var corrections = edited.route(down).orElseThrow().corrections();
+        check(corrections.size() == 1 && corrections.getFirst().automatic()
+                        && corrections.getFirst().signalId().equals(a.id())
+                        && edited.route(up).orElseThrow().corrections().isEmpty(),
+                "开启下行 T401 过节校正不改变上行同一架信号机");
         System.out.println(
                 "LKJ PASSING SIGNAL SURVEY PASS: actual blocks -> TEP -> paper actions ->"
                         + " archive/codec -> offline import; T401 +35m forward, T602 +55m reverse");

@@ -1,6 +1,6 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import cn.kycraft.kuayue.interlocking.dispatch.client.StationMonitorClient;
+import cn.kycraft.kuayue.dispatch.client.StationMonitorClient;
 import cn.kycraft.kuayue.interlocking.signal.SignalFlash;
 
 import com.mojang.blaze3d.vertex.*;
@@ -28,9 +28,11 @@ public final class RelayRenderer implements BlockEntityRenderer<RelayTile> {
     @SubscribeEvent
     public static void onClientSetup(net.neoforged.fml.event.lifecycle.FMLClientSetupEvent e) {
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
-                DesignMenu.class, (menu, player) -> DesignLayout.build(player));
+                DesignMenu.class, (menu, player) -> InterlockingWorkbench.open(player));
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
                 RelayMenu.class, (menu, player) -> RelayDrawing.build(player));
+        cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
+                CbiPlanMenu.class, (menu, player) -> PlanPicker.build(player));
         StationMonitorClient.registerView(CbiOperatorScreen::monitor);
         StationMonitorClient.registerSurface(CbiOperatorScreen::embedded);
         cn.kycraft.kuayue.spi.ui.ClientUiHooks.register(
@@ -330,10 +332,7 @@ public final class RelayRenderer implements BlockEntityRenderer<RelayTile> {
                             0x222122);
                     plane(base - half, y - tip, .0032, 2 * half, 2 * tip, 0x222122);
                 }
-                boolean lit =
-                        cap.glow() != 0
-                                && (cap.glow() % 2 != 0
-                                        || SignalFlash.lit(Math.max(0, now - cap.start())));
+                boolean lit = ButtonFlash.lit(cap.glow(), now, cap.start());
                 double h = cap.button() ? cap.down() ? .006 : .019 : .0035;
                 disk(
                         cap.x(),
@@ -351,6 +350,12 @@ public final class RelayRenderer implements BlockEntityRenderer<RelayTile> {
                         h,
                         lit ? LIT_HUES[cap.hue()] : cap.button() ? HUES[cap.hue()] : 0x9f9c8b,
                         lit ? LightTexture.FULL_BRIGHT : light);
+                if (cap.sealed()) {
+                    double r = cap.r(), y = 1 - cap.y();
+                    plane(cap.x() - 1.25 * r, y - .09 * r, .009 + h, 2.5 * r, .18 * r, 0xbebbb3);
+                    disk(cap.x() + .78 * r, y, .0095 + h, .48 * r, .002, 0x696866, light);
+                    disk(cap.x() + .78 * r, y, .012 + h, .29 * r, .001, 0xb8b5ac, light);
+                }
             }
             for (var l : face.labels())
                 text(

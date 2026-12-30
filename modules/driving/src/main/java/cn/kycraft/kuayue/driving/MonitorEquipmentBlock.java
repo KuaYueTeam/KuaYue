@@ -9,6 +9,7 @@ import net.minecraft.world.level.block.state.BlockState;
 public final class MonitorEquipmentBlock extends EquipmentBlock {
     public enum Kind {
         HOST,
+        GPS,
         CREATE,
         LATTICE,
         LOCONAUTICS,

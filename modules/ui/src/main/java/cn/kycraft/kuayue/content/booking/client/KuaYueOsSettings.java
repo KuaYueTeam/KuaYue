@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.booking.client;
 
+import cn.kycraft.kuayue.content.booking.KuaYueMinefield;
+
 import net.minecraft.client.Minecraft;
 
 import java.io.IOException;

@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.update;
 
+import cn.kycraft.kuayue.parts.core.panel.signage.PanelSignage;
 import cn.kycraft.kuayue.update.alias.LegacyAliasRegistrar;
 import cn.kycraft.kuayue.update.tds.BogeyWeightDeviceSystem;
 import com.mojang.logging.LogUtils;
@@ -27,6 +28,7 @@ public class UpdateApplication {
     @PostConstruct
     public void init() {
         modEventBus.addListener(LegacyAliasRegistrar::onRegister);
+        PanelSignage.registerLegacyReader(UpdateManager.getInstance().signageUpgrader()::readDocument);
         BogeyWeightDeviceSystem.register();
         NeoForge.EVENT_BUS.register(new UpdateServerEvents());
         LOGGER.info("KuaYue update module initialized.");

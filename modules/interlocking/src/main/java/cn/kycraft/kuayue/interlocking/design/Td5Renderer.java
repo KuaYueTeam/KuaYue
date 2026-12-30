@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.interlocking.design;
 
 import static cn.kycraft.kuayue.interlocking.plan.Td5Layout.*;
 
-import cn.kycraft.kuayue.interlocking.signal.SignalFlash;
 import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
 import com.mojang.math.Axis;
@@ -20,9 +19,22 @@ public final class Td5Renderer {
     private GuiGraphics g;
     private float pixels;
     private boolean slant, flipped;
-    private DesignTrial trial;
+    private DesignTrial.Snapshot trial;
     private long currentTick;
     private final ButtonFlash buttons = new ButtonFlash();
+    private Map<String, Long> fieldStarts;
+
+    // The tester may open halfway through a flash. Use the physical panel's clock.
+    void renderDrawing(GuiGraphics graphics, Td5Layout board, float scale,
+            Map<String, Integer> lamps, Map<String, Long> starts) {
+        fieldStarts = starts;
+        try {
+            render(graphics, board, scale, true, false, false, "", "", null, lamps, null);
+        } finally {
+            fieldStarts = null;
+        }
+    }
+
     private String selected, pressed;
     private Map<String, Integer> levels;
     private Map<String, Integer> former;
@@ -60,6 +72,17 @@ public final class Td5Renderer {
         int prev = former.getOrDefault(id, 0);
         int src = prev == 0 ? dest & 0xffffff : prev >= 3 ? red : white;
         return net.minecraft.util.FastColor.ARGB32.lerp(fractions.get(id), src, dest);
+    }
+
+    // The dashed half-cell guides otherwise submit one quad every 5 mm across every row,
+    // even for cells far outside the editor window. Bounds are in panel millimetres.
+    private int gridLeft, gridTop, gridRight = Integer.MAX_VALUE, gridBottom = Integer.MAX_VALUE;
+
+    void gridViewport(double left, double top, double right, double bottom) {
+        gridLeft = Math.max(0, (int) left / 5 * 5);
+        gridRight = (int) Math.ceil(right);
+        gridTop = Math.max(0, (int) top / HEIGHT * HEIGHT);
+        gridBottom = (int) Math.ceil(bottom);
     }
 
     private static final int K = 8;
@@ -101,7 +124,8 @@ public final class Td5Renderer {
 
     private boolean on(String id) {
         int level = levels.getOrDefault(id, 0);
-        return level != 0 && (level % 2 != 0 || SignalFlash.lit(currentTick - buttons.start(id)));
+        long start = fieldStarts == null ? buttons.start(id) : fieldStarts.getOrDefault(id, 0L);
+        return ButtonFlash.lit(level, currentTick, start);
     }
 
     private double begin(XY a, XY b) {
@@ -118,7 +142,7 @@ public final class Td5Renderer {
             var b = s.path().get(i);
             double length = begin(a, b);
             if (!glass) {
-                if (s.element().equals(selected)) rect(-.4, -3.8, length + .8, 7.6, 0xffdf922b);
+                if (s.element().equals(selected)) rect(-.4, -4.7, length + .8, 9.4, 0xff167ca3);
                 rect(-.45, -2.55, length + .9, 5.1, INK);
             } else if (length > .0001) {
                 boolean vertical = Math.abs(b.x() - a.x()) < 1e-6;
@@ -194,10 +218,7 @@ public final class Td5Renderer {
     }
 
     // Trial overlay only. The panel's route lamps still come from the relay graph.
-    void proofs(GuiGraphics g, Td5Layout board, InterlockingProject p, DesignTrial trial) {
-        var pose = g.pose();
-        pose.pushPose();
-        pose.scale(1f / K, 1f / K, 1);
+    private void proofs(Td5Layout board, InterlockingProject p) {
         for (var j : board.junctions()) {
             if (j.exitTips().isEmpty()) continue;
             var site = p.plan.sites.get(j.device());
@@ -213,11 +234,17 @@ public final class Td5Renderer {
                     tip.x() * WIDTH,
                     tip.y() * HEIGHT,
                     2,
-                    exit == fork.normal() ? TrialPanel.GREEN : TrialPanel.AMBER);
+                    exit == fork.normal() ? 0xff6cd29c : 0xffffc16a);
         }
-        pose.popPose();
     }
 
+    /**
+     * Draw on the client render thread. Reuse one renderer per view for button animation.
+     * The caller positions the board and applies the zoom. Scale is GUI units per nominal
+     * millimetre before window scaling. Anchor is an optional grid coordinate. Supply empty
+     * strings for no selection or press, current indication levels for values and a null
+     * trial for live operation. The graphics pose is restored before returning.
+     */
     public void render(
             GuiGraphics graphics,
             Td5Layout board,
@@ -227,7 +254,7 @@ public final class Td5Renderer {
             boolean flipped,
             String selected,
             String pressed,
-            DesignTrial trial,
+            DesignTrial.Snapshot trial,
             Map<String, Integer> values,
             XY anchor) {
         pixels = scale * (float) Minecraft.getInstance().getWindow().getGuiScale();
@@ -240,10 +267,50 @@ public final class Td5Renderer {
         this.trial = trial;
         var world = Minecraft.getInstance().level;
         currentTick = world == null ? net.minecraft.Util.getMillis() / 50 : world.getGameTime();
-        buttons.update(board.elements(), values, currentTick);
+        if (fieldStarts == null) buttons.update(board.elements(), values, currentTick);
         var pose = g.pose();
         pose.pushPose();
-        pose.scale(1f / K, 1f / K, 1);
+        try {
+            pose.scale(1f / K, 1f / K, 1);
+            drawBoard(board, grid, anchor);
+            if (trial != null && trial.station() != null) proofs(board, trial.station());
+        } finally {
+            pose.popPose();
+            g = null;
+            this.trial = null;
+        }
+    }
+
+    void draft(GuiGraphics graphics, java.util.List<XY> path, XY tip) {
+        if (path.isEmpty() && tip == null) return;
+        g = graphics;
+        g.pose().pushPose();
+        try {
+            g.pose().scale(1f / K, 1f / K, 1);
+            for (int i = 1; i < path.size(); i++) {
+                double length = begin(path.get(i - 1), path.get(i));
+                rect(0, -3, length, 6, 0xff096583);
+                g.pose().popPose();
+            }
+            if (tip != null && !path.isEmpty()) {
+                double length = begin(path.getLast(), tip);
+                for (double x = 0; x < length; x += 16)
+                    rect(x, -1.8, Math.min(9, length - x), 3.6, 0xff096583);
+                g.pose().popPose();
+            }
+            for (var point : path) disk(point.x() * WIDTH, point.y() * HEIGHT, 5, 0xff125670);
+            if (tip != null) {
+                rect(tip.x() * WIDTH - 5, tip.y() * HEIGHT - 5, 10, 10, 0xffcf6815);
+                rect(tip.x() * WIDTH - 2, tip.y() * HEIGHT - 2, 4, 4, 0xffffecc2);
+            }
+        } finally {
+            graphics.pose().popPose();
+            g = null;
+        }
+    }
+
+    private void drawBoard(Td5Layout board, boolean grid, XY anchor) {
+        var pose = g.pose();
         int w = board.columns() * WIDTH, h = board.rows() * HEIGHT;
         rect(-17, -17, w + 34, h + 34, 0xff767678);
         rect(-16, -16, w + 32, h + 32, 0xffd8d7d4);
@@ -294,12 +361,11 @@ public final class Td5Renderer {
             for (int x = 0; x <= w; x += WIDTH) rect(x - .25, 0, .5, h, 0xbb027588);
             for (int y = 0; y <= h; y += HEIGHT) {
                 rect(0, y - .25, w, .5, 0xbb027588);
-                if (y < h)
-                    for (int x = 0; x < w; x += 5) rect(x, y + HEIGHT * .5, 2, .38, 0x88027588);
+                if (y < h && y >= gridTop && y <= gridBottom && pixels >= .2f)
+                    for (int x = gridLeft; x < Math.min(w, gridRight); x += 5)
+                        rect(x, y + HEIGHT * .5, 2, .38, 0x88027588);
             }
         }
         if (anchor != null) disk(anchor.x() * WIDTH, anchor.y() * HEIGHT, 3, 0xffffc73d);
-        pose.popPose();
-        g = null;
     }
 }

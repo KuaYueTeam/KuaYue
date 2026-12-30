@@ -73,15 +73,6 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
                 new Address(packet.entity(), packet.position()), new Received(packet, ticks));
     }
 
-    static boolean inserted(int entity, BlockPos pos, DeviceInventory inventory) {
-        var received = INDICATORS.get(new Address(entity, pos));
-        if (entity >= 0 && received != null)
-            return received.value().indicators().stream()
-                    .anyMatch(EquipmentPackets.Indicator::card);
-        return inventory.entries().stream()
-                .anyMatch(e -> e.type() == BuiltinDevices.LKJ_DISPLAY && e.data().contains("Card"));
-    }
-
     private static List<EquipmentPackets.Indicator> indicators(
             int entity, BlockPos position, DeviceInventory inventory) {
         var received = INDICATORS.get(new Address(entity, position));
@@ -140,10 +131,14 @@ public final class EquipmentRenderer<T extends BlockEntity & DeviceContainerEnti
             int light,
             int overlay) {
         if (be.getBlockState().getBlock() instanceof AirMachineBlock) return;
+        var facing = be.getBlockState().getValue(EquipmentBlock.FACING);
+        // The enclosure is solid. Its interior light is often zero even in daylight.
+        if (be.getLevel() != null)
+            light = LevelRenderer.getLightColor(be.getLevel(), be.getBlockPos().relative(facing));
         draw(
                 pose,
                 buffers,
-                be.getBlockState().getValue(EquipmentBlock.FACING),
+                facing,
                 be.devices().size(),
                 indicators(-1, be.getBlockPos(), be.devices()),
                 light);

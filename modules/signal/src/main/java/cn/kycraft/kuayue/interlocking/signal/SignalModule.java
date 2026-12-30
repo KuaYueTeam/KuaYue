@@ -34,6 +34,7 @@ import net.neoforged.neoforge.event.BuildCreativeModeTabContentsEvent;
 import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import net.neoforged.neoforge.registries.RegisterEvent;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
@@ -108,6 +109,8 @@ public class SignalModule {
 
     public static final ItemReg<LineApproval> LINE_APPROVAL =
             ItemReg.of("line_approval", LineApproval::draft).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
+    public static final ItemReg<LineApproval> SEALED_LINE_APPROVAL =
+            ItemReg.of("sealed_line_approval", LineApproval::new).setParent(KuaYue.REGISTRY);
     public static final ItemReg<LineApproval> BLANK_LINE_CARD =
             ItemReg.of("blank_line_card", LineApproval::new).tabToByKey(CreativeModeTabs.TOOLS_AND_UTILITIES::location).setParent(KuaYue.REGISTRY);
     public static final ItemReg<LineApproval> PENDING_LINE_CARD =
@@ -125,7 +128,6 @@ public class SignalModule {
     IEventBus forgeEventBus;
     @PostConstruct
     public void init() {
-        cn.kycraft.kuayue.radio.GsmEquipment.register(eventBus);
         cn.kycraft.kuayue.storage.Workstation.Programs.drawings(new cn.kycraft.kuayue.interlocking.survey.SurveyScan());
         eventBus.addListener(RegisterPayloadHandlersEvent.class, SurveyInput::register);
         eventBus.addListener(RegisterPayloadHandlersEvent.class, BoundaryEditor::register);
@@ -159,7 +161,7 @@ public class SignalModule {
         forgeEventBus.addListener(PaperMenu::close);
         forgeEventBus.addListener(LineApproval::updateAnvil);
         forgeEventBus.addListener(TrainSignalCollector::collectPhysicalContacts);
-        forgeEventBus.addListener(TrainSignalCollector::publishChanges);
+        forgeEventBus.addListener(EventPriority.HIGHEST, TrainSignalCollector::publishChanges);
         forgeEventBus.addListener((ServerTickEvent.Post e) -> LogicalTurnout.finishTravel());
         forgeEventBus.addListener((ServerStoppedEvent e) -> LogicalTurnout.clearPendingDerails());
     }
@@ -174,7 +176,6 @@ public class SignalModule {
                 TrackCircuitSegment::new
         );
 
-        CarriageTrackContacts.TYPE.register(false);
         TrainDeviceRegistry.register(
                 ResourceLocation.tryBuild(KuaYue.MODID, "bogey_circuit_connector"),
                 BOGEY_CIRCUIT_CONNECTOR,

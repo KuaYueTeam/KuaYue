@@ -6,7 +6,16 @@ import org.junit.jupiter.api.Test;
 
 import java.time.*;
 
+@org.junit.jupiter.api.parallel.ResourceLock("railway-clock")
 class RailwayClockTest {
+    private final long original = RailwayClock.ready() ? RailwayClock.millis() : Long.MIN_VALUE;
+
+    @org.junit.jupiter.api.AfterEach
+    void restore() {
+        RailwayTimeSync.resetClient();
+        RailwayClock.publish(original);
+    }
+
     @Test
     void initialPhaseIsTheOverworldClock() {
         var date = LocalDate.of(2026, 12, 31);
@@ -32,7 +41,7 @@ class RailwayClockTest {
             assertEquals(72, RailwayClock.SECONDS_PER_SIM_SECOND);
             assertEquals(epoch + 86_400_000L, RailwayClock.at(saved, tick + 24_000));
         } finally {
-            RailwayClock.publish(Long.MIN_VALUE);
+            RailwayClock.publish(original);
         }
     }
 
@@ -91,18 +100,32 @@ class RailwayClockTest {
                         .toInstant()
                         .toEpochMilli();
         long tick = 500;
-        long offset = RailwayClock.offset(tick, epoch);
         try {
-            RailwayTimeSync.applyRemoteStamp(offset, epoch);
+            RailwayTimeSync.applyRemoteStamp(epoch, tick);
+            RailwayTimeSync.advanceClient(tick);
             assertEquals(epoch, RailwayClock.millis());
             RailwayTimeSync.advanceClient(tick + 20);
             assertEquals(epoch + 72_000L, RailwayClock.millis());
             RailwayTimeSync.resetClient();
-            // After logout, advancing with old ticks is a no-op and millis falls back to host time.
+            // After logout, only the next world can provide a new timestamp.
             RailwayTimeSync.advanceClient(tick + 100);
-            assertTrue(Math.abs(RailwayClock.millis() - System.currentTimeMillis()) < 5_000L);
+            assertFalse(RailwayClock.ready());
+            assertThrows(IllegalStateException.class, RailwayClock::millis);
         } finally {
             RailwayTimeSync.resetClient();
         }
+    }
+
+    @Test
+    void firstRemoteTickDoesNotRollBackAcrossMidnight() {
+        long epoch = RailwayClock.initialTime(LocalDate.of(2026, 12, 24), 18000) + 5000;
+        RailwayTimeSync.applyRemoteStamp(epoch, 981);
+        RailwayTimeSync.advanceClient(981);
+        assertEquals(epoch, RailwayClock.millis());
+        RailwayTimeSync.advanceClient(982);
+        assertEquals(epoch + 3600, RailwayClock.millis());
+        RailwayTimeSync.applyRemoteStamp(epoch - 1000, 10);
+        RailwayTimeSync.advanceClient(10);
+        assertEquals(epoch - 1000, RailwayClock.millis());
     }
 }

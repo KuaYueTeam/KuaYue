@@ -29,13 +29,13 @@ class SingleTrackBothImportTest {
                                 new Gate(ra.point(40), true, SignalKind.EXIT, UUID.randomUUID(), "S1"),
                                 new Gate(ra.point(10), false, SignalKind.EXIT, UUID.randomUUID(), "XS1")),
                         Set.of());
-        var routeA = new Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        var routeA = new Route(new RouteService(line, true, 0));
         routeA.adopted = new RoutePlan();
         // Drawn in reverse endpoint order (50 -> 0) to prove auto-orientation also runs.
         routeA.adopted.path = List.of(new Leg("main", 50, 0));
         routeA.adopted.start = new Waypoint(ra.point(50));
         routeA.adopted.end = new Waypoint(ra.point(0));
-        routeA.centres.add(new Located(ra.point(25)));
+        a.centres.add(new Located(ra.point(25)));
         if (withMarks) {
             routeA.mileage.add(SurveyFixtures.mark(ra.point(0), 10_000_000));
             routeA.mileage.add(SurveyFixtures.mark(ra.point(50), 10_050_000));
@@ -71,13 +71,13 @@ class SingleTrackBothImportTest {
                                 new Gate(rb.point(290), true, SignalKind.EXIT, UUID.randomUUID(), "S2"),
                                 new Gate(rb.point(260), false, SignalKind.EXIT, UUID.randomUUID(), "XS2")),
                         Set.of());
-        var routeB = new Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        var routeB = new Route(new RouteService(line, true, 0));
         routeB.adopted = new RoutePlan();
         // No local marks on B; relies on cross-sheet propagation from A through the interval.
         routeB.adopted.path = List.of(new Leg("main", 300, 250));
         routeB.adopted.start = new Waypoint(rb.point(300));
         routeB.adopted.end = new Waypoint(rb.point(250));
-        routeB.centres.add(new Located(rb.point(275)));
+        b.centres.add(new Located(rb.point(275)));
         b.routes.add(routeB);
 
         return List.of(a, interval, b);
@@ -100,7 +100,8 @@ class SingleTrackBothImportTest {
                         .orElseThrow();
         var project =
                 LkjSurveyImport.append(
-                        LkjData.Project.empty("单线工程"), docs, upOption.id(), downOption.id(), "甲乙单线");
+                        LkjSurveyImportTest.reviewed(LkjData.Project.empty("单线工程"), docs),
+                        upOption.id(), downOption.id(), "甲乙单线");
         assertEquals(before, docs);
         assertEquals(1, project.journeys().size());
         var journey = project.journeys().getFirst();
@@ -118,10 +119,10 @@ class SingleTrackBothImportTest {
         UUID origId = docs.getFirst().routes.getFirst().id;
         assertTrue(
                 areaA.routes().stream()
-                        .anyMatch(r -> r.id().equals(RouteMileage.derivedId(origId, RouteService.Direction.DOWN))));
+                        .anyMatch(r -> r.id().equals(RouteMileage.derivedId(origId, 1))));
         assertTrue(
                 areaA.routes().stream()
-                        .anyMatch(r -> r.id().equals(RouteMileage.derivedId(origId, RouteService.Direction.UP))));
+                        .anyMatch(r -> r.id().equals(RouteMileage.derivedId(origId, -1))));
     }
 
     @Test

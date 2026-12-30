@@ -40,7 +40,7 @@ class FixedServiceTest {
     @Test
     void weekdaysFollowCivilDateAndStartDate() {
         var friSun = new Fixed(7, (1 << 4) | (1 << 6), Map.of());
-        var r = plan(train("K2", DAY * 2, THROUGH).withFixed(friSun));
+        var r = plan(train("K2", DAY_SECONDS * 2, THROUGH).withFixed(friSun));
         assertTrue(r.departures(0, LocalDate.of(2027, 1, 1)).isEmpty());
         assertEquals(1, r.departures(0, LocalDate.of(2027, 1, 3)).size());
         assertEquals(1, r.departures(0, LocalDate.of(2028, 3, 3)).size());
@@ -56,7 +56,7 @@ class FixedServiceTest {
                         THROUGH.getLast());
         var r =
                 plan(
-                        train("K3", DAY - 50 * 72, stops).withFixed(DAILY),
+                        train("K3", DAY_SECONDS - 50 * 72, stops).withFixed(DAILY),
                         train("K4", 0, THROUGH).withFixed(DAILY));
         var boundary = BASE.plusDays(31);
         var night = r.departures(1, boundary).getFirst();
@@ -81,7 +81,7 @@ class FixedServiceTest {
 
     @Test
     void crossPageConflictVisibleFromBothPagesWithoutMovingEitherTrain() {
-        var late = train("K5", DAY - 10 * 72, THROUGH).withFixed(DAILY);
+        var late = train("K5", DAY_SECONDS - 10 * 72, THROUGH).withFixed(DAILY);
         var r = plan(late, train("K6", 0, THROUGH).withFixed(DAILY));
         var last = r.runs().get(30);
         assertEquals(30, last.entry().day());
@@ -104,7 +104,7 @@ class FixedServiceTest {
 
     @Test
     void plannedExceptionsPreventDuplicateDeparturesButOnlyOnThatDate() {
-        var day = train("K7", DAY * 3, THROUGH);
+        var day = train("K7", DAY_SECONDS * 3, THROUGH);
         var regular = train("K7", 0, THROUGH).withFixed(DAILY);
         assertThrows(IllegalArgumentException.class, () -> plan(day, regular));
         assertEquals(31, plan(day, regular.withFixed(DAILY.toggle(0, 3, 3))).runs().size());
@@ -113,7 +113,7 @@ class FixedServiceTest {
     @Test
     void cancellingAnAddedDayDoesNotEnableItAgainOrAffectAnotherPlanWithTheSameNumber() {
         var extra = train("K71", 0, THROUGH).withFixed(new Fixed(3, 0, Map.of(1, true)));
-        var separate = train("K71", DAY * 2, THROUGH);
+        var separate = train("K71", DAY_SECONDS * 2, THROUGH);
         var original = plan(extra, separate);
         var stopped =
                 original.job().suspend(original.departures(0, BASE.plusDays(1)).getFirst().entry());

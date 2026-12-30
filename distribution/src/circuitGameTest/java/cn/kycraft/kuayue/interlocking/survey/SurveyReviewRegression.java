@@ -66,7 +66,7 @@ public final class SurveyReviewRegression {
         var first = StationSheet.of(items.get(1));
         var second = StationSheet.of(items.get(3));
         var joined = SheetMerge.merge(first, second, true);
-        var routes = joined.document.routes.stream().filter(r -> r.service.direction() == RouteService.Direction.DOWN).toList();
+        var routes = joined.document.routes.stream().filter(r -> r.sign() > 0).toList();
         check(routes.size() == 2, "different intervals retain both routes");
         for (var source : List.of(first, second))
             check(
@@ -103,14 +103,14 @@ public final class SurveyReviewRegression {
         var network = new PaperNetwork(items);
         var visit =
                 network.visits.stream()
-                        .filter(v -> v.source().name().equals("东河") && v.state().service.direction() == RouteService.Direction.DOWN)
+                        .filter(v -> v.source().name().equals("东河") && v.state().sign() > 0)
                         .findFirst()
                         .orElseThrow();
         var before = network.mileage(visit).at(0);
         var index = new HashMap<PaperNetwork.Visit, Integer>();
         index.put(visit, 1);
         visit.route().id = UUID.randomUUID();
-        visit.route().centres.add(new Located(new Point("caller", 0, Vec3.ZERO)));
+        visit.sheet().document.centres.add(new Located(new Point("caller", 0, Vec3.ZERO)));
         check(
                 Objects.equals(index.get(visit), 1) && before.equals(network.mileage(visit).at(0)),
                 "external result mutation preserves network and mileage");
@@ -153,7 +153,7 @@ public final class SurveyReviewRegression {
         var a = StationSheet.of(copies.get(0));
         var downA =
                 a.document.routes.stream()
-                        .filter(r -> r.service.direction() == RouteService.Direction.DOWN)
+                        .filter(r -> r.sign() > 0)
                         .findFirst()
                         .orElseThrow();
         var mark = add(downA.mileage, new MileageMark());
@@ -163,7 +163,7 @@ public final class SurveyReviewRegression {
         var b = StationSheet.of(copies.get(2));
         var downB =
                 b.document.routes.stream()
-                        .filter(r -> r.service.direction() == RouteService.Direction.DOWN)
+                        .filter(r -> r.sign() > 0)
                         .findFirst()
                         .orElseThrow();
         var downRead = new PaperNetwork(copies).mileage(new PaperNetwork.Visit(b, downB));
@@ -176,7 +176,7 @@ public final class SurveyReviewRegression {
         var c = StationSheet.of(copies.get(4));
         var upC =
                 c.document.routes.stream()
-                        .filter(r -> r.service.direction() == RouteService.Direction.UP)
+                        .filter(r -> r.sign() < 0)
                         .findFirst()
                         .orElseThrow();
         var upMark = add(upC.mileage, new MileageMark());
@@ -185,7 +185,7 @@ public final class SurveyReviewRegression {
         c.save(copies.get(4));
         var upB =
                 b.document.routes.stream()
-                        .filter(r -> r.service.direction() == RouteService.Direction.UP)
+                        .filter(r -> r.sign() < 0)
                         .findFirst()
                         .orElseThrow();
         var upRead = new PaperNetwork(copies).mileage(new PaperNetwork.Visit(b, upB));

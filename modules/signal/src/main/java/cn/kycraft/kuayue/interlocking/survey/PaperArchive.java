@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import com.mojang.datafixers.DataFixer;
 
 import cn.kycraft.lattice.Lattice;
@@ -89,6 +91,7 @@ public final class PaperArchive extends ScopedNbtSavedData<PaperArchive.Document
         if (sheet.isEmpty() && id(item) == null) return;
         var doc = edit(item);
         if (doc.sheet.equals(sheet)) return;
+        if (doc.sheet.sealed) throw new IllegalArgumentException("已封装，请在制图台创建修订稿");
         doc.sheet = sheet.copy();
         doc.changed();
     }
@@ -196,6 +199,7 @@ public final class PaperArchive extends ScopedNbtSavedData<PaperArchive.Document
 
         @Override
         public CompoundTag save(CompoundTag out, HolderLookup.Provider provider) {
+            RailwayNbt.stamp(out);
             out.put("Sheet", SurveyDocumentCodec.encode(sheet));
             if (field != null) out.put("Field", SurveyDocumentCodec.field(field));
             if (!pages.isEmpty()) {
@@ -208,6 +212,7 @@ public final class PaperArchive extends ScopedNbtSavedData<PaperArchive.Document
         }
 
         static Document read(CompoundTag tag, HolderLookup.Provider provider) {
+            RailwayNbt.check(tag);
             var doc = new Document();
             if (!tag.contains("Sheet", Tag.TAG_COMPOUND))
                 throw new IllegalArgumentException("Invalid external survey");

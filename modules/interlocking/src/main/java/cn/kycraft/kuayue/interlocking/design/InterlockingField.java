@@ -15,7 +15,8 @@ import java.util.function.BiConsumer;
  * Physical 6502 device I/O. Both field adapters share the same physical identity rules and
  * register their outputs with {@link FieldControl} before driving them.
  */
-final class InterlockingField {
+public final class InterlockingField {
+    InterlockingField() {}
     static final String LOST = "信号线有些松动，请检查设备是否存在或连接是否紧密";
 
     final Set<String> changing = new HashSet<>(), flashing = new HashSet<>();
@@ -64,21 +65,26 @@ final class InterlockingField {
 
     void restoreSignalSnapshot(
             String key, ObjectSchema schema, BiConsumer<String, Value> sink) {
-        var feed = feeds.computeIfAbsent(key, k -> new LampFeed());
-        var saved = brightness.getOrDefault(key, Map.of());
-        var live = new HashSet<String>();
-        saved.forEach(
-                (lens, lv) -> {
-                    if (feed.feedback(lens, lv)) live.add(lens);
-                });
-        var contacts = schema.signalFeedback(live);
-        // A saved brightness snapshot has no flash phase or lamp command. Restore
-        // the individual contacts, then wait for sampleSignals to prove the aspect.
-        contacts.put("开放", false);
-        for (var aspect : ObjectSchema.ASPECTS)
-            if (!aspect.equals("显示 H")) contacts.put(aspect, false);
-        contacts.forEach((k, v) -> sink.accept(k, Value.of(v)));
-        writeIndicatorFeedback(saved, sink);
+        // No electrical contact survives a restart. In particular @I* is not a main lens.
+        feeds.remove(key);
+        changing.add(key);
+        schema.signalFeedback(Set.of()).forEach((k, v) -> sink.accept(k, Value.OFF));
+        for (int i = 0; i < RouteIndicator.LENSES; i++)
+            sink.accept(RouteIndicator.feedback(i), Value.OFF);
+    }
+
+    /** A filament can break between ticks. Read the live circuit before solving the relays. */
+    static boolean mainFilamentBroken(ConfiguredSignal signal, Map<String, String> command,
+            int indicatorCount, int selected) {
+        var faults = signal.filaments;
+        for (var lamp : command.entrySet())
+            if (!lamp.getValue().equals("灭") && faults.get(lamp.getKey()).mainBroken()) return true;
+        int fixed = signal.configuration().indicator();
+        if (fixed != SignalConfiguration.AUTO && fixed != indicatorCount) return false;
+        int active = RouteIndicator.lit(RouteIndicator.directions(fixed, indicatorCount), selected);
+        for (int i = 0; i < RouteIndicator.LENSES; i++)
+            if ((active & 1 << i) != 0 && faults.get(RouteIndicator.lens(i)).mainBroken()) return true;
+        return false;
     }
 
     void sampleSignal(
@@ -96,7 +102,7 @@ final class InterlockingField {
         if (!changing.remove(key) && !flashing.contains(key) && feed.revision == faults.revision())
             return;
         feed.revision = faults.revision();
-        boolean broken = false, flashingYellow = false;
+        boolean flashingYellow = false;
         flashing.remove(key);
         var levels = brightness.computeIfAbsent(key, x -> new LinkedHashMap<>());
         var activeCommand = wired ? command : Map.<String, String>of();
@@ -108,7 +114,6 @@ final class InterlockingField {
                 String mode = activeCommand.getOrDefault(id, "灭");
                 var fault = faults.get(id);
                 boolean requested = !mode.equals("灭");
-                broken |= requested && fault.mainBroken();
                 int old = levels.getOrDefault(id, 0);
                 boolean pulse = lamp.flashing() || mode.equals("闪");
                 if (pulse && requested && fault.available()) {
@@ -121,7 +126,7 @@ final class InterlockingField {
                     lightChanged = true;
                 }
                 if (next > 0 && next < 100) changing.add(key);
-                if (feed.feedback(id, next)) live.add(id);
+                if (feed.feedback(id)) live.add(id);
             }
         int fixed = signal.configuration().indicator();
         int effectiveSelected =
@@ -130,47 +135,39 @@ final class InterlockingField {
                         : 0;
         // These white lenses never participate in the main head's B or opening feedback.
         int directions = RouteIndicator.directions(fixed, indicatorCount);
-        int active = RouteIndicator.lit(directions, effectiveSelected);
-        for (int i = 0; i < RouteIndicator.LENSES; i++)
-            if ((active & 1 << i) != 0) broken |= faults.get(RouteIndicator.lens(i)).mainBroken();
-        if (stepIndicator(levels, directions, effectiveSelected, faults)) {
+        if (stepIndicator(levels, directions, effectiveSelected, faults, feed, now)) {
             lightChanged = true;
             changing.add(key);
         }
+        if (feed.settling()) changing.add(key);
         if (!levels.equals(signal.levels())) signal.levels(levels);
         if (wired) {
             var contacts = schema.provedAspect(live, flashingYellow, activeCommand);
             contacts.forEach((k, v) -> sink.accept(k, Value.of(v)));
-            writeIndicatorFeedback(levels, sink);
-            sink.accept("主灯丝断丝", Value.of(broken));
+            writeIndicatorFeedback(feed, sink);
         }
     }
 
-    static void writeIndicatorFeedback(Map<String, Integer> levels, BiConsumer<String, Value> sink) {
-        for (int i = 0; i < RouteIndicator.LENSES; i++) {
-            Integer level = levels.get(RouteIndicator.lens(i));
-            if (level != null) sink.accept(RouteIndicator.feedback(i), Value.of(ok(level)));
-        }
-    }
-
-    static boolean stepIndicator(Map<String, Integer> levels, int count, int selected) {
-        return stepIndicator(levels, count, selected, new Filaments());
+    static void writeIndicatorFeedback(LampFeed feed, BiConsumer<String, Value> sink) {
+        for (int i = 0; i < RouteIndicator.LENSES; i++)
+            sink.accept(RouteIndicator.feedback(i), Value.of(feed.feedback(RouteIndicator.lens(i))));
     }
 
     static boolean stepIndicator(
-            Map<String, Integer> levels, int count, int selected, Filaments faults) {
+            Map<String, Integer> levels, int count, int selected, Filaments faults, LampFeed feed, long now) {
         int mounted = RouteIndicator.mounted(count);
         int lit = RouteIndicator.lit(count, selected);
         boolean changed = false;
         for (int i = 0; i < RouteIndicator.LENSES; i++) {
             String id = RouteIndicator.lens(i);
             if ((mounted & (1 << i)) == 0) {
+                feed.remove(id);
                 changed |= levels.remove(id) != null;
                 continue;
             }
             // A zero level identifies a fitted but extinguished lens, including at power-off.
             int old = levels.getOrDefault(id, 0);
-            int next = level(old, (lit & (1 << i)) != 0 && faults.get(id).available());
+            int next = feed.step(id, now, old, (lit & (1 << i)) != 0, false, faults.get(id));
             if (old != next || !levels.containsKey(id)) {
                 levels.put(id, next);
                 changed = true;
@@ -179,44 +176,36 @@ final class InterlockingField {
         return changed;
     }
 
-    boolean proved(String key, String lens, int level) {
+    boolean proved(String key, String lens) {
         var feed = feeds.get(key);
-        return feed != null ? feed.feedback(lens, level) : ok(level);
+        return feed != null && feed.feedback(lens);
     }
 
     Map<String, Integer> signalLevels(String key) {
         return bound.get(key) instanceof ConfiguredSignal signal ? signal.levels() : null;
     }
 
-    static boolean readTrackOccupied(TrackCircuitSegment segment) {
-        return segment.hasOccupied();
+    static void readTrackFeedback(TrackCircuitSegment segment, BiConsumer<String, Value> sink) {
+        boolean occupied = segment == null || segment.hasOccupied();
+        Value valid = Value.of(segment != null && !segment.isAbnormal());
+        sink.accept("占用", Value.of(occupied));
+        sink.accept("空闲", Value.of(!occupied));
+        sink.accept("接收有效", valid);
+        sink.accept("有效", valid);
     }
 
     static void writeTrackCodes(TrackCircuitSegment segment, Map<String, String> codes) {
         segment.codes(codes);
     }
 
-    static void readPointFeedback(
-            LogicalTurnout.Drive drive, boolean inverted, BiConsumer<String, Boolean> sink) {
-        drive.motor.feedback((pin, state) -> sink.accept(inverted ? swap(pin) : pin, state));
+    /** Read contacts in the installed machine's normal and reverse positions. */
+    public static PointMachine.Contacts readPointFeedback(LogicalTurnout.Drive drive) {
+        return drive.motor.contacts();
     }
 
-    static void writePointCommand(LogicalTurnout.Drive drive, boolean inverted, int mask) {
-        drive.motor.command(drive.active() ? command(inverted, mask) : 0);
-    }
-
-    static String swap(String pin) {
-        return switch (pin) {
-            case "定位表示" -> "反位表示";
-            case "反位表示" -> "定位表示";
-            case "定位请求" -> "反位请求";
-            case "反位请求" -> "定位请求";
-            default -> pin;
-        };
-    }
-
-    static int command(boolean inverted, int mask) {
-        return inverted ? (mask & 12) | ((mask & 1) << 1) | ((mask & 2) >> 1) : mask;
+    /** Apply a command through the same installed motor for either kind of interlocking. */
+    public static void writePointCommand(LogicalTurnout.Drive drive, int mask) {
+        drive.motor.command(drive.active() ? mask : 0);
     }
 
     CompoundTag save() {

@@ -33,7 +33,7 @@ public final class TerminalGameTest {
 
                     TerminalOffice home;
                     UUID firstId;
-                    ItemStack otherHalf;
+                    ItemStack otherHalf, spareForTest;
 
                     void buildStation(int center) {
                         for (int arm : List.of(-1, 1)) {
@@ -167,6 +167,7 @@ public final class TerminalGameTest {
                                     .findFirst()
                                     .orElseThrow()
                                     .copy();
+                    s.spareForTest = first.copy();
                     s.insert(ca, first, false);
                     s.require(db.peer(a) == null, "no remote at initial commissioning");
                     s.firstId = x;
@@ -202,23 +203,7 @@ public final class TerminalGameTest {
                     s.require(
                             db.connected(a, db.row(y)),
                             "two inward signals and an intermediate passing signal");
-                    s.home.checkPair(
-                            test,
-                            far,
-                            () -> {
-                                var torch = new ItemStack(Items.REDSTONE_TORCH);
-                                s.player.setItemInHand(InteractionHand.MAIN_HAND, torch);
-                                s.player.setShiftKeyDown(true);
-                                s.level
-                                        .getBlockState(ca)
-                                        .useItemOn(
-                                                torch,
-                                                s.level,
-                                                s.player,
-                                                InteractionHand.MAIN_HAND,
-                                                s.hit(ca));
-                                s.player.setShiftKeyDown(false);
-                            });
+                    s.home.checkPair(test, far);
                     s.require(!db.diagnose(a).contains("随便填"), "no peer name in diagnostics");
                     var saved = db.save(new CompoundTag(), s.level.registryAccess());
                     var loaded = TerminalLines.load(saved, s.level.registryAccess());
@@ -272,6 +257,18 @@ public final class TerminalGameTest {
                     s.require(
                             !x.equals(replacement) && db.row(x) == null,
                             "same position cannot adopt the old plan");
+                    var card = s.spareForTest;
+                    s.player.setItemInHand(InteractionHand.MAIN_HAND, card);
+                    s.level.getBlockState(ca).useItemOn(card, s.level, s.player,
+                            InteractionHand.MAIN_HAND, s.hit(ca));
+                    s.require(!card.isEmpty() && db.peer(db.row(y)) == null,
+                            "stale selection must not insert into the sole replacement row");
+                    s.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    s.level.getBlockState(ca).useItemOn(ItemStack.EMPTY, s.level, s.player,
+                            InteractionHand.MAIN_HAND, s.hit(ca));
+                    s.insert(ca, card, false);
+                    s.require(db.peer(db.row(y)) == db.row(replacement),
+                            "explicit selection enables the new row");
                     s.level.removeBlock(ca, false);
                     s.level.removeBlock(cb, false);
                     s.level.removeBlock(s.rail(-45, 0).above(2).north(4), false);

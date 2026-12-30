@@ -29,8 +29,6 @@ public final class HistoricalSurveyFixture {
                 t.contains("Mode")
                         ? StationSheet.Mode.valueOf(t.getString("Mode"))
                         : StationSheet.Mode.SURVEY;
-        s.direction =
-                t.getBoolean("Up") ? RouteService.Direction.UP : RouteService.Direction.DOWN;
         s.pass = t.getInt("Pass");
         s.page = t.getInt("Page");
         s.pageCount = t.getInt("PageCount");

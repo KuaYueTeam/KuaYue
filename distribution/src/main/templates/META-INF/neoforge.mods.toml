@@ -103,7 +103,7 @@ config="${mod_id}.mixins.json"
 [[dependencies.${mod_id}]]
     modId="ldlib2"
     type="required"
-    versionRange="[${ldlib2_version},)"
+    versionRange="[${ldlib2_min_version},)"
     ordering="AFTER"
     side="BOTH"
 

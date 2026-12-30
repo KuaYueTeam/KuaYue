@@ -425,6 +425,18 @@ class WorkflowMirrorRetryStaticTests(unittest.TestCase):
                      ':modules:build:publish'):
             self.assertIn(task, text)
 
+    def test_legacy_build_checks_out_the_locked_lattice_revision(self):
+        text = (self.github / 'workflows/build.yml').read_text()
+        self.assertIn('repository: LatticeTeam/Lattice', text)
+        self.assertIn('ci.load_lattice_lock()["sha"]', text)
+        self.assertIn("'feat/signal-system' || steps.lattice.outputs.sha", text)
+
+    def test_rail_game_tests_retry_each_dependency_download_independently(self):
+        script = (self.github / 'ci/rail_game_tests.sh').read_text()
+        self.assertIn('env "$switch=1" python3 .github/ci/gradle_retry.py -- bash ./gradlew', script)
+        for name in ('reuse-verify-kuayue.yml', 'build.yml'):
+            self.assertIn('bash .github/ci/rail_game_tests.sh', (self.github / 'workflows' / name).read_text())
+
     def test_verify_workflow_passes_one_utc_date_to_every_gradle_step(self):
         text = (self.github / 'workflows/reuse-verify-kuayue.yml').read_text()
         self.assertIn('- name: Resolve UTC nightly build date', text)

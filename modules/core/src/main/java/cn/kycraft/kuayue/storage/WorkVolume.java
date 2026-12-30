@@ -9,10 +9,18 @@ public interface WorkVolume extends AutoCloseable {
 
     byte[] read(String path) throws IOException;
 
+    /** Return null only for a missing path. I/O and permission failures remain errors. */
+    default byte[] readIfPresent(String path) throws IOException {
+        return paths().contains(path) ? read(path) : null;
+    }
+
     void write(String path, byte[] bytes) throws IOException;
 
     /** Relative file paths visible to this application on this disk. */
     List<String> paths() throws IOException;
+
+    /** Relative file names and available directories (trailing slash). */
+    default List<String> entries() throws IOException { return paths(); }
 
     List<WorkFiles.Entry> list(String directory) throws IOException;
 

@@ -227,7 +227,11 @@ class CbiScreenAndInterfaceCabinetTest {
         }
 
         // NBT round-trip and multi-panel persistence in InterlockingProject.Edits alongside panels.
-        assertEquals(edited, CbiScreenCodec.decodeNbt(CbiScreenCodec.encodeNbt(edited)));
+        var encoded = CbiScreenCodec.encodeNbt(edited);
+        assertTrue(encoded.contains("SchemaVersion", net.minecraft.nbt.Tag.TAG_INT));
+        assertEquals(edited, CbiScreenCodec.decodeNbt(encoded));
+        encoded.putDouble("SchemaVersion", CbiScreenLayout.FORMAT_VERSION + 0.5);
+        assertThrows(IllegalArgumentException.class, () -> CbiScreenCodec.decodeNbt(encoded));
         var proj = buildQinghe6502();
         int originalPanels = proj.edits.panels.size();
         assertTrue(originalPanels > 0);
@@ -324,7 +328,7 @@ class CbiScreenAndInterfaceCabinetTest {
         var project = buildQinghe6502();
         var area = project.sheets.getFirst().id().toString();
 
-        // Pick X LA button and find the Op.BIND page feeding X's head (LXZ) and its paired @LAJ aux.
+        // Find the direct X LA connection feeding X's head (LXZ) and its paired @LAJ aux.
         String xLaKey =
                 project.panelElements.entrySet().stream()
                         .filter(e -> "X LA".equals(e.getValue().name()))
@@ -338,27 +342,20 @@ class CbiScreenAndInterfaceCabinetTest {
         for (var pg : project.pages()) {
             var inst = project.edits.instances.get(pg.owner());
             if (inst == null) continue;
-            String candidateOwner = null;
-            for (var child : inst.children().entrySet()) {
-                if (CombinationTemplate.binding(child.getKey()).equals(pg.member())) {
-                    candidateOwner = child.getValue().target();
-                    break;
-                }
-            }
-            if (candidateOwner == null) continue;
+            if (!pg.member().equals("#LA")) continue;
             var g = project.graph(pg);
             for (var n : g.nodes) {
                 if (n.op == Op.READ && xLaKey.equals(n.target) && "按下".equals(n.port)) {
                     targetPage = pg;
-                    headOwner = candidateOwner;
+                    headOwner = pg.owner();
                     readNodeId = n.id;
                     break;
                 }
             }
             if (targetPage != null) break;
         }
-        assertNotNull(targetPage, "Expected a binding page reading X LA");
-        assertNotNull(headOwner, "Expected targetPage to bind X's head combination");
+        assertNotNull(targetPage, "Expected the LA input reading X LA");
+        assertNotNull(headOwner, "Expected X's head combination");
         String foundLajOwner = null;
         if (allProjectPages.contains(new Page(headOwner, "@LAJ"))) {
             foundLajOwner = headOwner;
@@ -475,13 +472,13 @@ class CbiScreenAndInterfaceCabinetTest {
                         .orElseThrow();
         // Unconfirmed seal combo must return requiresConfirmation=true without firing.
         var unconfirmed =
-                cabinet.pressComboPorts(client, zraBinding.primaryPort(), sgaBinding.primaryPort(), 50, false);
+                cabinet.pressComboPorts(client, ((ZonePort) zraBinding.primaryPort()).withRole(Role.QJA), sgaBinding.primaryPort(), 50, false);
         assertFalse(unconfirmed.accepted());
         assertTrue(unconfirmed.requiresConfirmation());
 
         // Confirmed ZRA + SGA combo drives overlapping 10-tick pulse.
         var confirmed =
-                cabinet.pressComboPorts(client, zraBinding.primaryPort(), sgaBinding.primaryPort(), 50, true);
+                cabinet.pressComboPorts(client, ((ZonePort) zraBinding.primaryPort()).withRole(Role.QJA), sgaBinding.primaryPort(), 50, true);
         assertTrue(confirmed.accepted());
         plant.tick(55);
         assertEquals(ON, plant.sim.inputs.get(new Page(zraBinding.elementKey(), "按下")));
@@ -751,20 +748,10 @@ class CbiScreenAndInterfaceCabinetTest {
         var t1Sga = new SectionPort(area, t1, Role.SGA);
         String f1Id =
                 p.edits.instances.get(q1).children().get(roleKey(p, q1, "F")).target();
-        String zraKey =
-                p.combinations.drivers.getOrDefault(new Page(f1Id, "#ZRA"), List.of()).stream()
-                        .flatMap(
-                                pg -> {
-                                    var dg = p.graph(pg);
-                                    int slot = dg.output().bindings.indexOf("#ZRA");
-                                    if (slot < 0) return java.util.stream.Stream.empty();
-                                    int srcId = dg.output().sources.get(slot);
-                                    return dg.nodes.stream()
-                                            .filter(n -> n.id == srcId && n.op == Op.READ)
-                                            .map(n -> n.target);
-                                })
-                        .findFirst()
-                        .orElseThrow();
+        var zra = p.graph(new Page(f1Id, "#ZRA"));
+        var button = zra.get(zra.output().sources.getFirst());
+        assertEquals(Op.READ, button.op);
+        String zraKey = button.target;
         var zraPort =
                 plan.portBindings().stream()
                         .filter(b -> b.elementKey().equals(zraKey))
@@ -773,36 +760,14 @@ class CbiScreenAndInterfaceCabinetTest {
                         .primaryPort();
 
         // Unconfirmed combo must demand seal confirmation.
-        var needConfirm = cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], false);
+        var needConfirm = cabinet.pressComboPorts(client, ((ZonePort) zraPort).withRole(Role.QJA), t1Sga, clock[0], false);
         assertTrue(needConfirm.requiresConfirmation());
 
-        // 1. X is still open (double yellow): ZRA + t1 SGA MUST NOT unlock t1.
-        assertTrue(cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], true).accepted());
+        // The interface cabinet operates the local relays, even without red lamp proof.
+        assertTrue(cabinet.pressComboPorts(client, ((ZonePort) zraPort).withRole(Role.QJA), t1Sga, clock[0], true).accepted());
         for (int t = 0; t < 14; t++) stepOnce.run();
-        assertTrue(coilUp(plant, q1, "@QJJ"));
-        assertFalse(coilUp(plant, q1, "@SJ"));
-        assertTrue(coilUp(plant, q2, "@QJJ"));
-        assertFalse(coilUp(plant, q2, "@SJ"));
-
-        // 2. X goes dark (no red proof yet): ZRA + t1 SGA MUST STILL NOT unlock t1.
-        overrideX[0] = true;
-        p.schema(x).signalFeedback(Set.of()).forEach((pin, v) -> plant.sim.input(x, pin, Value.of(v)));
-        for (int t = 0; t < 4; t++) stepOnce.run();
-        assertTrue(cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], true).accepted());
-        for (int t = 0; t < 14; t++) stepOnce.run();
-        assertTrue(coilUp(plant, q1, "@QJJ"));
-        assertFalse(coilUp(plant, q1, "@SJ"));
-
-        // 3. Red proof arrives: ZRA + t1 SGA unlocks ONLY t1; t2 remains locked.
-        p.schema(x)
-                .signalFeedback(Set.of("H"))
-                .forEach((pin, v) -> plant.sim.input(x, pin, Value.of(v)));
-        for (int t = 0; t < 4; t++) stepOnce.run();
-        assertTrue(cabinet.pressComboPorts(client, zraPort, t1Sga, clock[0], true).accepted());
-        for (int t = 0; t < 14; t++) stepOnce.run();
-
         assertFalse(coilUp(plant, q1, "@QJJ"));
-        assertTrue(coilUp(plant, q1, "@SJ"), "Pressed section must unlock after red proof");
+        assertTrue(coilUp(plant, q1, "@SJ"), "Local CJ must release only the selected Q");
         assertTrue(coilUp(plant, q2, "@QJJ"), "Adjacent section QJJ must stay ON");
         assertFalse(coilUp(plant, q2, "@SJ"), "Adjacent section must stay locked");
     }

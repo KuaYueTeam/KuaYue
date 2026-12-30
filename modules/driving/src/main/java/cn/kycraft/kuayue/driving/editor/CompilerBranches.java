@@ -87,9 +87,7 @@ final class CompilerBranches {
         if (target == null) return Component.translatable(
                 "screen.kuayue.compiler.branch_target_missing", choice.number()).getString();
         int journey = project.journeyFor(target.id()).map(Journey::number).orElse(target.number());
-        var candidates = LkjBranches.at(target, track.stationId(), choice.entryAt());
-        var signal = LkjBranches.named(candidates, choice.name()).or(() -> candidates.size() == 1
-                ? Optional.of(candidates.getFirst()) : Optional.empty());
+        var signal = LkjBranches.targetSignal(target, track.stationId(), choice);
         Object number = signal.<Object>map(Signal::number).orElseGet(() -> choice.name().isBlank()
                 ? trim(choice.entryAt()) + "m"
                 : Component.translatable("screen.kuayue.compiler.ambiguous_signal"));

@@ -10,12 +10,21 @@ import java.util.*;
 
 /** Route selection precedes aspect selection. Installed lenses can only validate the result. */
 public final class Departure6502 {
+    /**
+     * Aspect count describes the display system. With no routes it is only a lens-based
+     * candidate (four with yellow, two otherwise). All sets contain exit ids. Alternate
+     * exits use double green when primary and secondary groups coexist. Reverse exits use
+     * an incoming station end and always join the outlets requiring a route indicator.
+     * Reverse running permission is checked separately.
+     */
     public record Display(
             int aspects, Set<String> alternate, Set<String> reverse, Set<String> outlets) {
+        /** Whether any exit requires the second green lamp. */
         public boolean dual() {
             return !alternate.isEmpty();
         }
 
+        /** Possible aspects for an exit id, independent of live field indications. */
         public String aspect(String id) {
             if (alternate.contains(id)) return "LL";
             return switch (aspects) {
@@ -29,11 +38,13 @@ public final class Departure6502 {
     private final InterlockingProject project;
     private final String area;
 
+    /** Scope departure selection to a single station area of this project. */
     public Departure6502(InterlockingProject project, String area) {
         this.project = project;
         this.area = area;
     }
 
+    /** Enabled station departures starting at this signal and ending at a station end. */
     public List<Way> ways(String s) {
         return project.plan.ways.values().stream()
                 .filter(
@@ -46,6 +57,12 @@ public final class Departure6502 {
                 .toList();
     }
 
+    /**
+     * Classify a single signal using its enabled departures from {@link #ways}.
+     * A non-automatic exit is secondary alongside automatic exits or if marked minor.
+     * @throws IllegalArgumentException for invalid exits, missing required yellow or double
+     * green lenses, or an incompatible indicator direction count
+     */
     public Display classify(String signal, List<Way> ways) {
         return classify(signal, ways, project.station);
     }
@@ -82,8 +99,12 @@ public final class Departure6502 {
         if (groups.containsKey(true) && groups.containsKey(false))
             alternate.addAll(groups.get(true));
         for (var members : groups.values()) {
-            long lines = members.stream().map(station::line).distinct().count();
-            if (lines > 1 || members.stream().filter(k -> !reverse.contains(k)).count() > 1)
+            var lines = members.stream().map(station::linesForDisplay).toList();
+            boolean otherLines = false;
+            for (int i = 0; i < lines.size(); i++)
+                for (int j = i + 1; j < lines.size(); j++)
+                    otherLines |= Collections.disjoint(lines.get(i), lines.get(j));
+            if (otherLines || members.stream().filter(k -> !reverse.contains(k)).count() > 1)
                 indicate.addAll(members);
         }
         indicate.addAll(reverse);

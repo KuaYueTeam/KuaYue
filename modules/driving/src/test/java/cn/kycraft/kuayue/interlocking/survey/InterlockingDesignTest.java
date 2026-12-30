@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import cn.kycraft.kuayue.interlocking.plan.*;
 
 import cn.kycraft.kuayue.storage.PathWorkVolume;
@@ -387,10 +389,13 @@ class InterlockingDesignTest {
         var graph = new LogicGraph();
         graph.add(Op.TRUE, "", "", 0, 0);
         edits.graphs.put("a/b", graph);
-        var text = new String(DesignFiles.edits(edits), java.nio.charset.StandardCharsets.UTF_8);
-        var data =
-                text.replace("\"TRUE\"", "\"RETIRED\"")
-                        .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        var stored = RailwayNbt.read(DesignFiles.edits(edits));
+        var node = stored.getCompound("Data").getCompound("program")
+                .getList("nets", 10).getCompound(0).getCompound("value").getCompound("drawing")
+                .getList("nodes", 10).getCompound(0);
+        assertEquals("TRUE",node.getString("op"));
+        node.putString("op","RETIRED");
+        var data = RailwayNbt.write(stored);
         var error =
                 assertThrows(
                         IllegalArgumentException.class,

@@ -1,11 +1,12 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.design.RelayPlan.PER_BLOCK;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlant.*;
 
 import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 
-import com.google.gson.Gson;
 
 import net.minecraft.core.*;
 import net.minecraft.nbt.*;
@@ -18,7 +19,43 @@ import java.util.*;
 
 /** Client display cache for one block. The persisted state belongs to RelayWorld. */
 final class RelayTile extends BlockEntity {
-    static final Gson GSON = new Gson();
+    // Geometry belongs to this installed board. Only matching elements are polled on later frames.
+    private final DeskTile desk = new DeskTile();
+
+    static final class DeskTile {
+        private Td5Layout board;
+        private Face layout;
+        private final List<String> caps = new ArrayList<>();
+        private final List<String> strips = new ArrayList<>();
+
+        Face update(RelayPlant p, Unit u, int x, int y) {
+            var installed = p.plan.panels.get(u.number());
+            if (installed != board || layout == null || layout.x != x || layout.y != y
+                    || !layout.name.equals(u.label())) {
+                board = installed;
+                caps.clear();
+                strips.clear();
+                layout = make(p, u, x, y, this);
+                return layout;
+            }
+            var lights = p.lights(u);
+            var nextCaps = new ArrayList<Cap>(caps.size());
+            for (int i = 0; i < caps.size(); i++) {
+                var id = caps.get(i);
+                var cap = layout.caps.get(i);
+                nextCaps.add(new Cap(cap.x, cap.y, cap.r, cap.hue, cap.button,
+                        p.pressed.containsKey(id), p.sealed(u, id), lights.getOrDefault(id, 0),
+                        p.flashStart(u, id), cap.post));
+            }
+            var strokes = new ArrayList<>(layout.traces);
+            for (int i = 0; i < strips.size(); i++) {
+                var line = strokes.get(i);
+                int power = lights.getOrDefault(strips.get(i), 0);
+                if (line.glow != power) strokes.set(i, new Stroke(line.x, line.y, line.u, line.v, power, false));
+            }
+            return new Face(x, y, layout.name, layout.surface, layout.sockets, strokes, nextCaps, layout.labels);
+        }
+    }
 
     record Hole(int x, int y, String label, int status) {}
 
@@ -31,6 +68,7 @@ final class RelayTile extends BlockEntity {
             int hue,
             boolean button,
             boolean down,
+            boolean sealed,
             int glow,
             long start,
             double post) {}
@@ -55,16 +93,36 @@ final class RelayTile extends BlockEntity {
         super(RelayEquipment.tile, pos, state);
     }
 
-    private static int layoutSignature(Face f) {
-        if (f == null) return 0;
-        return Objects.hash(
-                f.x(), f.y(), f.name(), f.traces().size(), f.caps().size(), f.labels().size());
+    private UUID unitId, layoutId;
+    private long retryAfter;
+
+    // Compare only the geometry. Dynamic lamp/button fields travel in the compact packet.
+    static boolean sameLayout(Face a, Face b) {
+        if (a == null || b == null || a.x != b.x || a.y != b.y || !Objects.equals(a.name, b.name)
+                || !Objects.equals(a.surface, b.surface) || !a.labels.equals(b.labels)
+                || !a.sockets.equals(b.sockets) || a.traces.size() != b.traces.size()
+                || a.caps.size() != b.caps.size()) return false;
+        for (int i = 0; i < a.traces.size(); i++) {
+            var x = a.traces.get(i);
+            var y = b.traces.get(i);
+            if (x.x != y.x || x.y != y.y || x.u != y.u || x.v != y.v || x.arc != y.arc) return false;
+        }
+        for (int i = 0; i < a.caps.size(); i++) {
+            var x = a.caps.get(i);
+            var y = b.caps.get(i);
+            if (x.x != y.x || x.y != y.y || x.r != y.r || x.hue != y.hue
+                    || x.button != y.button || x.post != y.post) return false;
+        }
+        return true;
     }
 
     @Override
     public void onLoad() {
         super.onLoad();
         if (level instanceof ServerLevel server) {
+            if (getBlockState().getBlock() instanceof RelayEquipment.Cabinet cabinet
+                    && cabinet.kind == Kind.FRAME)
+                WireIndex.frame(server, worldPosition, new SignalWiring.End(worldPosition, this, null, null).remember());
             var p = RelayWorld.get(server).at(worldPosition);
             if (p != null) apply(p, p.tiles.get(worldPosition));
         }
@@ -95,10 +153,10 @@ final class RelayTile extends BlockEntity {
             t.put("Labels", labels);
             t.putLongArray("Bits", new long[] {slots, installed, up});
         } else if (face != null) {
+            t.putUUID("Layout", layoutId);
             if (forceFull || fullDeskSync) {
-                t.putString("Face", GSON.toJson(face));
+                t.put("Face", RailwayNbt.fields(face));
             } else {
-                t.putInt("Sig", layoutSignature(face));
                 int[] tg = new int[face.traces().size()];
                 for (int i = 0; i < tg.length; i++) tg[i] = face.traces().get(i).glow();
                 t.putIntArray("TG", tg);
@@ -107,7 +165,7 @@ final class RelayTile extends BlockEntity {
                 long[] cs = new long[face.caps().size()];
                 for (int i = 0; i < cd.length; i++) {
                     var c = face.caps().get(i);
-                    cd[i] = (byte) (c.down() ? 1 : 0);
+                    cd[i] = (byte) ((c.down() ? 1 : 0) | (c.sealed() ? 2 : 0));
                     cg[i] = c.glow();
                     cs[i] = c.start();
                 }
@@ -156,11 +214,23 @@ final class RelayTile extends BlockEntity {
                             List.of());
             return;
         }
-        if (t.contains("TG") && face != null && t.getInt("Sig") == layoutSignature(face)) {
+        var incoming = t.hasUUID("Layout") ? t.getUUID("Layout") : null;
+        if (t.contains("TG")) {
             int[] tg = t.getIntArray("TG");
             byte[] cd = t.getByteArray("CD");
             int[] cg = t.getIntArray("CG");
             long[] cs = t.getLongArray("CS");
+            if (face == null || incoming == null || !incoming.equals(layoutId)
+                    || tg.length != face.traces.size() || cd.length != face.caps.size()
+                    || cg.length != cd.length || cs.length != cd.length) {
+                face = null;
+                if (level != null && level.isClientSide && level.getGameTime() >= retryAfter) {
+                    retryAfter = level.getGameTime() + 20;
+                    net.neoforged.neoforge.network.PacketDistributor.sendToServer(
+                            new RelayRackSync.RequestFace(worldPosition));
+                }
+                return;
+            }
             var traces = new ArrayList<Stroke>(face.traces().size());
             for (int i = 0; i < face.traces().size() && i < tg.length; i++) {
                 var s = face.traces().get(i);
@@ -178,7 +248,8 @@ final class RelayTile extends BlockEntity {
                                 c.r(),
                                 c.hue(),
                                 c.button(),
-                                cd[i] != 0,
+                                (cd[i] & 1) != 0,
+                                (cd[i] & 2) != 0,
                                 cg[i],
                                 cs[i],
                                 c.post()));
@@ -195,8 +266,9 @@ final class RelayTile extends BlockEntity {
                             face.labels());
             return;
         }
-        if (t.contains("Face")) face = GSON.fromJson(t.getString("Face"), Face.class);
-        else if (!t.contains("TG")) face = null;
+        layoutId = incoming;
+        retryAfter = 0;
+        face = t.contains("Face") ? RailwayNbt.model(t.get("Face"), Face.class) : null;
     }
 
     @Override
@@ -225,9 +297,17 @@ final class RelayTile extends BlockEntity {
             patch(p.rackChanges.get(u.number()));
             return;
         }
-        Face next = p == null ? null : make(p, u, u.col(worldPosition), u.row(worldPosition));
-        if (Objects.equals(rackId, nextId) && Objects.equals(face, next)) return;
-        fullDeskSync = face == null || layoutSignature(face) != layoutSignature(next);
+        Face next = p == null ? null : u.kind() == Kind.DESK
+                ? desk.update(p, u, u.col(worldPosition), u.row(worldPosition))
+                : make(p, u, u.col(worldPosition), u.row(worldPosition));
+        var owner = u == null ? null : u.id();
+        boolean changed = !Objects.equals(unitId, owner) || !Objects.equals(rackId, nextId);
+        if (!changed && Objects.equals(face, next)) return;
+        if (changed || !sameLayout(face, next)) {
+            unitId = owner;
+            layoutId = next == null || nextId != null ? null : UUID.randomUUID();
+            fullDeskSync = true;
+        }
         rackId = nextId;
         face = next;
         level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 2);
@@ -238,6 +318,10 @@ final class RelayTile extends BlockEntity {
     }
 
     static Face make(RelayPlant p, Unit u, int x, int y) {
+        return make(p, u, x, y, null);
+    }
+
+    private static Face make(RelayPlant p, Unit u, int x, int y, DeskTile index) {
         var board = u.kind() == Kind.DESK ? p.plan.panels.get(u.number()) : null;
         var surface = board == null ? null : PanelSurface.of(u, board).tile(x, y);
         var f =
@@ -267,7 +351,8 @@ final class RelayTile extends BlockEntity {
         if (board == null) return f;
         for (var cap : board.fixtures()) {
             double a = surface.x(cap.pos().x()), c = surface.y(cap.pos().y());
-            if (contains(a, c))
+            if (contains(a, c)) {
+                if (index != null) index.caps.add(cap.element());
                 f.caps.add(
                         new Cap(
                                 a,
@@ -276,9 +361,11 @@ final class RelayTile extends BlockEntity {
                                 cap.color().ordinal(),
                                 board.elements().get(cap.element()).role() == Td5Layout.Role.BUTTON,
                                 p.pressed.containsKey(cap.element()),
-                                p.sim.panel.getOrDefault(cap.element(), 0),
-                                p.buttons.start(cap.element()),
+                                p.sealed(u, cap.element()),
+                                p.lights(u).getOrDefault(cap.element(), 0),
+                                p.flashStart(u, cap.element()),
                                 cap.post() / PanelSurface.MM));
+            }
         }
         for (var name : board.labels())
             for (var label : name.runs(false)) {
@@ -291,8 +378,10 @@ final class RelayTile extends BlockEntity {
                         f,
                         strip.path().get(i - 1),
                         strip.path().get(i),
-                        p.sim.panel.getOrDefault(strip.element(), 0),
+                        p.lights(u).getOrDefault(strip.element(), 0),
                         false);
+            if (index != null)
+                while (index.strips.size() < f.traces.size()) index.strips.add(strip.element());
         }
         for (var j : board.junctions())
             for (var arc : j.arcs()) {

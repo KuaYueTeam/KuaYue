@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.content.scheduling.dmis;
 
+import cn.kycraft.kuayue.train.TrainNumber;
+
 import cn.kycraft.kuayue.time.RailwayClock;
 
 import java.time.*;
@@ -7,30 +9,12 @@ import java.util.*;
 
 /**
  * One desk's editable working sheet. All times are elapsed minutes from the start of the reference
- * day. The two occurrences of 新郑 are separate diagram rows.
+ * day. Rows and tracks come from the centre's survey catalog.
  */
 public final class DispatchPlan {
-    public static final List<String> ROWS =
-            List.of(
-                    "新郑", "新郑北", "尚庄", "宋寨", "裴沟", "新密", "郑州南", "小李庄", "谢庄", "薛店", "新郑", "官亭", "长葛",
-                    "苏桥", "许昌", "石桥", "临颍", "小商桥", "孟庙");
-    public static final List<String> TRACKS =
-            List.of("Ⅰ", "Ⅱ", "3", "4", "5", "6", "7", "8", "9", "10", "11", "13");
-    public static final List<String> STATIONS =
-            java.util.stream.IntStream.range(0, ROWS.size())
-                    .mapToObj(i -> i == 0 ? "新郑（新密线）" : ROWS.get(i))
-                    .toList();
-    public static final int MAIN = 6, CLOCK = 19 * 60 + 32, LIMIT = 48 * 60;
+    public static final int LIMIT = 32 * 1440;
     public static final String BRAND = "kuayue";
-    public static final String SECTION = "郑州--孟庙(郑南台)";
-
-    public static int first(int row) {
-        return row < MAIN ? 0 : MAIN;
-    }
-
-    public static int last(int row) {
-        return row < MAIN ? MAIN - 1 : ROWS.size() - 1;
-    }
+    public static final String SECTION = "本台区段";
 
     public static int minute(String input) {
         var split = input.strip().split("[:.：]", -1);
@@ -55,7 +39,7 @@ public final class DispatchPlan {
     }
 
     private LocalDate firstDay() {
-        return date.isEmpty() ? LocalDate.of(2004, 11, 6) : LocalDate.parse(date);
+        return LocalDate.parse(date);
     }
 
     /** Accept the original time shortcuts as well as the dated values shown in the editor. */
@@ -76,12 +60,10 @@ public final class DispatchPlan {
     }
 
     public static String trainNumber(String value) {
-        String n = value.strip();
-        if (!n.matches("[A-Za-z0-9一-龥/]{1,10}")) throw new IllegalArgumentException("请填写车次号（最多十位）");
-        return n;
+        return TrainNumber.station(value);
     }
 
-    /** A network sheet has its own axis. No static changes leak to the local example. */
+    /** Station and track identities come from the surveyed routes. */
     public record Site(UUID id, String name, List<String> tracks, List<UUID> trackIds) {
         public Site {
             tracks = List.copyOf(tracks);
@@ -100,6 +82,13 @@ public final class DispatchPlan {
         }
     }
 
+    public StationNetwork network = new StationNetwork();
+
+    int row(UUID id) {
+        for (int i = 0; i < sites.size(); i++) if (sites.get(i).id().equals(id)) return i;
+        return -1;
+    }
+
     public List<Site> sites = List.of();
     public String date = "", section = SECTION;
     public long revision;
@@ -109,35 +98,66 @@ public final class DispatchPlan {
     }
 
     public List<String> names() {
-        if (!online()) return STATIONS;
         var names = new ArrayList<String>();
+        var used = new HashSet<String>();
+        var counts = new HashMap<String, Integer>();
+        for (var site : sites) counts.merge(site.name, 1, Integer::sum);
         for (int i = 0; i < sites.size(); i++) {
             String label = sites.get(i).name;
-            names.add(
-                    sites.stream().filter(v -> v.name.equals(label)).count() > 1
-                            ? label + " (" + (i + 1) + ")"
-                            : label);
+            String name = counts.get(label) > 1
+                    ? label + " (" + (i + 1) + ")" : label;
+            while (!used.add(name)) name += " (" + (i + 1) + ")";
+            names.add(name);
         }
         return names;
     }
 
+    /** An online receiver is the surveyed station itself, independent of its current label. */
+    public String stationKey(int index) { return sites.get(index).id().toString(); }
+
+    public String stationKey(String label) {
+        if (!online()) return label;
+        int row = names().indexOf(label);
+        if (row < 0) throw new IllegalArgumentException("请重新选择车站");
+        return sites.get(row).id().toString();
+    }
+
+    public UUID siteId(String key) {
+        return sites.stream().map(Site::id).filter(id -> id.toString().equals(key)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("受令站已变化，请重新选择"));
+    }
+
+    public String stationLabel(String key) {
+        if (!online()) return key;
+        for (int i = 0; i < sites.size(); i++)
+            if (sites.get(i).id().toString().equals(key)) return names().get(i);
+        return "失效站 " + key;
+    }
+
     public List<String> tracks(int row) {
-        return online() ? sites.get(row).tracks : TRACKS;
+        return sites.get(row).tracks;
     }
 
     public int firstRow(int row) {
-        return online() ? 0 : first(row);
+        return 0;
     }
 
     public int lastRow(int row) {
-        return online() ? sites.size() - 1 : last(row);
+        return sites.size() - 1;
     }
 
+    /** The planned physical path to a specific next call, independent of the platform. */
+    public record IntervalPath(UUID id, String nextKey, boolean reverse) {}
+
     public static final class Call {
+        public IntervalPath outgoing;
+        public UUID path, stock;
         public String key = "", arrivalNumber = "", departureNumber = "";
         public int arrSecond, depSecond;
         public Boolean up;
         public String line = "";
+        // The surveyed main tracks on the incoming and outgoing lines for this call.
+        public Set<UUID> mainTracks = Set.of();
         public long actualArrived, actualDeparted;
         public int row, arr, dep, plannedArr, plannedDep, entrance, exit;
         public boolean actualArrival, actualDeparture, locked, adjustFailed;
@@ -170,7 +190,28 @@ public final class DispatchPlan {
         }
     }
 
+    /** Only a published outgoing interval with both original endpoints can show the reverse mark. */
+    public boolean reverseRunning(Train train, int departure) {
+        if (!online() || departure < 0 || departure + 1 >= train.calls.size()) return false;
+        var interval = train.calls.get(departure).outgoing;
+        return interval != null && interval.reverse()
+                && train.calls.get(departure + 1).key.equals(interval.nextKey());
+    }
+
+    /** True only for a timed through call with a known station track outside its main lines. */
+    public boolean sidingThrough(Train train, int index) {
+        var c = train.calls.get(index);
+        if (index == 0 || index == train.calls.size() - 1 || c.arr != c.dep || c.arrSecond != c.depSecond)
+            return false;
+        if (!online() || c.row < 0 || c.row >= sites.size() || c.mainTracks == null || c.mainTracks.isEmpty())
+            return false;
+        var station = sites.get(c.row);
+        int track = station.tracks().indexOf(c.track);
+        return track >= 0 && !c.mainTracks.contains(station.trackIds().get(track));
+    }
+
     public static final class Train {
+        public String serviceDate = "";
         public String runKey = "", initialNumber = "";
         public String number, engine = "", hat = "";
         public boolean passenger, origin, terminal, temporary, exclude;
@@ -194,6 +235,7 @@ public final class DispatchPlan {
         }
 
         public boolean up() {
+            if (!calls.isEmpty() && start().up != null) return start().up;
             return calls.size() > 1 ? end().row < start().row : even(number);
         }
 
@@ -211,9 +253,6 @@ public final class DispatchPlan {
         }
 
         public void add(int row, int t, boolean network) {
-            if (!network
-                    && (row >= ROWS.size() || !calls.isEmpty() && first(row) != first(end().row)))
-                throw new IllegalArgumentException("该站不在当前区段");
             if (row < 0 || row >= 512 || t < 0 || t > LIMIT)
                 throw new IllegalArgumentException("超出运行图范围");
             if (!calls.isEmpty()) {
@@ -223,7 +262,7 @@ public final class DispatchPlan {
                     p.plannedDep = p.dep = t;
                     return;
                 }
-                if (calls.size() > 1 && (row < p.row) != up())
+                if (!network && calls.size() > 1 && (row < p.row) != up())
                     throw new IllegalArgumentException("请沿同一径路继续画线");
             }
             calls.add(new Call(row, t));
@@ -238,7 +277,7 @@ public final class DispatchPlan {
 
         public void change(int i, int arr, int dep, boolean follow, boolean online) {
             var p = calls.get(i);
-            int minArr = online || (!calls.isEmpty() && calls.getFirst().arr < 0) ? -1440 : 0;
+            int minArr = online ? -LIMIT : !calls.isEmpty() && calls.getFirst().arr < 0 ? -1440 : 0;
             if (dep < arr || arr < minArr || dep > LIMIT || i > 0 && arr < calls.get(i - 1).dep)
                 throw new IllegalArgumentException("请检查到发时刻");
             int shift = dep - p.dep, edge = i + 1;
@@ -312,10 +351,7 @@ public final class DispatchPlan {
         }
 
         public boolean active(String serviceDate) {
-            var shift =
-                    serviceDate.isEmpty()
-                            ? LocalDate.of(2004, 11, 7)
-                            : LocalDate.parse(serviceDate);
+            var shift = LocalDate.parse(serviceDate);
             return !date(start).isAfter(shift) && !date(end).isBefore(shift);
         }
     }
@@ -324,6 +360,20 @@ public final class DispatchPlan {
 
     public Map<String, Extra> extra = new TreeMap<>();
     public Map<String, Period> suspended = new TreeMap<>();
+
+    private String operatingDate(Train t) {
+        return t.serviceDate.isEmpty() ? date : t.serviceDate;
+    }
+
+    public boolean containsService(Train candidate) {
+        return trains.stream().anyMatch(t -> t.number.equals(candidate.number)
+                && operatingDate(t).equals(operatingDate(candidate)));
+    }
+
+    public boolean suspended(Train train) {
+        var rule = suspended.get(train.number);
+        return rule != null && rule.active(operatingDate(train));
+    }
 
     public boolean suspended(String n) {
         return suspended.containsKey(n) && suspended.get(n).active(date);
@@ -355,6 +405,11 @@ public final class DispatchPlan {
             String engine,
             boolean work,
             UUID id) {
+        public Order {
+            receivers = List.copyOf(receivers);
+            train = TrainNumber.normalize(train);
+        }
+
         /** Create a separately issued order, even when its number and text repeat on another day. */
         public Order(
                 int number,
@@ -382,7 +437,7 @@ public final class DispatchPlan {
 
     private static final com.google.gson.Gson ORDER_JSON = new com.google.gson.Gson();
 
-    public DeskRoutes routes = DeskRoutes.example();
+    public DeskRoutes routes = new DeskRoutes();
     public List<Train> trains = new ArrayList<>();
     public List<Mark> marks = new ArrayList<>();
     public List<Order> orders = new ArrayList<>();
@@ -394,7 +449,14 @@ public final class DispatchPlan {
     public Map<String, String> labels = new TreeMap<>();
     public Map<String, String> notes = new TreeMap<>();
     public Set<String> options = new TreeSet<>(List.of("显示机车号", "显示工具条", "自动接受车站报点", "多点调整", "连线"));
-    public int[] times = {15, 17, 19, 11, 15, 0, 9, 9, 10, 9, 12, 9, 10, 12, 11, 9, 12, 10, 0};
+    /** Timing overrides are indexed by physical path and both endpoints, in travel order. */
+    public Map<String, Integer> runningTimes = new LinkedHashMap<>();
+
+    public int minutes(StationNetwork.Link link) {
+        return runningTimes.getOrDefault(link.key(), link.minutes());
+    }
+
+    public String shadow = "";
     public int interval = 5, shift = 0;
     public int platformSeconds = -1;
     public String operator = BRAND;
@@ -410,20 +472,25 @@ public final class DispatchPlan {
         var train = new Train(number);
         train.origin = origin;
         train.terminal = terminal;
-        int limit = up ? firstRow(start) : lastRow(start);
-        if (start == limit) throw new IllegalArgumentException("请检查站名和运行方向");
-        for (int i = start; ; i += up ? -1 : 1) {
-            train.add(i, at, online());
-            train.end().track = online() ? tracks(i).getFirst() : up ? "Ⅱ" : "Ⅰ";
-            if (i == limit) break;
-            at += times[up ? i - 1 : i];
+        if (network.next(sites.get(start).id(), up) == null) up = !up;
+        var seen = new HashSet<Integer>();
+        for (int i = start; seen.add(i); ) {
+            train.add(i, at, true);
+            train.end().track = tracks(i).getFirst();
+            var edge = network.next(sites.get(i).id(), up);
+            if (edge == null || seen.contains(row(edge.to()))) break;
+            train.end().path = edge.path();
+            at += minutes(edge);
+            i = row(edge.to());
         }
+        if (train.calls.size() < 2) throw new IllegalArgumentException("请检查站名和运行方向");
+        network.bind(this, train);
         return train;
     }
 
     public boolean conflict(Train train, Call point) {
         for (var other : trains)
-            if (other != train && (!online() || !suspended(other.number))) {
+            if (other != train && (!online() || !suspended(other))) {
                 long gap = online() && platformSeconds >= 0 ? platformSeconds : 60L * interval;
                 for (var stop : other.calls) {
                     if (stop.row != point.row || !stop.track.equals(point.track)) continue;
@@ -435,7 +502,7 @@ public final class DispatchPlan {
         return false;
     }
 
-    /** Desk-local adjustment for the sample. Never rewrite a reported or locked call. */
+    /** Adjust the current sheet. Never rewrite a reported or locked call. */
     public int adjust(Train only, int firstCall, int lastCall, int from, int to, boolean yield) {
         var ordered = new ArrayList<>(trains);
         ordered.sort(Comparator.comparingInt(t -> t.priority));
@@ -453,9 +520,8 @@ public final class DispatchPlan {
                     int target = c.arr;
                     if (i > begin) {
                         var prev = t.calls.get(i - 1);
-                        int travel = 0;
-                        for (int r = Math.min(c.row, prev.row); r < Math.max(c.row, prev.row); r++)
-                            travel += times[r];
+                        int travel = network.resolve(this, prev.row, c.row, prev.path).stream()
+                                .mapToInt(this::minutes).sum();
                         if (prev.fixedRun) travel = prev.runMinutes;
                         target = Math.max(target, prev.dep + travel);
                         for (var m : marks)

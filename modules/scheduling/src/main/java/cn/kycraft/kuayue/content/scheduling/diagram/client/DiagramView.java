@@ -201,6 +201,23 @@ public final class DiagramView {
         scroll = (int) Math.round(fraction * maxScroll);
     }
 
+    boolean ready() { return whole != null && axis != null; }
+
+    void presentation(net.minecraft.nbt.CompoundTag v, boolean restore) {
+        if (!ready()) return;
+        if (!restore) {
+            v.putDouble("zoom", zoomLevel());
+            v.putDouble("stations", stationZoomLevel());
+            v.putDouble("pan", panOffset());
+            v.putDouble("scroll", scrollOffset());
+        } else {
+            zoomFromCurrent().accept(Math.clamp(v.getDouble("zoom"), 0, 1));
+            stationZoomFromCurrent().accept(Math.clamp(v.getDouble("stations"), 0, 1));
+            panTo(Math.clamp(v.getDouble("pan"), 0, 1));
+            scrollTo(Math.clamp(v.getDouble("scroll"), 0, 1));
+        }
+    }
+
     double zoomLevel() {
         return Math.clamp(
                 Math.log(axis.pixelsPerSecond() / whole.pixelsPerSecond())
@@ -429,6 +446,10 @@ public final class DiagramView {
     }
 
     private String timestamp(int second, boolean seconds) {
+        return timestamp(firstDay, second, seconds);
+    }
+
+    static String timestamp(LocalDate firstDay, int second, boolean seconds) {
         if (firstDay == null) return clock(second, seconds);
         return (seconds ? RailwayClock.DISPLAY_SECOND : RailwayClock.DISPLAY_MINUTE)
                 .format(firstDay.atStartOfDay().plusSeconds(second));

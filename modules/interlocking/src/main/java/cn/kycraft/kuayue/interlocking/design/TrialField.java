@@ -54,7 +54,7 @@ final class TrialField {
                                 pulse.contains(lamp) || mode.equals("闪"),
                                 Filaments.Fault.NORMAL);
                 levels.put(lamp, next);
-                if (feed.feedback(lamp, next)) live.add(lamp);
+                if (feed.feedback(lamp)) live.add(lamp);
             }
             boolean flashingYellow = live.stream().anyMatch(lamp -> lamp.startsWith("U")
                     && (pulse.contains(lamp) || "闪".equals(modes.get(lamp))));
@@ -63,13 +63,9 @@ final class TrialField {
             trial.observe(id, "主灯丝断丝", Value.OFF);
             var display = p.departure(id);
             if (display.directions() > 0) {
-                RelayField.stepIndicator(levels, display.directions(), selected);
-                for (int i = 0; i < RouteIndicator.LENSES; i++) {
-                    var level = levels.get(RouteIndicator.lens(i));
-                    if (level != null)
-                        trial.observe(
-                                id, RouteIndicator.feedback(i), Value.of(RelayField.ok(level)));
-                }
+                InterlockingField.stepIndicator(
+                        levels, display.directions(), selected, new Filaments(), feed, now);
+                InterlockingField.writeIndicatorFeedback(feed, (pin, value) -> trial.observe(id, pin, value));
             }
         }
     }
@@ -135,7 +131,7 @@ final class TrialField {
             String id = entry.getKey();
             var motor = motors.computeIfAbsent(id, k -> new PointMachine());
             if (manual(id)) continue;
-            motor.command(RelayField.command(p, id, entry.getValue()));
+            motor.command(entry.getValue());
             var site = p.plan.sites.get(id);
             var fork = p.plan.measured.get(site);
             if (fork != null && fork.exits().size() > 2) multiple.add(site);
@@ -154,14 +150,8 @@ final class TrialField {
         commands.forEach(
                 (id, command) -> {
                     if (manual(id)) return;
-                    boolean flip = p.inverted(id);
-                    motors.get(id)
-                            .feedback(
-                                    (pin, v) ->
-                                            trial.observe(
-                                                    id,
-                                                    flip ? RelayField.swap(pin) : pin,
-                                                    Value.of(v)));
+                                        motors.get(id).contacts()
+                            .feedback((pin, v) -> trial.observe(id, pin, Value.of(v)));
                 });
         lamps.forEach(
                 (id, command) -> {

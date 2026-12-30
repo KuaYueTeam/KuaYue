@@ -94,11 +94,10 @@ public class NativeLkjGameTest {
                         helper.assertTrue(
                                 !Create.RAILWAYS.trains.containsKey(trainIds[i]),
                                 "Compatibility carrier leaked into real Create trains");
-                        if (i == 0)
-                            manager.security()
-                                    .selectProvider(
-                                            ownership.getSecond(),
-                                            system.collectors().getFirst().id());
+                        helper.assertTrue(manager.security().providers(ownership.getSecond())
+                                .getFirst().selected(), "Single onboard sensor should be selected");
+                        if (i == 1) manager.security().setBypassed(ownership.getSecond(),
+                                system.collectors().getFirst().id(), true);
                         RigidBodyHandle.of(body)
                                 .addLinearAndAngularVelocity(
                                         new org.joml.Vector3d(i == 0 ? 4 : -2, 0, 0),
@@ -129,12 +128,10 @@ public class NativeLkjGameTest {
                                 Math.abs(measured.getAsDouble()) > .1,
                                 "Native body fixture did not move");
                         helper.assertTrue(
-                                manager.security()
-                                                .providers(ownership.getSecond())
-                                                .getFirst()
-                                                .selected()
-                                        == (i == 0),
-                                "Source selection crossed body boundary");
+                                manager.carriage(ownership.getSecond()).getSystem(MonitorModule.DEVICE)
+                                        .hosts(ownership.getSecond().carriageId()).getFirst()
+                                        .input().speedKph().isPresent() == (i == 0),
+                                "Collector bypass crossed body boundary");
                         var saved = body.getUserDataTag().getCompound("LatticeCarriageCarrier");
                         helper.assertTrue(
                                 saved.getUUID("CarriageId").equals(body.getUniqueId()),
@@ -418,8 +415,6 @@ public class NativeLkjGameTest {
                     var manager = own.getFirst();
                     var location = own.getSecond();
                     var system = manager.carriage(location).getSystem(MonitorModule.DEVICE);
-                    manager.security()
-                            .selectProvider(location, system.collectors().getFirst().id());
                     var host = system.hosts(location.carriageId()).getFirst();
                     UUID display = UUID.randomUUID();
                     host.bindDisplay(display);

@@ -16,7 +16,8 @@ final class LkjStockImport {
     private static final double EPS = 1e-6;
     private LkjStockImport() {}
 
-    static List<LkjData.Route> attach(Candidate chosen, LkjData.Route main, UUID journeyId, int number) {
+    static List<LkjData.Route> attach(Candidate chosen, LkjData.Route main, UUID journeyId, int number,
+            Adoption adoption) {
         var paths = new ArrayList<LkjData.Route>(List.of(main));
         var tracks = new ArrayList<Track>();
         double prefix = 0;
@@ -29,9 +30,21 @@ final class LkjStockImport {
             var mainExit = StockMeasurements.directionalGate(doc.map(), source.path(), SurveyRails.SignalKind.EXIT);
             int stockNumber = 0;
             for (var stock : doc.stocks()) {
+                if (!stock.hasUsablePath()
+                        && source.waypoints().stream().anyMatch(w -> stock.id().equals(w.stockId())))
+                    throw new IllegalArgumentException(doc.name() + " " + stock.name() + "道待重绑，请核对正线经由");
                 if (!sameComponent(doc.map(), source.path(), stock.path())) continue;
+                // Keep the stock's fallback number reserved while the surveyor rebinds it.
                 stockNumber++;
-                boolean onMain = StockMeasurements.containsStock(source.path(), stock.path());
+                if (!stock.hasUsablePath()) continue;
+                boolean onMain = SurveyRails.overlaps(source.path(), stock.path());
+                // A line starting or ending inside a stock owns only the traversed part.
+                // There is no arrival (departure) fan from which to reach other stocks.
+                if (!onMain && (entry == null && partIndex == 0
+                        && main.stations().stream().anyMatch(s -> s.at() < EPS && s.stationId().equals(doc.stationId()))
+                        || mainExit == null && partIndex == chosen.parts().size() - 1
+                        && main.stations().stream().anyMatch(s -> Math.abs(main.length() - s.at()) < EPS
+                                && s.stationId().equals(doc.stationId())))) continue;
                 var stockPath = onMain ? source.path() : stockPath(part, stock);
                 var exit = StockMeasurements.stockExit(doc.map(), stockPath, stock.path());
                 var corridor = new ArrayList<>(source.path());
@@ -52,8 +65,10 @@ final class LkjStockImport {
                         var stockOption = new ImportOption(option.id(), option.lineId(), option.lineName(), option.direction(),
                                 option.startStationId(), option.startStationName(), option.endStationId(), option.endStationName(),
                                 option.pathName() + " · " + doc.name() + " " + stock.name() + "道", option.length());
-                        actual = LkjSurveyImport.compose(new Candidate(stockOption, parts), journeyId, number);
-                        actual = stockCentres(doc, main, actual, doc.stationId(), entry, exit, correction);
+                        // The alternative has its own measured centres. The distance difference
+                        // between exit signals belongs to the track record only.
+                        actual = LkjSurveyImport.compose(new Candidate(stockOption, parts), journeyId, number, alternativeId);
+                        adoption.record(actual.id(), chosen, parts);
                         paths.add(actual);
                     }
                 }
@@ -93,7 +108,7 @@ final class LkjStockImport {
                     var b = target.signals().stream().filter(s -> s.id().equals(group.getKey())).findFirst().orElse(null);
                     if (b == null) continue;
                     UUID choiceId = stable(main.id() + "/choice/" + track.stockId());
-                    choices.add(new Choice(choiceId, track.number(), track.name(), target.id(), b.at(), target.direction()));
+                    choices.add(new Choice(choiceId, track.number(), track.name(), target.id(), b.at(), target.direction(), b.id()));
                     if (track.mainLine()) defaultChoice = choiceId;
                 }
                 if (defaultChoice != null && choices.size() > 1)
@@ -105,34 +120,10 @@ final class LkjStockImport {
         return List.copyOf(result);
     }
 
-    /** Reconstruct the stock's station centre using the agreed same-entry correction distance. */
-    private static LkjData.Route stockCentres(RailwaySnapshot.Area doc, LkjData.Route main, LkjData.Route stock,
-            UUID station, Gate entry, Gate exit, Double correction) {
-        if (entry == null || exit == null || correction == null) return stock;
-        UUID entryId = id(doc, entry), exitId = id(doc, exit);
-        var mainEntry = main.signals().stream().filter(s -> s.id().equals(entryId)).findFirst().orElse(null);
-        var stockEntry = stock.signals().stream().filter(s -> s.id().equals(entryId)).findFirst().orElse(null);
-        var stockExit = stock.signals().stream().filter(s -> s.id().equals(exitId)).findFirst().orElse(null);
-        if (mainEntry == null || stockEntry == null || stockExit == null) return stock;
-        var centres = new ArrayList<>(stock.stations().stream()
-                .filter(s -> !s.stationId().equals(station)).toList());
-        for (var centre : main.stations()) {
-            if (!centre.stationId().equals(station)) continue;
-            double at = stockEntry.at() + (centre.at() - mainEntry.at()) + correction;
-            centres.add(new StationPoint(station, at, stockExit.at(), stockExit.id()));
-        }
-        centres.sort(Comparator.comparingDouble(StationPoint::at));
-        return new LkjData.Route(stock.id(), stock.number(), stock.name(), stock.length(), stock.direction(),
-                stock.startStationId(), stock.endStationId(), stock.mileage(), stock.grades(), stock.limits(),
-                stock.signals(), centres, stock.boundaries(), stock.neutralSections(), stock.curves(),
-                stock.facilities(), stock.corrections(), stock.connections(), stock.journeyId(),
-                stock.lineDirection(), stock.lineId(), stock.lineName(), stock.tracks(), stock.combinations());
-    }
-
     private static List<Leg> stockPath(Part part, RailwaySnapshot.Stock stock) {
         var main = part.source();
         var saved = part.document().routes().stream().filter(r -> r.service().line().equals(main.service().line())
-                && r.service().direction() == main.service().direction() && r.startPoint() != null && r.endPoint() != null
+                && r.sign() == main.sign() && r.startPoint() != null && r.endPoint() != null
                 && PaperNetwork.matches(r.startPoint(), main.startPoint()) && PaperNetwork.matches(r.endPoint(), main.endPoint())
                 && StockMeasurements.containsStock(r.path(), stock.path())).map(RailwaySnapshot.Route::path).distinct().toList();
         if (saved.size() == 1) return saved.getFirst();
@@ -143,7 +134,7 @@ final class LkjStockImport {
     }
 
     private static boolean sameComponent(SurveyRails map, List<Leg> main, List<Leg> stock) {
-        if (stock.isEmpty()) return true; // registered but not yet located: retain a diagnostic record
+        if (stock.isEmpty()) return true; // unlocated stocks still reserve their ordinal
         var components = map.components();
         var mainRail = map.rails.stream().filter(r -> r.edge().equals(main.getFirst().edge())).findFirst().orElse(null);
         var stockRail = map.rails.stream().filter(r -> r.edge().equals(stock.getFirst().edge())).findFirst().orElse(null);

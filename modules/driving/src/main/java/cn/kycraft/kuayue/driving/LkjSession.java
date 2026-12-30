@@ -23,6 +23,11 @@ public final class LkjSession {
     public long epoch;
     public Page page = Page.MAIN;
 
+    String navigationTarget() {
+        if (panels.active() || maintenance.view().active() || page == Page.MAIN) return null;
+        return selecting ? page + "/" + focus : page.name();
+    }
+
     public String context() {
         return page
                 + ":"
@@ -61,6 +66,7 @@ public final class LkjSession {
     }
 
     public void key(String key, LkjState state) {
+        if (page == Page.SETTINGS) invalid = false;
         if (panels.active()) {
             panels.key(key, speed);
             return;
@@ -122,7 +128,9 @@ public final class LkjSession {
                 if (focus == 22) panels.open(LkjPanels.Page.MAINTENANCE_PASSWORD);
                 if (focus == 19 || focus == 25) {
                     panels.open(LkjPanels.Page.MESSAGE);
-                    panels.notice("未接入速度通道或双针表，未切换设备");
+                    panels.notice(focus == 19
+                            ? (speed < 0 ? "速度信号故障" : "主速度自动采集  " + speed + " km/h")
+                            : "未接入双针表");
                 }
                 if (focus == 23) page = Page.MAIN;
                 if (focus == 24) confirm(state);
@@ -179,6 +187,7 @@ public final class LkjSession {
     }
 
     public void focus(int index) {
+        if (page == Page.SETTINGS) invalid = false;
         if (page == Page.SETTINGS && index >= 0 && index <= DIRECTION_FOCUS) {
             focus = index;
             selecting = false;

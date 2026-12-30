@@ -214,4 +214,15 @@ class SignalConfigurationTest {
         signal.configuration(SignalConfiguration.Preset.EXIT.configuration());
         assertTrue(signal.levels().isEmpty());
     }
+
+    @Test
+    void raisingOrRotatingMastDoesNotDisconnectTheHead() {
+        var head = new ConfiguredSignal(SignalConfiguration.Preset.ENTRY) {};
+        var initial = head.configuration();
+        head.levels(java.util.Map.of("H", 100));
+        head.configuration(new SignalConfiguration(initial.columns(), false, false, 8, 90));
+        assertEquals(100, head.levels().get("H"));
+        head.configuration(SignalConfiguration.Preset.SHUNT.configuration());
+        assertTrue(head.levels().isEmpty());
+    }
 }

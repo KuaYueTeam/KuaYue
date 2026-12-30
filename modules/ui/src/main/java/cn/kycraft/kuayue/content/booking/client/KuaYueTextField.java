@@ -20,6 +20,19 @@ final class KuaYueTextField {
         this.masked = masked;
     }
     String value() { return value; }
+
+    void presentation(net.minecraft.nbt.CompoundTag view, String key, boolean restore) {
+        if (masked) return;
+        if (!restore) {
+            view.putString(key, value);
+            view.putInt(key + ".caret", caret);
+            view.putInt(key + ".anchor", anchor);
+        } else if (view.contains(key)) {
+            if (!value.equals(view.getString(key))) set(view.getString(key));
+            caret = Math.clamp(view.getInt(key + ".caret"), 0, value.length());
+            anchor = Math.clamp(view.getInt(key + ".anchor"), 0, value.length());
+        }
+    }
     boolean hasSelection() { return caret != anchor; }
 
     void set(String value) {

@@ -65,6 +65,30 @@ final class KynRailwayMud {
         connect(Room.YARD, Direction.EAST, Room.SIGNAL_BOX, Direction.WEST);
     }
 
+    int[] snapshot() {
+        int items = 0;
+        for (var item : inventory) items |= 1 << item.ordinal();
+        return new int[]{room.ordinal(), items, orderReceived ? 1 : 0, panelOpen ? 1 : 0,
+                fuseFitted ? 1 : 0, power ? 1 : 0, point12Reverse ? 1 : 0, point14Reverse ? 1 : 0,
+                arrived ? 1 : 0, reported ? 1 : 0};
+    }
+
+    static KynRailwayMud restore(int[] state) {
+        if (state.length != 10 || state[0] < 0 || state[0] >= Room.values().length) return null;
+        var game = new KynRailwayMud();
+        game.room = Room.values()[state[0]];
+        for (var item : Item.values()) if ((state[1] & (1 << item.ordinal())) != 0) game.inventory.add(item);
+        game.orderReceived = state[2] != 0;
+        game.panelOpen = state[3] != 0;
+        game.fuseFitted = state[4] != 0;
+        game.power = state[5] != 0;
+        game.point12Reverse = state[6] != 0;
+        game.point14Reverse = state[7] != 0;
+        game.arrived = state[8] != 0;
+        game.reported = state[9] != 0;
+        return game;
+    }
+
     private static void connect(Room first, Direction out, Room second, Direction back) {
         first.exits.put(out, second);
         second.exits.put(back, first);

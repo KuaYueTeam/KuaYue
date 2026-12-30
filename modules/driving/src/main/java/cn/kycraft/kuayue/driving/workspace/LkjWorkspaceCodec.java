@@ -13,7 +13,7 @@ import java.util.*;
 public final class LkjWorkspaceCodec {
     public static CompoundTag writeRequest(LkjWorkspace.Request request) {
         var tag = new CompoundTag();
-        tag.putLong("sequence", request.sequence());
+        tag.putLong("request", request.requestId());
         tag.putLong("revision", request.revision());
         if (request.record() != null) {
             var change = new CompoundTag();
@@ -54,7 +54,7 @@ public final class LkjWorkspaceCodec {
         if (values.size() > 1024)
             throw new IllegalArgumentException("Too many workspace arguments");
         return new LkjWorkspace.Request(
-                tag.getLong("sequence"),
+                tag.getLong("request"),
                 tag.getLong("revision"),
                 LkjWorkspace.Operation.valueOf(tag.getString("operation")),
                 tag.hasUUID("route") ? tag.getUUID("route") : null,
@@ -107,7 +107,7 @@ public final class LkjWorkspaceCodec {
         tag.putBoolean("conflict", view.conflict());
         if (view.operation() != null) tag.putString("operation", view.operation().name());
         tag.putBoolean("failed", view.failed());
-        tag.put("project", LkjDataCodec.writeProject(view.project()));
+        tag.put("project", LkjDataCodec.writeTableView(view.project()));
         tag.putString("projectPath", view.projectPath());
         tag.putString("directory", view.directory());
         tag.put("disk", writeFiles(view.disk()));
@@ -138,6 +138,17 @@ public final class LkjWorkspaceCodec {
             options.add(item);
         }
         tag.put("options", options);
+        var sheets = new ListTag();
+        for (var row : view.surveyRows()) {
+            var sheet = new CompoundTag();
+            sheet.putUUID("id", row.id());
+            sheet.putString("name", row.name());
+            sheet.putBoolean("station", row.station());
+            sheet.putString("change", row.change().name());
+            sheets.add(sheet);
+        }
+        tag.put("surveyRows", sheets);
+        JourneyPlanCodec.write(tag, view.plan());
         var rows = new ListTag();
         view.dutyRows().forEach(s -> rows.add(StringTag.valueOf(s)));
         tag.put("duty", rows);
@@ -189,6 +200,12 @@ public final class LkjWorkspaceCodec {
                             item.getString("path"),
                             item.getDouble("length")));
         }
+        var sheets = new ArrayList<LkjSurveyUpdate.Row>();
+        for (var value : tag.getList("surveyRows", Tag.TAG_COMPOUND)) {
+            var sheet = (CompoundTag) value;
+            sheets.add(new LkjSurveyUpdate.Row(sheet.getUUID("id"), sheet.getString("name"),
+                    sheet.getBoolean("station"), LkjSurveyUpdate.Change.valueOf(sheet.getString("change"))));
+        }
         return new LkjWorkspace.Snapshot(
                 tag.getLong("sequence"),
                 tag.getLong("revision"),
@@ -209,6 +226,8 @@ public final class LkjWorkspaceCodec {
                 tag.getBoolean("busy"),
                 tag.getLong("cardBytes"),
                 List.copyOf(options),
+                List.copyOf(sheets),
+                JourneyPlanCodec.read(tag),
                 tag.getList("duty", Tag.TAG_STRING).stream().map(Tag::getAsString).toList(),
                 tag.contains("surveyChart") ? readChart(tag.getCompound("surveyChart")) : null);
     }

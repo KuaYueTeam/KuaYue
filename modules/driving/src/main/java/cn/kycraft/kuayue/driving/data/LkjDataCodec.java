@@ -2,9 +2,13 @@ package cn.kycraft.kuayue.driving.data;
 
 import static cn.kycraft.kuayue.driving.data.LkjData.*;
 
+import cn.kycraft.kuayue.driving.survey.LkjLineMap.Vertex;
+import cn.kycraft.kuayue.interlocking.survey.SurveyDocumentCodec;
+import cn.kycraft.kuayue.storage.RailwayNbt;
 import cn.kycraft.kuayue.storage.WorkFiles;
 
 import net.minecraft.nbt.*;
+import net.minecraft.world.phys.Vec3;
 
 import java.io.*;
 import java.util.*;
@@ -16,7 +20,27 @@ import java.util.function.Function;
 public final class LkjDataCodec {
     private LkjDataCodec() {}
 
+    /** Minimum set needed by the host and duty desk, independent of the optional receiver. */
     public static final List<String> FILES = List.of("2KDATA.ZMB", "2KDATA.XLB", "2KDATA.DAT");
+    /** Independently transferable positioning file on the host. */
+    public static final String GPS_FILE = "GPS2000.DAT";
+    static final List<String> OUTPUT_FILES =
+            java.util.stream.Stream.concat(FILES.stream(), java.util.stream.Stream.of(GPS_FILE)).toList();
+
+    // The first disk release predated format tags. An explicit, unrecognised format is never guessed.
+    private static final int LINE_VERSION = 2;
+    private static final int GPS_VERSION = 1;
+    private static final int PROJECT_VERSION = 4;
+    // Match the survey reader for projects with embedded drawings, independently of vehicle files.
+    private static final long PROJECT_BUDGET = 256L << 20;
+
+    private static ListTag elements(CompoundTag owner, String key, int type) {
+        required(owner, key, Tag.TAG_LIST);
+        var values = (ListTag) owner.get(key);
+        if (!values.isEmpty() && values.getElementType() != type)
+            throw new IllegalArgumentException("列表元素类型错误: " + key);
+        return values;
+    }
 
     private static void required(CompoundTag t, String k, int type) {
         if (!t.contains(k, type)) throw new IllegalArgumentException("缺少或无效字段: " + k);
@@ -54,16 +78,14 @@ public final class LkjDataCodec {
     }
 
     private static <T> List<T> list(CompoundTag t, String key, Function<CompoundTag, T> decoder) {
-        required(t, key, Tag.TAG_LIST);
-        return t.getList(key, Tag.TAG_COMPOUND).stream()
+        return elements(t, key, Tag.TAG_COMPOUND).stream()
                 .map(CompoundTag.class::cast)
                 .map(decoder)
                 .toList();
     }
 
     private static List<Double> doubles(CompoundTag t, String key) {
-        required(t, key, Tag.TAG_LIST);
-        return t.getList(key, Tag.TAG_DOUBLE).stream()
+        return elements(t, key, Tag.TAG_DOUBLE).stream()
                 .map(v -> ((NumericTag) v).getAsDouble())
                 .toList();
     }
@@ -80,11 +102,14 @@ public final class LkjDataCodec {
     }
 
     public static byte[] encodeProject(Project p) throws IOException {
-        return compress(writeProject(p));
+        var tag = writeProject(p);
+        if (tag.sizeInBytes() > PROJECT_BUDGET) throw new IOException("DMKF2000 工程过大，无法保存");
+        return compress(tag);
     }
 
     public static Project decodeProject(byte[] bytes) throws IOException {
-        return readProject(decompress(bytes));
+        return readProject(NbtIo.readCompressed(
+                new ByteArrayInputStream(bytes), NbtAccounter.create(PROJECT_BUDGET)));
     }
 
     public static CompoundTag writeStation(Station v) {
@@ -161,6 +186,8 @@ public final class LkjDataCodec {
 
     public static CompoundTag writeSignal(Signal v) {
         var t = new CompoundTag();
+        if (v.sourceSignalId() != null) t.putUUID("sourceSignal", v.sourceSignalId());
+        t.putString("huAdvance", v.huAdvance().name());
         t.putUUID("id", v.id());
         t.putString("number", v.number());
         t.putString("kind", v.kind().name());
@@ -177,7 +204,8 @@ public final class LkjDataCodec {
                 SignalKind.valueOf(string(t, "kind")),
                 Direction.valueOf(string(t, "direction")),
                 number(t, "at"),
-                t.contains("stationId") ? uuid(t, "stationId") : null);
+                optionalUuid(t, "stationId"), optionalUuid(t, "sourceSignal"),
+                HuAdvance.valueOf(string(t, "huAdvance")));
     }
 
     public static CompoundTag writeStationPoint(StationPoint v) {
@@ -273,6 +301,7 @@ public final class LkjDataCodec {
 
     public static CompoundTag writeChoice(Choice v) {
         var t = new CompoundTag();
+        if (v.targetSignalId() != null) t.putUUID("targetSignal", v.targetSignalId());
         t.putUUID("id", v.id());
         t.putInt("number", v.number());
         t.putString("name", v.name());
@@ -289,14 +318,17 @@ public final class LkjDataCodec {
                 string(t, "name"),
                 uuid(t, "routeId"),
                 number(t, "entryAt"),
-                Direction.valueOf(string(t, "direction")));
+                Direction.valueOf(string(t, "direction")), optionalUuid(t, "targetSignal"));
     }
 
     public static CompoundTag writeConnection(Connection v) {
         var t = new CompoundTag();
         t.putUUID("id", v.id());
-        t.putUUID("previousSignalId", v.previousSignalId());
-        t.putUUID("switchSignalId", v.switchSignalId());
+        if (v.signalled()) {
+            if (v.previousSignalId() != null) t.putUUID("previousSignalId", v.previousSignalId());
+            t.putUUID("switchSignalId", v.switchSignalId());
+        }
+        if (v.leaving() != null) t.putString("leaving", v.leaving().name());
         t.putString("kind", v.kind().name());
         if (v.defaultChoiceId() != null) t.putUUID("defaultChoiceId", v.defaultChoiceId());
         t.put("choices", list(v.choices(), LkjDataCodec::writeChoice));
@@ -306,11 +338,12 @@ public final class LkjDataCodec {
     public static Connection readConnection(CompoundTag t) {
         return new Connection(
                 uuid(t, "id"),
-                uuid(t, "previousSignalId"),
-                uuid(t, "switchSignalId"),
+                t.hasUUID("previousSignalId") ? uuid(t, "previousSignalId") : null,
+                t.hasUUID("switchSignalId") ? uuid(t, "switchSignalId") : null,
                 ChoiceKind.valueOf(string(t, "kind")),
                 t.hasUUID("defaultChoiceId") ? uuid(t, "defaultChoiceId") : null,
-                list(t, "choices", LkjDataCodec::readChoice));
+                list(t, "choices", LkjDataCodec::readChoice),
+                t.contains("leaving") ? Direction.valueOf(string(t, "leaving")) : null);
     }
 
     public static CompoundTag writeJourney(Journey v) {
@@ -318,6 +351,7 @@ public final class LkjDataCodec {
         t.putUUID("id", v.id());
         t.putInt("number", v.number());
         t.putString("name", v.name());
+        if (v.reverseOf() != null) t.putUUID("reverseOf", v.reverseOf());
         if (v.upRouteId() != null) t.putUUID("upRouteId", v.upRouteId());
         if (v.downRouteId() != null) t.putUUID("downRouteId", v.downRouteId());
         return t;
@@ -329,7 +363,8 @@ public final class LkjDataCodec {
                 integer(t, "number"),
                 string(t, "name"),
                 optionalUuid(t, "upRouteId"),
-                optionalUuid(t, "downRouteId"));
+                optionalUuid(t, "downRouteId"),
+                optionalUuid(t, "reverseOf"));
     }
 
     private static UUID optionalUuid(CompoundTag t, String key) {
@@ -462,29 +497,105 @@ public final class LkjDataCodec {
                 list(t, "combinations", LkjDataCodec::readCombinedChoice));
     }
 
-    public static CompoundTag writeProject(Project v) {
+    private static ListTag drawings(List<LkjSurveyData.Drawing> drawings) {
+        return list(drawings, drawing -> SurveyDocumentCodec.encode(drawing.document()));
+    }
+
+    private static Map<UUID, LkjSurveyData.Drawing> readDrawings(CompoundTag t, String key) {
+        var drawings = new LinkedHashMap<UUID, LkjSurveyData.Drawing>();
+        for (var document : list(t, key, SurveyDocumentCodec::decode)) {
+            var drawing = new LkjSurveyData.Drawing(document);
+            if (drawings.put(drawing.id(), drawing) != null)
+                throw new IllegalArgumentException("重复的测绘图 " + document.name());
+        }
+        return drawings;
+    }
+
+    private static CompoundTag writeSurveySnapshot(LkjSurveyData.Snapshot snapshot) {
         var t = new CompoundTag();
-        t.putInt("version", 1);
+        t.putUUID("journey", snapshot.journeyId());
+        t.put("drawings", drawings(snapshot.drawings()));
+        t.put("paths", list(snapshot.paths(), path -> {
+            var row = new CompoundTag();
+            row.putUUID("route", path.routeId());
+            row.putUUID("option", path.optionId());
+            row.put("sections", list(path.sections(), section -> {
+                var part = new CompoundTag();
+                part.putUUID("sheet", section.drawing().id());
+                part.putUUID("visit", section.visitId());
+                part.put("legs", list(section.legs(), SurveyDocumentCodec::leg));
+                return part;
+            }));
+            return row;
+        }));
+        return t;
+    }
+
+    private static LkjSurveyData.Snapshot readSurveySnapshot(CompoundTag t) {
+        var drawings = readDrawings(t, "drawings");
+        var paths = list(t, "paths", row -> new LkjSurveyData.Path(
+                uuid(row, "route"), uuid(row, "option"), list(row, "sections", part -> {
+                    var drawing = drawings.get(uuid(part, "sheet"));
+                    if (drawing == null) throw new IllegalArgumentException("交路副本缺少径路采用的测绘图");
+                    return new LkjSurveyData.Section(drawing, uuid(part, "visit"),
+                            list(part, "legs", SurveyDocumentCodec::leg));
+                })));
+        return new LkjSurveyData.Snapshot(uuid(t, "journey"), paths);
+    }
+
+    /** Project-only survey data is never included in the three vehicle files. */
+    public static CompoundTag writeProject(Project v) {
+        return writeProject(v, v.survey());
+    }
+
+    /** Ordinary table synchronization never sends the full library and each journey's drawings. */
+    public static CompoundTag writeTableView(Project project) {
+        return writeProject(project, LkjSurveyData.EMPTY);
+    }
+
+    private static CompoundTag writeProject(Project v, LkjSurveyData survey) {
+        var t = new CompoundTag();
+        RailwayNbt.stamp(t, PROJECT_VERSION);
+        t.put("surveyLibrary", drawings(survey.library()));
+        t.put("surveySnapshots", list(survey.snapshots(), LkjDataCodec::writeSurveySnapshot));
         t.putUUID("id", v.id());
         t.putString("name", v.name());
         t.putString("outputDirectory", v.outputDirectory());
         t.put("stations", list(v.stations(), LkjDataCodec::writeStation));
         t.put("routes", list(v.routes(), LkjDataCodec::writeRoute));
         t.put("journeys", list(v.journeys(), LkjDataCodec::writeJourney));
+        t.put("surveyEdits", list(v.surveyEdits(), edit -> {
+            var row = new CompoundTag();
+            row.putUUID("route", edit.route());
+            row.putString("field", edit.field().name());
+            if (edit.from() != null) {
+                row.putDouble("from", edit.from());
+                row.putDouble("to", edit.to());
+            }
+            if (edit.recordId() != null) row.putUUID("record", edit.recordId());
+            return row;
+        }));
         return t;
     }
 
+    /** Read the current editor format, including the drawings adopted by each journey pair. */
     public static Project readProject(CompoundTag t) {
-        if (t.getInt("version") != 1)
+        if (!RailwayNbt.isVersion(t, PROJECT_VERSION))
             throw new IllegalArgumentException(
-                    "Unsupported LKJ project version " + t.getInt("version"));
+                    "DMKF2000 工程版本 " + t.get("SchemaVersion") + " 不受支持，请使用 V" + PROJECT_VERSION + " 工程");
         return new Project(
                 uuid(t, "id"),
                 string(t, "name"),
                 string(t, "outputDirectory"),
                 list(t, "stations", LkjDataCodec::readStation),
                 list(t, "routes", LkjDataCodec::readRoute),
-                list(t, "journeys", LkjDataCodec::readJourney));
+                list(t, "journeys", LkjDataCodec::readJourney),
+                list(t, "surveyEdits", row -> new SurveyEdit(
+                        uuid(row, "route"), SurveyField.valueOf(string(row, "field")),
+                        optionalUuid(row, "record"), row.contains("from") ? number(row, "from") : null,
+                        row.contains("to") ? number(row, "to") : null)),
+                new LkjSurveyData(List.copyOf(readDrawings(t, "surveyLibrary").values()),
+                        list(t, "surveySnapshots", LkjDataCodec::readSurveySnapshot)));
     }
 
     public static CompoundTag writeFileArea(WorkFiles area) {
@@ -505,8 +616,13 @@ public final class LkjDataCodec {
 
     public static WorkFiles readFileArea(CompoundTag tag) {
         var area = new WorkFiles();
-        for (var entry : tag.getList("files", Tag.TAG_COMPOUND)) {
+        if (tag.isEmpty()) return area;
+        for (var entry : elements(tag, "files", Tag.TAG_COMPOUND)) {
             var f = (CompoundTag) entry;
+            required(f, "bytes", Tag.TAG_BYTE_ARRAY);
+            required(f, "modified", Tag.TAG_LONG);
+            if (area.read(string(f, "name")).isPresent())
+                throw new IllegalArgumentException("文件重复: " + f.getString("name"));
             area.put(
                     new WorkFiles.Entry(
                             string(f, "name"), f.getByteArray("bytes"), f.getLong("modified")));
@@ -514,6 +630,68 @@ public final class LkjDataCodec {
         return area;
     }
 
+    /** Publish a fresh positioning file even when the project has no surveyed routes. */
+    private static byte[] writeGps(Project project, UUID batch) throws IOException {
+        var tag = new CompoundTag();
+        RailwayNbt.stamp(tag, GPS_VERSION);
+        tag.putUUID("batch", batch);
+        tag.putString("file", GPS_FILE);
+        var paths = new ListTag();
+        for (var route : project.routes()) {
+            var adopted = project.survey().path(route.id()).orElse(null);
+            if (adopted == null) continue;
+            var path = LkjGpsData.compile(adopted);
+            path.checkLength(route);
+            var row = new CompoundTag();
+            row.putUUID("route", route.id());
+            row.putString("dimension", path.dimension());
+            // Four packed doubles per sample keep long curves within the card's NBT budget.
+            var values = new long[path.points().size() * 4];
+            int i = 0;
+            for (var v : path.points()) {
+                values[i++] = Double.doubleToLongBits(v.at());
+                values[i++] = Double.doubleToLongBits(v.point().x);
+                values[i++] = Double.doubleToLongBits(v.point().y);
+                values[i++] = Double.doubleToLongBits(v.point().z);
+            }
+            row.putLongArray("points", values);
+            paths.add(row);
+        }
+        tag.put("paths", paths);
+        return compress(tag);
+    }
+
+    /** Read only the optional GPS file. Absence is normal. Invalid data never replaces line data. */
+    public static Optional<LkjGpsData> loadGps(WorkFiles files, LoadedData lines) throws IOException {
+        var file = files.read(GPS_FILE);
+        if (file.isEmpty()) return Optional.empty();
+        var tag = decompress(file.get().bytes());
+        if (!RailwayNbt.isVersion(tag, GPS_VERSION) || !GPS_FILE.equals(string(tag, "file")))
+            throw new IllegalArgumentException("定位文件格式或版本不符");
+        if (!lines.batchId().equals(uuid(tag, "batch")))
+            throw new IllegalArgumentException("定位文件与线路数据混批");
+        var paths = new HashMap<UUID, LkjGpsData.Path>();
+        for (var entry : elements(tag, "paths", Tag.TAG_COMPOUND)) {
+            var row = (CompoundTag) entry;
+            var id = uuid(row, "route");
+            var route = lines.route(id).orElseThrow(() -> new IllegalArgumentException("定位径路不存在"));
+            required(row, "points", Tag.TAG_LONG_ARRAY);
+            var values = row.getLongArray("points");
+            if (values.length % 4 != 0) throw new IllegalArgumentException("定位点数据不完整");
+            var vertices = new ArrayList<Vertex>(values.length / 4);
+            for (int i = 0; i < values.length; i += 4) {
+                var point = new Vec3(Double.longBitsToDouble(values[i + 1]),
+                        Double.longBitsToDouble(values[i + 2]), Double.longBitsToDouble(values[i + 3]));
+                vertices.add(new Vertex(point, Double.longBitsToDouble(values[i])));
+            }
+            var path = new LkjGpsData.Path(string(row, "dimension"), vertices);
+            path.checkLength(route);
+            if (paths.put(id, path) != null) throw new IllegalArgumentException("定位径路重复");
+        }
+        return Optional.of(new LkjGpsData(lines.batchId(), paths));
+    }
+
+    /** Compile the mandatory line files and an independent GPS file from one adopted snapshot. */
     public static WorkFiles compile(Project project) throws IOException {
         project = LkjCompileScope.prepare(project);
         var issues = LkjValidator.check(project);
@@ -537,17 +715,20 @@ public final class LkjDataCodec {
                         .toList();
         for (String name : FILES) {
             var t = new CompoundTag();
+            RailwayNbt.stamp(t, LINE_VERSION);
             t.putUUID("batch", batch);
             t.putString("file", name);
-            if (name.endsWith("ZMB")) t.put("stations", list(stations, LkjDataCodec::writeStation));
-            if (name.endsWith("XLB") || name.endsWith("DAT"))
+            if (name.equals("2KDATA.ZMB")) t.put("stations", list(stations, LkjDataCodec::writeStation));
+            if (name.equals("2KDATA.XLB") || name.equals("2KDATA.DAT"))
                 t.put("journeys", list(project.journeys(), LkjDataCodec::writeJourney));
-            if (name.endsWith("DAT")) t.put("routes", list(routes, LkjDataCodec::writeRoute));
+            if (name.equals("2KDATA.DAT")) t.put("routes", list(routes, LkjDataCodec::writeRoute));
             area.put(name, compress(t));
         }
+        area.put(GPS_FILE, writeGps(project, batch));
         return area;
     }
 
+    /** Read the three mandatory line files, regardless of the presence or condition of GPS data. */
     public static LoadResult load(WorkFiles files) {
         try {
             var tags = new ArrayList<CompoundTag>();
@@ -557,6 +738,8 @@ public final class LkjDataCodec {
                         files.read(name)
                                 .orElseThrow(() -> new IllegalArgumentException("缺少文件: " + name));
                 var tag = decompress(entry.bytes());
+                if (!RailwayNbt.isVersion(tag, LINE_VERSION))
+                    throw new IllegalArgumentException("线路文件版本不支持: " + name);
                 if (!name.equals(string(tag, "file")))
                     throw new IllegalArgumentException("文件类型不一致: " + name);
                 var next = uuid(tag, "batch");

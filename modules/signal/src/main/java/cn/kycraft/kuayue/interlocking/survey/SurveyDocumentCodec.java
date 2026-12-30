@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.interlocking.survey;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyDocument.*;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
 
@@ -18,7 +19,7 @@ import java.util.function.Function;
 
 /** The sole NBT schema for drawings, geometry, field context and stock previews. */
 public final class SurveyDocumentCodec {
-    public static final int VERSION = 5;
+    public static final int VERSION = 6;
 
     private SurveyDocumentCodec() {}
 
@@ -93,7 +94,8 @@ public final class SurveyDocumentCodec {
                 t.getString("Address"));
     }
 
-    static CompoundTag leg(Leg l) {
+    /** Encode a directed rail segment for a stored survey path. */
+    public static CompoundTag leg(Leg l) {
         var t = new CompoundTag();
         t.putString("Edge", l.edge());
         t.putDouble("From", l.from());
@@ -101,7 +103,8 @@ public final class SurveyDocumentCodec {
         return t;
     }
 
-    static Leg leg(CompoundTag t) {
+    /** Read a directed rail segment in drawing coordinates. */
+    public static Leg leg(CompoundTag t) {
         return new Leg(t.getString("Edge"), t.getDouble("From"), t.getDouble("To"));
     }
 
@@ -319,12 +322,14 @@ public final class SurveyDocumentCodec {
     private static CompoundTag mileage(MileageMark p) {
         var t = located(p);
         t.putLong("Km", p.millimetres);
+        if (p.after != null) t.putLong("After", p.after);
         return t;
     }
 
     private static MileageMark mileage(CompoundTag t) {
         var p = located(t, new MileageMark());
         p.millimetres = t.getLong("Km");
+        if (t.contains("After")) p.after = t.getLong("After");
         return p;
     }
 
@@ -411,7 +416,7 @@ public final class SurveyDocumentCodec {
         var t = new CompoundTag();
         uuid(t, "Id", r.id);
         uuid(t, "Line", r.service.line());
-        t.putString("Direction", r.service.direction().name());
+        t.putBoolean("SingleTrack", r.service.singleTrack());
         t.putInt("Pass", r.service.pass());
         if (r.adopted != null) {
             t.merge(choices(r.adopted));
@@ -425,7 +430,6 @@ public final class SurveyDocumentCodec {
         }
         if (r.section != null) t.put("Section", section(r.section));
         t.put("Mileage", list(r.mileage, SurveyDocumentCodec::mileage));
-        t.put("Centres", list(r.centres, SurveyDocumentCodec::located));
         t.put("Refs", list(r.references, SurveyDocumentCodec::borrowed));
         t.put("Declarations", list(r.declarations, SurveyDocumentCodec::declaration));
         return t;
@@ -436,7 +440,7 @@ public final class SurveyDocumentCodec {
                 new Route(
                         new RouteService(
                                 t.getUUID("Line"),
-                                RouteService.Direction.valueOf(t.getString("Direction")),
+                                t.getBoolean("SingleTrack"),
                                 t.getInt("Pass")));
         r.id = t.getUUID("Id");
         if (t.contains("Path")) {
@@ -450,7 +454,6 @@ public final class SurveyDocumentCodec {
         }
         if (t.contains("Section")) r.section = section(t.getCompound("Section"));
         r.mileage.addAll(list(t, "Mileage", SurveyDocumentCodec::mileage));
-        r.centres.addAll(list(t, "Centres", x -> located(x, new Located())));
         r.references.addAll(list(t, "Refs", SurveyDocumentCodec::borrowed));
         r.declarations.addAll(list(t, "Declarations", SurveyDocumentCodec::declaration));
         return r;
@@ -458,7 +461,7 @@ public final class SurveyDocumentCodec {
 
     public static CompoundTag encode(SurveyDocument d) {
         var t = new CompoundTag();
-        t.putInt("Version", VERSION);
+        RailwayNbt.stamp(t, VERSION);
         uuid(t, "SheetId", d.id);
         uuid(t, "StationId", d.station);
         if (!d.name.isEmpty()) t.putString("Name", d.name);
@@ -466,13 +469,14 @@ public final class SurveyDocumentCodec {
         if (!d.dimension.isEmpty()) t.putString("Dimension", d.dimension);
         if (d.map != null) t.put("Map", rails(d.map));
         if (d.seed != null) t.put("Seed", point(d.seed));
+        if (d.sealed) t.putBoolean("Sealed", true);
+        if (!d.extensions.isEmpty()) t.put("Extensions", list(d.extensions, SurveyDocumentCodec::point));
         var s = d.selection;
         uuid(t, "ActiveLine", s.line);
         uuid(t, "ActiveVisit", s.route);
         uuid(t, "Filter", s.filter);
         if (s.mode != StationSheet.Mode.SURVEY) t.putString("Mode", s.mode.name());
-        if (s.direction != RouteService.Direction.DOWN)
-            t.putString("Direction", s.direction.name());
+        if (s.singleTrack) t.putBoolean("SingleTrack", true);
         if (s.pass != 0) t.putInt("Pass", s.pass);
         if (s.page != 0) t.putInt("Page", s.page);
         if (s.pageCount != 0) t.putInt("PageCount", s.pageCount);
@@ -490,6 +494,7 @@ public final class SurveyDocumentCodec {
                                     x.putString("ApprovalName", l.approvalName());
                                 return x;
                             }));
+        if (!d.centres.isEmpty()) t.put("Centres", list(d.centres, SurveyDocumentCodec::located));
         if (!d.stocks.isEmpty()) t.put("Tracks", list(d.stocks, SurveyDocumentCodec::stock));
         if (!d.routes.isEmpty()) t.put("Visits", list(d.routes, SurveyDocumentCodec::route));
         if (d.base != null) t.put("BasePick", source(d.base));
@@ -497,10 +502,11 @@ public final class SurveyDocumentCodec {
     }
 
     public static SurveyDocument decode(CompoundTag t) {
-        int version = t.getInt("Version");
-        if (version != VERSION)
+        if (!t.contains("SchemaVersion") && t.contains("Version"))
+            throw new IllegalArgumentException("旧版测绘图使用 Version 字段，请重新测绘");
+        if (!RailwayNbt.isVersion(t, VERSION))
             throw new IllegalArgumentException(
-                    "Unsupported survey document version " + version);
+                    "Unsupported survey document version " + t.get("SchemaVersion"));
         var d = new SurveyDocument();
         d.id = uuid(t, "SheetId");
         d.station = uuid(t, "StationId");
@@ -509,6 +515,8 @@ public final class SurveyDocumentCodec {
         d.dimension = t.getString("Dimension");
         d.map = t.contains("Map") ? rails(t.getCompound("Map")) : null;
         d.seed = t.contains("Seed") ? point(t.getCompound("Seed")) : null;
+        d.extensions.addAll(list(t, "Extensions", SurveyDocumentCodec::point));
+        d.sealed = t.getBoolean("Sealed");
         var s = d.selection;
         s.line = uuid(t, "ActiveLine");
         s.route = uuid(t, "ActiveVisit");
@@ -517,10 +525,7 @@ public final class SurveyDocumentCodec {
                 t.contains("Mode")
                         ? StationSheet.Mode.valueOf(t.getString("Mode"))
                         : StationSheet.Mode.SURVEY;
-        s.direction =
-                t.contains("Direction")
-                        ? RouteService.Direction.valueOf(t.getString("Direction"))
-                        : RouteService.Direction.DOWN;
+        s.singleTrack = t.getBoolean("SingleTrack");
         s.pass = t.getInt("Pass");
         s.page = t.getInt("Page");
         s.pageCount = t.getInt("PageCount");
@@ -534,6 +539,7 @@ public final class SurveyDocumentCodec {
                                         x.getString("Name"),
                                         uuid(x, "ApprovalId"),
                                         x.getString("ApprovalName"))));
+        d.centres.addAll(list(t, "Centres", x -> located(x, new Located())));
         d.stocks.addAll(list(t, "Tracks", SurveyDocumentCodec::stock));
         d.routes.addAll(list(t, "Visits", SurveyDocumentCodec::route));
         d.base = t.contains("BasePick") ? source(t.getCompound("BasePick")) : null;

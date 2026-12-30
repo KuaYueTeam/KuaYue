@@ -15,12 +15,11 @@ public final class CombinationModel {
     private final Edits edits;
     public final Map<String, Instance> instances = new LinkedHashMap<>();
     public final Map<String, Page> controllers = new LinkedHashMap<>();
-    public final Map<String, Input> inputs = new LinkedHashMap<>();
-    public final Map<Page, List<Page>> drivers = new LinkedHashMap<>();
+    public final Map<String, DigitalPort> inputs = new LinkedHashMap<>();
     private final Map<Page, LogicGraph> inherited = new LinkedHashMap<>();
     private final Map<Page, Member> inheritedMembers = new LinkedHashMap<>();
     private final Set<Page> controlled = new HashSet<>();
-    private final Map<Page, Map<String, Input>> bindingPins = new HashMap<>();
+    private final Map<Page, InputCircuit> incoming = new LinkedHashMap<>();
     public final Set<String> missing = new LinkedHashSet<>();
 
     CombinationModel(InterlockingProject p) {
@@ -48,6 +47,8 @@ public final class CombinationModel {
         return samples.getOrDefault(signal, List.of());
     }
 
+    boolean inherited(Page page) { return inherited.containsKey(page); }
+
     boolean placeholder(Page page) {
         if (edits.draft == null || page.owner().equals(SELF)) return false;
         if (stubs.containsKey(page.owner())) return true;
@@ -66,32 +67,9 @@ public final class CombinationModel {
                     (id, original) -> {
                         var graph = normalize ? original : original.copy();
                         boolean changed = refresh(graph);
-                        var choices = bindingPins.get(Page.parse(id));
-                        if (choices != null) {
-                            changed |= graph.output().bindingChanges(choices);
-                            graph.output().bind(choices);
-                        }
                         if (!normalize && changed) derivedGraphs.put(original, graph);
                     });
             for (var g : inherited.values()) refresh(g);
-            bindingPins.forEach(
-                    (page, choices) -> {
-                        var manual = edits.graphs.get(page.id());
-                        var graph =
-                                manual != null && canEdit(page)
-                                        ? derivedGraphs.getOrDefault(manual, manual)
-                                        : inherited.get(page);
-                        if (graph == null) {
-                            graph = new LogicGraph();
-                            graph.add(Op.BIND, page.owner(), page.member(), 240, 40);
-                            inherited.put(page, graph);
-                        }
-                        if (graph == manual && graph.output().bindingChanges(choices)) {
-                            graph = graph.copy();
-                            derivedGraphs.put(manual, graph);
-                        }
-                        graph.output().bind(choices);
-                    });
         }
     }
 
@@ -100,8 +78,7 @@ public final class CombinationModel {
         var used = g.connections();
         for (var n : g.nodes)
             if (n.op == Op.READ
-                    && (n.reader != null || !n.extra.isEmpty())
-                    && (n.merged || StateReader.of(p, n) == StateReader.SIGNAL))
+                    && (n.merged || n.reader == StateReader.SIGNAL))
                 changed |= StateReader.sync(p, g, n, used);
         return changed;
     }
@@ -138,8 +115,7 @@ public final class CombinationModel {
         instances.clear();
         controllers.clear();
         inputs.clear();
-        drivers.clear();
-        bindingPins.clear();
+        incoming.clear();
         missing.clear();
         if (edits.draft != null) {
             var t = edits.draft;
@@ -185,7 +161,7 @@ public final class CombinationModel {
         t.graphs.forEach(
                 (path, graph) -> {
                     var page = Page.parse(path);
-                    if (page.owner().equals(SELF) || activeOutput(owner, i, t, page.owner()))
+                    if (page.owner().equals(SELF) || page.member().startsWith("#") || activeOutput(owner, i, t, page.owner()))
                         active.put(path, graph);
                 });
         return RoleUsage.inspect(active, edits.boards.getOrDefault(owner, t.board), slot);
@@ -332,11 +308,12 @@ public final class CombinationModel {
                 for (var path : pages) {
                     var local = Page.parse(path);
                     if (override == local.owner().equals(SELF)) continue;
-                    if (override && !activeOutput(owner, i, t, local.owner())) continue;
+                    boolean lead = override && local.member().startsWith("#");
+                    if (override && !lead && !activeOutput(owner, i, t, local.owner())) continue;
                     String target = address(owner, i, local.owner());
                     if (!p.objects.containsKey(target)) continue;
-                    var page = new Page(target, local.member());
-                    if (override) {
+                    var page = new Page(target, lead ? mapped(owner, local.owner(), local.member()) : local.member());
+                    if (override && !lead) {
                         if (p.sectionOf.containsKey(target))
                             throw new IllegalArgumentException(p.name(target) + " 由信号区段统一发码");
                         controlled.add(page);
@@ -357,19 +334,26 @@ public final class CombinationModel {
                                     n.extra.replaceAll(
                                             (pin, state) -> mapped(owner, n.target, state));
                                 }
-                                if (n.op == Op.BIND)
-                                    n.bindings.replaceAll(
-                                            pin -> mapped(owner, n.port.substring(1), pin));
+                                if (lead && n.op.sink()) n.port = page.member();
                                 n.target = address(owner, i, n.target);
                             }
-                        inherited.put(page, effective);
+                        if (lead) {
+                            // Each role wire has one receiver. Fan-in is drawn once at that receiver.
+                            if (!edits.graphs.containsKey(page.id()))
+                                incoming.computeIfAbsent(page, k -> new InputCircuit())
+                                        .add(effective, effective.output().sources.getFirst());
+                        } else inherited.put(page, effective);
                     }
                 }
             }
         }
         edits.inputs.forEach(
                 (key, pin) -> {
-                    if (canEdit(Page.parse(key))) inputs.put(key, pin);
+                    var page = Page.parse(key);
+                    if (edits.instances.containsKey(page.owner()) && (pin.attribute() ||
+                            inputs.containsKey(key) && inputs.get(key).attribute()))
+                        throw new IllegalArgumentException("请在组合定义中设置属性");
+                    if (canEdit(page)) inputs.put(key, pin);
                 });
         inheritedMembers.forEach(
                 (page, m) -> {
@@ -378,59 +362,43 @@ public final class CombinationModel {
                 });
     }
 
-    void bindings() {
-        for (var entry : instances.entrySet()) {
-            String owner = entry.getKey();
-            var instance = entry.getValue();
-            for (var e : instance.children().entrySet()) {
-                var target = e.getValue().target();
-                if (!p.objects.containsKey(target)) continue;
-                var page = new Page(owner, binding(e.getKey()));
-                var choices = pins(target);
-                var spec = template(instance.template()).interfaces.get(e.getKey());
-                if (spec != null)
-                    choices.values()
-                            .removeIf(
-                                    in ->
-                                            spec.required.get(in.id())
-                                                    != CombinationInterface.Type.INPUT);
-                var keys =
-                        choices.entrySet().stream()
-                                .filter(pin -> !pin.getValue().hidden())
-                                .map(Map.Entry::getKey)
-                                .toList();
-                if (keys.isEmpty()
-                        && !inherited.containsKey(page)
-                        && !edits.graphs.containsKey(page.id())) continue;
-                var role = template(instance.template()).roles.get(e.getKey());
-                p.install(
-                        page,
-                        new Member(
-                                page.member(),
-                                page.member(),
-                                role.name() + " · 输入绑定",
-                                Op.BIND,
-                                true));
-                bindingPins.put(page, choices);
-                for (var key : keys)
-                    drivers.computeIfAbsent(new Page(target, key), k -> new ArrayList<>())
-                            .add(page);
+    void resolvePorts() {
+        incoming.forEach((page, circuit) -> {
+            var pin = inputs.get(page.id());
+            if (pin == null) {
+                missing.add(p.name(page.owner()) + " · 缺少输入 " + page.member().replaceFirst("^missing:", ""));
+            } else if (!pin.hidden() && !circuit.empty()) {
+                inherited.put(page, circuit.finish(page, pin.all()));
             }
-        }
+        });
+        incoming.clear();
+        inputs.forEach((id, input) -> {
+            var page = Page.parse(id);
+            if (input.hidden() || !inherited.containsKey(page) && !edits.graphs.containsKey(id)) return;
+            p.install(page, new Member(page.member(), input.id(), input.name(), Op.RESULT, true, RelayKind.VIRTUAL));
+        });
     }
 
-    public Map<String, Input> pins(String owner) {
-        var list = new LinkedHashMap<String, Input>();
+    /** Each local terminal has at most one expression, including any merged role feeds. */
+    LogicGraph connected(Page page) {
+        var pin = inputs.get(page.id());
+        if (pin == null || pin.hidden() || receivesExternally(page)) return null;
+        var g = graph(page);
+        return g == null || g.output().sources.getFirst() == 0 ? null : g;
+    }
+
+    boolean receivesExternally(Page page) {
+        var line = edits.externalBindings.get(page.id());
+        return line != null && !line.publish();
+    }
+
+    public Map<String, DigitalPort> pins(String owner) {
+        var list = new LinkedHashMap<String, DigitalPort>();
         inputs.forEach(
                 (k, v) -> {
                     if (k.startsWith(owner + "/")) list.put(Page.parse(k).member(), v);
                 });
         return list;
-    }
-
-    boolean acceptsInput(Page page, String key) {
-        var input = bindingPins.getOrDefault(page, Map.of()).get(key);
-        return input != null && !input.hidden();
     }
 
     public List<String> publicPins(String owner) {
@@ -442,13 +410,14 @@ public final class CombinationModel {
 
     public Page input(String owner, String code, String name, boolean all, boolean initial) {
         var page = new Page(owner, "#" + UUID.randomUUID());
-        changeInput(page, new Input(code, name, all, initial, false));
+        changeInput(page, new DigitalPort(code, name, all, initial, false));
         return page;
     }
 
-    public void changeInput(Page page, Input value) {
-        if (!canEdit(page)
-                || p.fields(page.owner()).stream().anyMatch(m -> m.id().equals(value.id()))
+    public void changeInput(Page page, DigitalPort value) {
+        if (edits.draft != null && !page.owner().equals(SELF)
+                || value.attribute() && edits.instances.containsKey(page.owner()) || !canEdit(page)
+                || p.fields(page.owner()).stream().anyMatch(m -> !m.key().equals(page.member()) && m.id().equals(value.id()))
                 || pins(page.owner()).entrySet().stream()
                         .anyMatch(
                                 e ->
@@ -462,13 +431,13 @@ public final class CombinationModel {
     public boolean canEdit(Page page) {
         if (edits.draft != null) {
             var role = edits.draft.roles.get(page.owner());
-            return page.owner().equals(SELF) || role != null && page.member().equals("output");
+            return page.owner().equals(SELF) || role != null && (page.member().equals("output") || page.member().startsWith("#"));
         }
         // Instance wiring stays editable. Logic supplied by the template is edited once
         // on the definition. Only a device output can be replaced by its owner.
         if (controlled.contains(page)) return false;
         return !inheritedMembers.containsKey(page)
-                && (!inherited.containsKey(page) || page.member().startsWith("!"));
+                && (!inherited.containsKey(page) || inputs.containsKey(page.id()));
     }
 
     String scope(Page page) {
@@ -477,6 +446,10 @@ public final class CombinationModel {
                 && page.member().equals("output")
                 && edits.draft.roles.containsKey(page.owner())) return SELF;
         return page.owner();
+    }
+
+    boolean controlled(Page page) {
+        return controlled.contains(page);
     }
 
     public String origin(Page page) {
@@ -493,21 +466,6 @@ public final class CombinationModel {
                     manual != null && canEdit(page)
                             ? derivedGraphs.getOrDefault(manual, manual)
                             : inherited.get(page);
-            var choices = bindingPins.get(page);
-            if (choices != null) {
-                if (graph == null) {
-                    graph = new LogicGraph();
-                    graph.add(Op.BIND, page.owner(), page.member(), 240, 40);
-                    graph.output().bind(choices);
-                    inherited.put(page, graph);
-                } else if (graph == manual && graph.output().bindingChanges(choices)) {
-                    graph = graph.copy();
-                    graph.output().bind(choices);
-                    derivedGraphs.put(manual, graph);
-                } else if (graph.output().bindingChanges(choices)) {
-                    graph.output().bind(choices);
-                }
-            }
             return graph;
         }
     }
@@ -518,7 +476,7 @@ public final class CombinationModel {
             throw new IllegalArgumentException("请选择工程中被接管的对象");
         for (var page : controlled)
             if (page.owner().equals(child)) {
-                if (inherited.containsKey(page)) edits.graphs.put(page.id(), inherited.get(page));
+                if (inherited.containsKey(page)) edits.graphs.putIfAbsent(page.id(), inherited.get(page).copy());
                 edits.removed.remove(page.id());
             }
         if (master(owner.owner()).equals(child)) edits.detachedOutputs.add(owner.owner());
@@ -709,14 +667,14 @@ public final class CombinationModel {
             Map<String, CombinationTemplate> lib,
             Map<String, Instance> all,
             Map<String, Group> groups) {
-        var next = DesignFiles.decodeEdits(DesignFiles.edits(edits));
+        var next = edits.copy();
         next.templates.clear();
         next.templates.putAll(lib);
         next.instances.clear();
         next.instances.putAll(all);
         next.groups.clear();
         next.groups.putAll(groups);
-        new InterlockingProject(p.sheets, DesignFiles.decodeEdits(DesignFiles.edits(next)));
+        new InterlockingProject(p.available, next.copy());
         edits.templates.clear();
         edits.templates.putAll(lib);
         edits.instances.clear();

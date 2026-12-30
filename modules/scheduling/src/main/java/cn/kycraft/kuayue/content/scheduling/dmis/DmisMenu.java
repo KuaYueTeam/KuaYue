@@ -1,15 +1,20 @@
 package cn.kycraft.kuayue.content.scheduling.dmis;
 
-import static cn.kycraft.kuayue.storage.Workstation.Software.*;
+import cn.kycraft.kuayue.spi.ui.SharedPanel;
+import cn.kycraft.kuayue.KuaYue;
+import cn.kycraft.kuayue.storage.SoftwareReg;
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
+import static cn.kycraft.kuayue.content.scheduling.dmis.SchedulingSoftware.*;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import cn.kycraft.kuayue.interlocking.dispatch.StationFeed;
-import cn.kycraft.kuayue.interlocking.dispatch.StationMonitor;
-import cn.kycraft.kuayue.radio.GsmEquipment;
+import cn.kycraft.kuayue.dispatch.StationFeed;
+import cn.kycraft.kuayue.dispatch.StationMonitor;
 import cn.kycraft.kuayue.radio.RadioDispatch;
 import cn.kycraft.kuayue.spi.ui.ClientUiHooks;
 import cn.kycraft.kuayue.storage.ServerRacks;
+import cn.kycraft.kuayue.storage.UsbDrives;
 import cn.kycraft.kuayue.storage.Workstation;
 import cn.kycraft.kuayue.time.RailwayClock;
 
@@ -22,6 +27,7 @@ import io.micronaut.context.annotation.Context;
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.*;
 
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -38,20 +44,58 @@ import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import java.io.*;
 import java.util.*;
 
-public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationMonitor.Holder {
+public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationMonitor.Holder, SharedPanel.Holder {
+    private final SharedPanel panel;
+    @Override public SharedPanel panel() { return panel; }
+
     private static final ResourceLocation ID = ResourceLocation.parse("kuayue:dmis");
     private static final int PART = 24000;
+    private static final class Display {
+        int box = 2, page;
+        String keyword = "", from = "", to = "";
+    }
+    private final Incoming viewData = new Incoming(PlanFile.MAX);
+    private static final int STATE_MAX = PlanFile.MAX + 1800000;
+    private final Incoming stateData = new Incoming(STATE_MAX);
+
+    /** Only a complete, ordered transfer may replace the visible version. */
+    static final class Incoming {
+        private final int max;
+        private ByteArrayOutputStream data;
+
+        Incoming(int max) { this.max = max; }
+
+        byte[] accept(int offset, boolean last, byte[] part) {
+            if (offset == 0) data = new ByteArrayOutputStream();
+            if (data == null || offset != data.size() || part.length > max - offset) {
+                data = null;
+                throw new IllegalArgumentException("调度台数据不完整，请重新读取");
+            }
+            data.writeBytes(part);
+            if (!last) return null;
+            byte[] bytes = data.toByteArray();
+            data = null;
+            return bytes;
+        }
+    }
+    private final Display display;
     private final Workstation pc;
     private final DeskConnection remote;
 
     // Before software login the server exposes only the wired machine names.
     // The optional file operation stays server-side until the user confirms.
-    private record Login(Workstation.Software app, String operation, String path) {}
+    private record Login(ResourceLocation app, String operation, String path, UUID usb) {}
 
     private final Login login;
     public DeskConnection.View network;
     private int menuId;
-    private String lastState = "";
+    private List<?> lastState;
+    private long outstanding = -1;
+    private int resendAt;
+    private boolean recoveryRequested;
+    private boolean sheetRecovery;
+    private DispatchPlan offered;
+    private boolean keepDraft;
     private long lastTime;
     private final StationMonitor.Session monitor;
 
@@ -60,7 +104,6 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         return monitor;
     }
 
-    private final PlanFile file;
     private ByteArrayOutputStream writing;
     public DispatchPlan plan;
     public String error = "";
@@ -68,6 +111,17 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
     public String terminal = "查询中", radioMessage = "";
     public long clock;
     public Map<UUID, Receipt> receipts = Map.of();
+    public DispatchOrders.Page orders = DispatchOrders.Page.EMPTY;
+    private record Query(DispatchCentre centre, long receipts, long radio, long issued,
+                         List<DispatchPlan.Order> drafts, int box, int page, String keyword, String from, String to) {}
+    private Query lastQuery;
+
+    /** Browse a page from the originating centre. */
+    public void history(int box, int page, String keyword, String from, String to) {
+        command("order_page", "" + box, "" + page, keyword, from, to);
+    }
+
+    private UUID desk() { return remote.rack.id(); }
 
     public record Receipt(
             String station,
@@ -79,7 +133,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
             String advice) {}
 
     private record RadioView(
-            int id, String terminal, long clock, String message, Map<UUID, Receipt> rows)
+            int id, String terminal, long clock, String message, Map<UUID, Receipt> rows, DispatchOrders.Page orders)
             implements CustomPacketPayload {
         static final Type<RadioView> TYPE = new Type<>(ID.withSuffix("_radio"));
 
@@ -97,26 +151,23 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                     return;
                 }
                 if (menu.remote != null) menu.sync(player, false, "");
-                if (menu.remote == null || menu.remote.app == DMIS) menu.radio(player, "");
+                if (menu.remote != null && DMIS.equals(menu.remote.app)) menu.radio(player, "");
             }
         }
     }
 
     private void radio(ServerPlayer p, String message) {
-        var port =
-                remote == null ? GsmEquipment.access(p.serverLevel(), pc) : remote.radio(List.of());
-        String status =
-                port == null
-                        ? "未接终端"
-                        : "G"
-                                + port.number()
-                                + " "
-                                + port.channelName()
-                                + (port.available() ? "" : " 离线");
+        String status = remote.radioStatus();
+        var radio = RadioDispatch.get(p.serverLevel());
+        var book = DispatchOrders.get(p.serverLevel());
+        var db = remote.centre();
+        DispatchPlan current = remote.currentPlan();
+        var query = new Query(db, db == null ? 0 : db.orderChanges(), radio.changes(desk()), book.changes(),
+                current == null ? List.of() : List.copyOf(current.orders), display.box, display.page, display.keyword, display.from, display.to);
+        if (message.isEmpty() && status.equals(terminal) && query.equals(lastQuery)) return;
+        lastQuery = query;
         var entries = new LinkedHashMap<UUID, Receipt>();
-        var history =
-                RadioDispatch.get(p.serverLevel())
-                        .history(remote == null ? pc.diskId() : remote.rack.id());
+        var history = radio.history(desk());
         int skip = history.size() - 512;
         for (var item : history) {
             if (skip-- > 0) continue;
@@ -131,7 +182,10 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                             item.train(),
                             item.advice()));
         }
-        if (message.isEmpty() && terminal.equals(status) && receipts.equals(entries)) return;
+        var next = current == null ? DispatchOrders.Page.EMPTY :
+                book.page(desk(), current, db, radio, display.box, display.page, display.keyword, display.from, display.to);
+        if (message.isEmpty() && terminal.equals(status) && receipts.equals(entries) && orders.equals(next)) return;
+        orders = next;
         terminal = status;
         receipts = entries;
         PacketDistributor.sendToPlayer(
@@ -141,20 +195,18 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                         status,
                         RailwayClock.millis(),
                         message,
-                        entries));
+                        entries, next));
     }
 
+    static DmisMenu client() { return new DmisMenu(null, null, null); }
+
     private DmisMenu(Workstation pc, DeskConnection remote, Login login) {
+        panel = new SharedPanel(pc);
         this.login = login;
         this.pc = pc;
+        display = pc == null ? null : pc.shared(Display.class, Display::new);
         this.remote = remote;
-        monitor =
-                login != null
-                        ? null
-                        : remote == null
-                                ? StationMonitor.open(pc)
-                                : remote.monitor((p, msg) -> sync(p, false, msg));
-        file = pc == null || remote != null || login != null ? null : new PlanFile(pc.volume());
+        monitor = remote == null ? null : remote.monitor((p, msg) -> sync(p, false, msg));
     }
 
     @Context
@@ -167,9 +219,13 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         public void install() {
             bus.addListener(RegisterPayloadHandlersEvent.class, DmisMenu::register);
             NeoForge.EVENT_BUS.addListener(PlayerTickEvent.Post.class, DmisMenu::refresh);
-            PlayerUIMenuType.register(ID, p -> new DmisMenu(null, null, null));
-            for (var app : List.of(DMIS, STPC, DMIS_MAINT))
-                Workstation.Programs.register(app, (p, pc) -> open(p, pc, app));
+            PlayerUIMenuType.register(ID, p -> client());
+            SoftwareReg.of(DMIS.getPath(), "DMIS 行调台", 7, (p, pc) -> open(p, pc, DMIS))
+                    .setParent(KuaYue.REGISTRY);
+            SoftwareReg.of(STPC.getPath(), "车务终端", 8, (p, pc) -> open(p, pc, STPC))
+                    .setParent(KuaYue.REGISTRY);
+            SoftwareReg.of(DMIS_MAINT.getPath(), "DMIS 系统维护", 9, (p, pc) -> open(p, pc, DMIS_MAINT))
+                    .setParent(KuaYue.REGISTRY);
             Workstation.Programs.publisher(DmisMenu::publish);
             NeoForge.EVENT_BUS.addListener(
                     net.neoforged.neoforge.event.tick.LevelTickEvent.Post.class,
@@ -182,62 +238,60 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         }
     }
 
-    private static String publish(ServerPlayer player, Workstation pc, String op, String path)
+    private static String publish(ServerPlayer player, Workstation.Terminal terminal, String op, String path)
             throws IOException {
-        if (!pc.valid(player) || player.isSpectator()) throw new IllegalArgumentException("电脑已断开");
-        if (op.equals("package") || !WiredStations.needsChoice(pc))
-            return DeskConnection.publish(player, pc, op, path, null);
         var app =
                 switch (op) {
                     case "board", "usb_board" -> STPC;
                     case "import" -> DMIS_MAINT;
-                    case "publish" -> TIMETABLE;
+                    case "publish", "package" -> TIMETABLE;
                     default -> throw new IllegalArgumentException("无法识别的文件操作");
                 };
-        new DmisMenu(pc, null, new Login(app, op, path)).show(player, app);
+        var pc = terminal.connect(app);
+        if (pc == null) throw new IllegalArgumentException("缺少对应软件");
+        if (!pc.valid(player) || player.isSpectator()) throw new IllegalArgumentException("电脑已断开");
+        if (op.equals("package") || !WiredStations.needsChoice(pc))
+            return DeskConnection.publish(player, pc, op, path, null);
+        UUID usb = null;
+        if (op.equals("usb_board") || op.equals("import")) {
+            var drive = pc.usb();
+            if (drive == null) throw new IllegalArgumentException("U 盘已移除");
+            usb = drive.id();
+        }
+        new DmisMenu(pc, null, new Login(app, op, path, usb)).show(player, app);
         return "";
     }
 
-    private static void open(ServerPlayer p, Workstation pc, Workstation.Software app) {
-        boolean standalone = app == DMIS && pc.racks().isEmpty() && pc.selectedRack() == null;
-        var local = app == STPC ? WiredStations.get(p.serverLevel()).local(pc) : null;
+    private static void open(ServerPlayer p, Workstation pc, ResourceLocation app) {
+        var local = STPC.equals(app) ? WiredStations.get(p.serverLevel()).local(pc) : null;
         // Keep an offline station usable if another cabinet was attached during the outage,
         // but only while the recorded cabinet still exists in ServerRacks (not purged).
         boolean offline =
                 WiredStations.isOfflineBinding(local, pc, ServerRacks.get(p.serverLevel()));
         if (WiredStations.needsChoice(pc) && !offline) {
-            new DmisMenu(pc, null, new Login(app, "", "")).show(p, app);
+            new DmisMenu(pc, null, new Login(app, "", "", null)).show(p, app);
             return;
         }
-        var connection = standalone ? null : new DeskConnection(p, pc, app, null);
+        var connection = new DeskConnection(p, pc, app, null);
         new DmisMenu(pc, connection, null).show(p, app);
     }
 
-    private void show(ServerPlayer p, Workstation.Software app) {
-        try {
-            byte[] data = file == null ? null : file.load();
-            p.openMenu(
-                            new SimpleMenuProvider(
-                                    (id, inv, player) ->
-                                            new ModularUIContainerMenu(
-                                                    LDMenuTypes.PLAYER_UI.get(), id, inv, this),
-                                    Component.literal(app.title)),
-                            buf -> buf.writeResourceLocation(ID))
-                    .ifPresent(
-                            id -> {
-                                menuId = id;
-                                if (file != null)
-                                    PacketDistributor.sendToPlayer(p, new View(id, data, ""));
-                                else sync(p, true, "");
-                                if (login == null && app == DMIS) radio(p, "");
-                            });
-        } catch (IOException e) {
-            throw new IllegalArgumentException("读取阶段计划失败 " + e.getMessage());
-        }
+    private void show(ServerPlayer p, ResourceLocation app) {
+        p.openMenu(
+                new SimpleMenuProvider(
+                        (id, inv, player) -> new ModularUIContainerMenu(LDMenuTypes.PLAYER_UI.get(), id, inv, this),
+                        Component.literal(SoftwareReg.require(app).title())),
+                buf -> buf.writeResourceLocation(ID))
+            .ifPresent(id -> {
+                menuId = id;
+                pc.menuChanged(p);
+                sync(p, true, "");
+                if (login == null && DMIS.equals(app)) radio(p, "");
+            });
     }
 
     private void connect(ServerPlayer p, List<String> args) throws IOException {
-        if (args.size() != 2) throw new IllegalArgumentException("参数数量有误");
+        if (args.size() != 2 && args.size() != 3) throw new IllegalArgumentException("参数数量有误");
         UUID requested;
         int shift;
         try {
@@ -249,6 +303,10 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         if (shift < 0 || shift > 1) throw new IllegalArgumentException("请核对班别");
         if (p.isSpectator()) throw new IllegalArgumentException("旁观者不能切换调度中心");
         if (login != null && !login.operation().isEmpty()) {
+            if (login.usb() != null) {
+                var current = pc.usb();
+                UsbDrives.requireCurrent(login.usb(), current == null ? null : current.id());
+            }
             var message = DeskConnection.publish(p, pc, login.operation(), login.path(), requested);
             p.closeContainer();
             p.displayClientMessage(Component.literal(message), false);
@@ -256,9 +314,21 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         }
         var app = login == null ? remote.app : login.app();
         var next = new DeskConnection(p, pc, app, requested);
-        next.login(shift);
+        next.login(shift, args.size() == 3 ? args.get(2) : "");
         // A fresh menu id fences off delayed writes and subscriptions from the previous desk.
         new DmisMenu(pc, next, null).show(p, app);
+        // Selecting a centre moves this display once. Each operator still uses their own permissions.
+        for (var other : p.serverLevel().players()) {
+            if (other == p || !(other.containerMenu instanceof ModularUIContainerMenu menu)
+                    || !(menu.uiHolder instanceof DmisMenu view) || view.display != display
+                    || !view.pc.valid(other) || view.login != null && !view.login.operation().isEmpty()) continue;
+            try {
+                var connection = new DeskConnection(other, view.pc, app, requested);
+                new DmisMenu(view.pc, connection, null).show(other, app);
+            } catch (IllegalArgumentException invalid) {
+                other.displayClientMessage(Component.literal(invalid.getMessage()), false);
+            }
+        }
     }
 
     @Override
@@ -274,6 +344,27 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                 this, p, () -> ModularUI.of(UI.of(new UIElement(), List.of(), size -> size), p));
     }
 
+    private static int argumentLimit(String op, int index) {
+        if ("memo".equals(op)) {
+            if (index == 1) return DeskConnection.TITLE_LIMIT;
+            if (index == 2) return DeskConnection.BODY_LIMIT;
+        }
+        return 2048;
+    }
+
+    static void writeArgs(FriendlyByteBuf buf, String op, List<String> args) {
+        buf.writeVarInt(args.size());
+        for (int i = 0; i < args.size(); i++) buf.writeUtf(args.get(i), argumentLimit(op, i));
+    }
+
+    static List<String> readArgs(FriendlyByteBuf buf, String op) {
+        int count = buf.readVarInt();
+        if (count < 0 || count > 514) throw new IllegalArgumentException("参数过多");
+        var args = new ArrayList<String>(count);
+        for (int i = 0; i < count; i++) args.add(buf.readUtf(argumentLimit(op, i)));
+        return args;
+    }
+
     private record Request(int id, String op, List<String> args, long expected)
             implements CustomPacketPayload {
         static final Type<Request> TYPE = new Type<>(ID.withSuffix("_request"));
@@ -283,7 +374,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         }
     }
 
-    private record State(int id, byte[] data) implements CustomPacketPayload {
+    private record State(int id, int offset, boolean last, byte[] data) implements CustomPacketPayload {
         static final Type<State> TYPE = new Type<>(ID.withSuffix("_state"));
 
         public Type<State> type() {
@@ -292,19 +383,60 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
     }
 
     public void command(String op, String... args) {
-        if (network != null)
+        if (network != null || op.equals("order_page") || op.equals("reread"))
             PacketDistributor.sendToServer(
                     new Request(menuId, op, List.of(args), plan == null ? -1 : plan.revision));
     }
 
+    // Only the latest completed sheet may replace an editor's draft.
+    void receiveSheet(DispatchPlan value) {
+        if (pending > 0) offered = value;
+        else if (!keepDraft) plan = value;
+    }
+
+    void completed(String result) {
+        pending = Math.max(0, pending - 1);
+        if (!result.isEmpty()) {
+            offered = null;
+            keepDraft = true;
+            error = result + " · Ctrl+R 放弃草稿并重读";
+        } else if (pending == 0 && offered != null) {
+            plan = offered;
+            offered = null;
+            keepDraft = false;
+            error = "";
+        }
+    }
+
+    public void reload() {
+        if (pending != 0) return;
+        keepDraft = false;
+        offered = null;
+        error = "";
+        command("reread");
+    }
+
+    private void recover(int id, boolean sheet) {
+        if (!keepDraft) error = "调度台数据不完整，Ctrl+R 重新读取";
+        if (sheet ? sheetRecovery : recoveryRequested) return;
+        if (sheet) sheetRecovery = true;
+        else recoveryRequested = true;
+        PacketDistributor.sendToServer(new Request(id, "reread", List.of(), -1));
+    }
+
     private void sync(ServerPlayer p, boolean initial, String message) {
-        boolean changed = remote != null && remote.hasPlan() && (initial || remote.dayChanged());
+        sync(p, initial, message, false);
+    }
+
+    private void sync(ServerPlayer p, boolean initial, String message, boolean saved) {
+        boolean changed = remote != null && remote.hasPlan() && (initial || saved || remote.dayChanged()
+                || outstanding >= 0 && p.tickCount - resendAt >= 0);
         byte[] planData = changed ? PlanFile.encode(remote.readDay()) : null;
         DeskConnection.View v;
         if (login != null) {
             v = new DeskConnection.View();
             v.selecting = true;
-            v.mode = login.app().name();
+            v.mode = login.app().getPath().toUpperCase(java.util.Locale.ROOT);
             v.today = RailwayClock.date().toString();
             v.time = RailwayClock.millis();
             v.centres = DeskConnection.choices(pc);
@@ -312,28 +444,42 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         } else v = remote.view(initial);
         v.notice = message;
         long now = v.time;
-        v.time = 0;
-        String json = DispatchCentre.JSON.toJson(v);
-        v.time = now;
-        if (!json.equals(lastState) || !message.isEmpty()) {
-            var bytes = DispatchCentre.JSON.toJson(v).getBytes(UTF_8);
-            if (bytes.length > 1800000) {
-                p.sendSystemMessage(Component.literal("车站记录超出单次传输上限"));
+        var visible = v.visibleState();
+        if (initial || !visible.equals(lastState) || !message.isEmpty()) {
+            var bytes = RailwayNbt.write(RailwayNbt.fields(v));
+            if (bytes.length > STATE_MAX) {
+                p.displayClientMessage(Component.literal("调度台数据超限，请缩小查询范围"), false);
                 return;
             }
-            PacketDistributor.sendToPlayer(p, new State(menuId, bytes));
-            lastState = json;
+            for (int start = 0; start < bytes.length; start += PART) {
+                int end = Math.min(bytes.length, start + PART);
+                PacketDistributor.sendToPlayer(p,
+                        new State(menuId, start, end == bytes.length, Arrays.copyOfRange(bytes, start, end)));
+            }
+            lastState = visible;
         } else if (lastTime != now) {
             PacketDistributor.sendToPlayer(
                     p,
                     new State(
-                            menuId, java.nio.ByteBuffer.allocate(Long.BYTES).putLong(now).array()));
+                            menuId, 0, true, java.nio.ByteBuffer.allocate(Long.BYTES).putLong(now).array()));
         }
         lastTime = now;
-        if (changed) PacketDistributor.sendToPlayer(p, new View(menuId, planData, ""));
+        if (changed) {
+            sendSheet(p, menuId, planData);
+            outstanding = remote.revision;
+            resendAt = p.tickCount + 100;
+        }
     }
 
-    private record Write(int id, boolean first, boolean last, int issue, byte[] data)
+    private static void sendSheet(ServerPlayer p, int id, byte[] data) {
+        for (int offset = 0; offset < data.length; offset += PART) {
+            int end = Math.min(offset + PART, data.length);
+            PacketDistributor.sendToPlayer(p, new View(id, Arrays.copyOfRange(data, offset, end), "",
+                    offset, end == data.length));
+        }
+    }
+
+    private record Write(int id, long base, boolean first, boolean last, int issue, byte[] data)
             implements CustomPacketPayload {
         static final Type<Write> TYPE = new Type<>(ID.withSuffix("_write"));
 
@@ -342,7 +488,8 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
         }
     }
 
-    private record View(int id, byte[] bytes, String error) implements CustomPacketPayload {
+    private record View(int id, byte[] bytes, String error, int offset, boolean last) implements CustomPacketPayload {
+        View(int id, byte[] bytes, String error) { this(id, bytes, error, 0, true); }
         static final Type<View> TYPE = new Type<>(ID.withSuffix("_view"));
 
         public Type<View> type() {
@@ -368,25 +515,42 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                             b.writeVarInt(r.id);
                             b.writeUtf(r.op, 24);
                             b.writeLong(r.expected);
-                            b.writeVarInt(r.args.size());
-                            for (String s : r.args) b.writeUtf(s, 2048);
+                            writeArgs(b, r.op, r.args);
                         },
                         b -> {
                             int id = b.readVarInt();
                             String op = b.readUtf(24);
                             long expected = b.readLong();
-                            int n = b.readVarInt();
-                            if (n < 0 || n > 514) throw new IllegalArgumentException("参数过多");
-                            var args = new ArrayList<String>();
-                            for (int i = 0; i < n; i++) args.add(b.readUtf(2048));
-                            return new Request(id, op, args, expected);
+                            return new Request(id, op, readArgs(b, op), expected);
                         }),
                 (r, c) ->
                         c.enqueueWork(
                                 () -> {
                                     if (!(c.player() instanceof ServerPlayer p)) return;
                                     var h = current(p, r.id);
-                                    if (h == null || h.remote == null && h.login == null) return;
+                                    if (h == null) return;
+                                    if (r.op.equals("sheet_ack")) {
+                                        if (h.outstanding == r.expected) h.outstanding = -1;
+                                        return;
+                                    }
+                                    if (r.op.equals("reread")) {
+                                        h.sync(p, true, "");
+                                        return;
+                                    }
+                                    if (r.op.equals("order_page") && h.login == null
+                                            && (h.remote != null && h.remote.hasPlan() && h.remote.wired())) {
+                                        if (r.args.size() != 5) return;
+                                        try {
+                                            h.display.box = Math.clamp(Integer.parseInt(r.args.get(0)), 0, 5);
+                                            h.display.page = Math.clamp(Integer.parseInt(r.args.get(1)), 0, 100000);
+                                        } catch (NumberFormatException invalid) { return; }
+                                        h.display.keyword = r.args.get(2);
+                                        h.display.from = r.args.get(3);
+                                        h.display.to = r.args.get(4);
+                                        h.radio(p, "");
+                                        return;
+                                    }
+                                    if (h.remote == null && h.login == null) return;
                                     String result;
                                     try {
                                         if (r.op.equals("connect")) {
@@ -395,7 +559,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                                         }
                                         if (h.login != null)
                                             throw new IllegalArgumentException("请先选择调度中心");
-                                        if (r.op.equals("unbind")) {
+                                        if (r.op.equals("unbind") || r.op.equals("transfer_out")) {
                                             String message =
                                                     h.remote.command(r.op, r.args, r.expected);
                                             p.closeContainer();
@@ -403,6 +567,8 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                                                     Component.literal(message), false);
                                             return;
                                         }
+                                        if (r.op.equals("order"))
+                                            throw new IllegalArgumentException("请从命令窗口核对本次签发内容");
                                         result = h.remote.command(r.op, r.args, r.expected);
                                     } catch (IOException | RuntimeException ex) {
                                         result = Objects.toString(ex.getMessage(), "请核对输入");
@@ -414,30 +580,40 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                 StreamCodec.of(
                         (b, r) -> {
                             b.writeVarInt(r.id);
+                            b.writeVarInt(r.offset);
+                            b.writeBoolean(r.last);
                             b.writeByteArray(r.data);
                         },
-                        b -> new State(b.readVarInt(), b.readByteArray(1800000))),
+                        b -> new State(b.readVarInt(), b.readVarInt(), b.readBoolean(), b.readByteArray(PART))),
                 (r, c) ->
                         c.enqueueWork(
                                 () -> {
                                     var h = current(c.player(), r.id);
                                     if (h == null) return;
-                                    if (r.data.length == Long.BYTES) {
-                                        if (h.network != null)
-                                            h.network.time =
-                                                    java.nio.ByteBuffer.wrap(r.data).getLong();
+                                    h.menuId = r.id;
+                                    DeskConnection.View view;
+                                    try {
+                                        var bytes = h.stateData.accept(r.offset, r.last, r.data);
+                                        if (bytes == null) return;
+                                        if (bytes.length == Long.BYTES) {
+                                            if (h.network != null)
+                                                h.network.time = java.nio.ByteBuffer.wrap(bytes).getLong();
+                                            else h.recover(r.id, false);
+                                            return;
+                                        }
+                                        view = RailwayNbt.model(RailwayNbt.read(bytes), DeskConnection.View.class);
+                                    } catch (RuntimeException invalid) {
+                                        h.recover(r.id, false);
                                         return;
                                     }
-                                    var view =
-                                            DispatchCentre.JSON.fromJson(
-                                                    new String(r.data, UTF_8),
-                                                    DeskConnection.View.class);
+                                    if (h.recoveryRequested && !h.keepDraft) h.error = "";
+                                    h.recoveryRequested = false;
                                     if (view.basic == null && h.network != null)
                                         view.basic = h.network.basic;
                                     h.network = view;
-                                    h.menuId = r.id;
                                     if (h.plan == null
                                             && (view.selecting
+                                                    || view.mode.equals("MONITOR")
                                                     || view.mode.equals("STPC")
                                                     || view.mode.equals("DMIS_MAINT")))
                                         h.plan = new DispatchPlan();
@@ -448,6 +624,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                 StreamCodec.of(
                         (b, r) -> {
                             b.writeVarInt(r.id);
+                            b.writeVarLong(r.base);
                             b.writeBoolean(r.first);
                             b.writeBoolean(r.last);
                             b.writeVarInt(r.issue);
@@ -456,6 +633,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                         b ->
                                 new Write(
                                         b.readVarInt(),
+                                        b.readVarLong(),
                                         b.readBoolean(),
                                         b.readBoolean(),
                                         b.readVarInt(),
@@ -476,6 +654,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                             b.writeUtf(r.terminal);
                             b.writeLong(r.clock);
                             b.writeUtf(r.message);
+                            b.writeByteArray(DispatchCentre.JSON.toJson(r.orders).getBytes(UTF_8));
                             b.writeVarInt(r.rows.size());
                             r.rows.forEach(
                                     (id, row) -> {
@@ -494,6 +673,8 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                             String terminal = b.readUtf();
                             long clock = b.readLong();
                             String message = b.readUtf();
+                            var orders = DispatchCentre.JSON.fromJson(new String(b.readByteArray(1500000), UTF_8),
+                                    DispatchOrders.Page.class);
                             int count = b.readVarInt();
                             if (count < 0 || count > 512)
                                 throw new IllegalArgumentException("回执数量异常");
@@ -509,7 +690,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                                                 b.readLong(),
                                                 b.readUtf(10),
                                                 b.readUtf(192)));
-                            return new RadioView(id, terminal, clock, message, Map.copyOf(rows));
+                            return new RadioView(id, terminal, clock, message, Map.copyOf(rows), orders);
                         }),
                 (r, c) ->
                         c.enqueueWork(
@@ -519,6 +700,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                                     h.terminal = r.terminal;
                                     h.clock = r.clock;
                                     h.receipts = r.rows;
+                                    h.orders = r.orders;
                                     if (!r.message.isBlank()) h.radioMessage = r.message;
                                 }));
         registrar.playToClient(
@@ -528,34 +710,56 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
                             b.writeVarInt(r.id);
                             b.writeByteArray(r.bytes);
                             b.writeUtf(r.error);
+                            b.writeVarInt(r.offset);
+                            b.writeBoolean(r.last);
                         },
-                        b -> new View(b.readVarInt(), b.readByteArray(PlanFile.MAX), b.readUtf())),
+                        b -> new View(b.readVarInt(), b.readByteArray(PART), b.readUtf(), b.readVarInt(), b.readBoolean())),
                 (r, c) ->
                         c.enqueueWork(
                                 () -> {
                                     var h = current(c.player(), r.id);
                                     if (h == null) return;
-                                    if (r.bytes.length != 0) h.plan = PlanFile.decode(r.bytes);
-                                    else h.pending = Math.max(0, h.pending - 1);
-                                    h.error = r.error;
+                                    if (r.bytes.length != 0) {
+                                        DispatchPlan received;
+                                        try {
+                                            var data = h.viewData.accept(r.offset, r.last, r.bytes);
+                                            if (data == null) return;
+                                            received = PlanFile.decode(data);
+                                        } catch (RuntimeException invalid) {
+                                            h.recover(r.id, true);
+                                            return;
+                                        }
+                                        if (h.sheetRecovery && !h.keepDraft) h.error = "";
+                                        h.sheetRecovery = false;
+                                        h.receiveSheet(received);
+                                        PacketDistributor.sendToServer(new Request(r.id, "sheet_ack", List.of(), received.revision));
+                                    } else h.completed(r.error);
                                 }));
     }
 
-    public void save(Player p) {
-        save(p, 0);
+    private static final int ADJUST = 3;
+    private long writeBase;
+
+    public void save(Player p, boolean reversible) {
+        send(p, reversible ? ADJUST : 0, PlanFile.encode(plan));
     }
 
-    /** A wireless issue request is part of the same ordered write as the command revision. */
-    public void save(Player p, int issue) {
+    /** Submit only the reviewed order and its previous revision, independent of the chart edit buffer. */
+    public void order(Player player, DispatchOrders.Edit edit, int mode) {
+        if (pending != 0) throw new IllegalArgumentException("请等待上一次保存完成");
+        send(player, mode == 0 ? 2 : mode, DispatchCentre.JSON.toJson(edit).getBytes(UTF_8));
+    }
+
+    private void send(Player p, int issue, byte[] data) {
         if (current(p, p.containerMenu.containerId) != this) return;
-        byte[] data = PlanFile.encode(plan);
+        error = "";
         pending++;
         for (int start = 0; start < data.length; start += PART) {
             int end = Math.min(data.length, start + PART);
             PacketDistributor.sendToServer(
                     new Write(
                             p.containerMenu.containerId,
-                            start == 0,
+                            plan == null ? -1 : plan.revision, start == 0,
                             end == data.length,
                             end == data.length ? issue : 0,
                             Arrays.copyOfRange(data, start, end)));
@@ -563,7 +767,7 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
     }
 
     private void write(ServerPlayer p, Write cmd) {
-        if (login != null) return;
+        if (remote == null || !remote.hasPlan()) return;
         if (p.isSpectator()) {
             writing = null;
             if (!cmd.last) return;
@@ -573,76 +777,64 @@ public final class DmisMenu implements PlayerUIMenuType.PlayerUIHolder, StationM
             return;
         }
         String message = "";
+        boolean savedPlan = false;
         try {
-            if (cmd.first) writing = new ByteArrayOutputStream();
+            if (cmd.first) {
+                writing = new ByteArrayOutputStream();
+                writeBase = cmd.base;
+            }
+            if (cmd.base != writeBase) throw new IOException("运行图版本不一致");
             if (writing == null || writing.size() + cmd.data.length > PlanFile.MAX)
                 throw new IOException("写入中断");
             writing.writeBytes(cmd.data);
             if (!cmd.last) return;
             var bytes = writing.toByteArray();
-            if (remote == null) file.save(bytes);
-            else remote.save(bytes);
-            if (cmd.issue != 0) {
+            DispatchOrders.Edit edit = null;
+            if (cmd.issue != 0 && cmd.issue != ADJUST) {
+                if (cmd.issue != -1 && cmd.issue != 1 && cmd.issue != 2)
+                    throw new IllegalArgumentException("请核对发送方式");
+                edit = DispatchCentre.JSON.fromJson(new String(bytes, UTF_8), DispatchOrders.Edit.class);
+                var current = PlanFile.decode(PlanFile.encode(remote.readDay()));
+                edit.apply(current);
+                bytes = PlanFile.encode(current);
+            }
+            remote.save(bytes, cmd.issue == ADJUST);
+            savedPlan = true;
+            if (edit != null && cmd.issue != 2) {
                 try {
-                    if (p.isSpectator()) throw new IllegalArgumentException("旁观者不能发令");
-                    var plan = PlanFile.decode(bytes);
-                    if (cmd.issue < 0 && remote != null) {
-                        var order =
-                                plan.orders.stream()
-                                        .filter(o -> o.number() == -cmd.issue)
-                                        .findFirst()
-                                        .orElseThrow(
-                                                () -> new IllegalArgumentException("请核对命令号"));
-                        message =
-                                remote.command(
-                                        "order",
-                                        List.of(order.revision().toString()),
-                                        remote.revision);
+                    var saved = remote.currentPlan();
+                    var o = edit.order();
+                    if (!saved.orders.contains(o)) throw new IllegalArgumentException("命令版本已变化，请重新核对");
+                    boolean wireless = cmd.issue == 1;
+                    UUID relay = edit.relay().isEmpty() ? null : saved.siteId(edit.relay());
+                    if (!wireless) {
+                        if (remote == null) throw new IllegalArgumentException("未连接车站终端");
+                        message = remote.command("order", List.of(o.revision().toString()), remote.revision);
                     } else {
-                        if (!"调度命令".equals(plan.notes.get("命令/" + cmd.issue + "/wire")))
+                        if (!"调度命令".equals(edit.fields().get("wire")))
                             throw new IllegalArgumentException("无线发送仅支持调度命令");
-                        var orders =
-                                plan.orders.stream().filter(o -> o.number() == cmd.issue).toList();
-                        if (orders.size() != 1) throw new IllegalArgumentException("请核对命令号");
-                        var o = orders.getFirst();
-                        var result =
-                                RadioDispatch.get(p.serverLevel())
-                                        .issue(
-                                                remote == null
-                                                        ? GsmEquipment.access(p.serverLevel(), pc)
-                                                        : remote.radio(o.receivers()),
-                                                remote == null ? pc.diskId() : remote.rack.id(),
-                                                o.revision(),
-                                                o.train().strip().toUpperCase(Locale.ROOT),
-                                                o.number(),
-                                                o.type(),
-                                                o.dispatcher(),
-                                                p.getGameProfile().getName(),
-                                                o.engine().strip(),
-                                                o.text());
-                        radio(
-                                p,
-                                "第 "
-                                        + cmd.issue
-                                        + " 号 · "
-                                        + o.train()
-                                        + " "
-                                        + (result.confirmed() ? "已签收" : "已接收，待司机签收"));
+                        var result = RadioDispatch.get(p.serverLevel()).issue(
+                                remote.radio(edit.relay()),
+                                desk(), o.revision(), o.train(), o.number(), o.type(), o.dispatcher(),
+                                p.getGameProfile().getName(), o.engine().strip(), o.text());
+                        message = "第 " + o.number() + " 号 · " + o.train()
+                                + (result.confirmed() ? "已签收" : "已接收，待司机签收");
                     }
+                    if (wireless) DispatchOrders.get(p.serverLevel()).issued(desk(), saved, o, true, edit.retain(), relay,
+                            p.getGameProfile().getName(), RailwayClock.millis());
                 } catch (IllegalArgumentException e) {
-                    radio(p, "已保存，未发送 · " + e.getMessage());
+                    message = "已保存，未发送 · " + e.getMessage();
                 }
             }
+            if (edit != null) radio(p, message);
         } catch (IOException | RuntimeException e) {
             message = "未保存 · " + e.getMessage();
             p.sendSystemMessage(Component.literal(message));
         }
         writing = null;
-        if (remote != null && remote.hasPlan()) {
-            PacketDistributor.sendToPlayer(
-                    p, new View(cmd.id, PlanFile.encode(remote.readDay()), ""));
-            sync(p, false, message);
-        }
-        PacketDistributor.sendToPlayer(p, new View(cmd.id, new byte[0], message));
+        if (!cmd.last) return;
+        if (savedPlan && remote.hasPlan()) sync(p, false, message, true);
+        PacketDistributor.sendToPlayer(p, new View(cmd.id, new byte[0],
+                message.startsWith("未保存") ? message : ""));
     }
 }

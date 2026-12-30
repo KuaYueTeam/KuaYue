@@ -78,8 +78,8 @@ class UsbDrivesTest {
 
     @Test
     void workstationIncludesCbiSoftwareAndSafeDefaults() {
-        assertEquals("cbi", Workstation.Software.CBI.key());
-        assertEquals("计算机联锁操表", Workstation.Software.CBI.title);
+        assertEquals("cbi", SoftwareReg.key(SoftwareReg.builtin("cbi")));
+        assertEquals("other:cbi", SoftwareReg.key(net.minecraft.resources.ResourceLocation.parse("other:cbi")));
 
         Workstation minimal =
                 new Workstation() {
@@ -95,5 +95,26 @@ class UsbDrivesTest {
                 };
         assertNull(minimal.usb());
         assertEquals(List.of(), minimal.linkedEndpoints());
+    }
+
+    @Test
+    void swapAndCopyUseFullIdentityAndExplicitReplacement() throws Exception {
+        var id = UUID.randomUUID();
+        var samePrefix = new UUID(id.getMostSignificantBits(), id.getLeastSignificantBits() + 1);
+        assertEquals(UsbDrives.shortId(id), UsbDrives.shortId(samePrefix));
+        assertThrows(IllegalArgumentException.class, () -> UsbDrives.requireCurrent(id, samePrefix));
+        assertThrows(IllegalArgumentException.class, () -> UsbDrives.requireCurrent(id, null));
+        assertThrows(IllegalArgumentException.class, () -> UsbDrives.requireCurrent(null, null));
+        UsbDrives.requireCurrent(id, id);
+        try (var disk = new PathWorkVolume(id, root.resolve("local"));
+             var usb = new PathWorkVolume(samePrefix, root.resolve("portable"))) {
+            var path = "测绘图纸/同名.nbt";
+            disk.write(path, new byte[]{1});
+            usb.write(path, new byte[]{2});
+            assertThrows(IOException.class, () -> UsbDrives.copyFile(usb, disk, path));
+            assertArrayEquals(new byte[]{1}, disk.read(path));
+            UsbDrives.copyFile(usb, disk, path, true);
+            assertArrayEquals(new byte[]{2}, disk.read(path));
+        }
     }
 }

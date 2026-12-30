@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.cbi;
 
+import cn.kycraft.kuayue.interlocking.design.ChannelKey.Port;
+
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.Value.*;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -26,8 +28,7 @@ import cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import cn.kycraft.kuayue.interlocking.design.LogicGraph.Op;
 import cn.kycraft.kuayue.interlocking.design.LogicGraph.Value;
 import cn.kycraft.kuayue.interlocking.design.RelayExchange;
-import cn.kycraft.kuayue.interlocking.design.RelayExchange.ReadSlot;
-import cn.kycraft.kuayue.interlocking.design.RelayExchange.WriteContribution;
+import cn.kycraft.kuayue.interlocking.design.BlockCabinetTest.Rack;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.PointPort;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.Role;
 import cn.kycraft.kuayue.interlocking.design.StandardPorts.SectionPort;
@@ -36,6 +37,8 @@ import cn.kycraft.kuayue.interlocking.design.StandardPorts.ZonePort;
 import cn.kycraft.kuayue.interlocking.design.Station6502;
 import cn.kycraft.kuayue.interlocking.design.StationDesign;
 import cn.kycraft.kuayue.interlocking.design.StationTelemetry.PointPosition;
+import cn.kycraft.kuayue.interlocking.design.StationTelemetry.BlockSnapshot;
+import cn.kycraft.kuayue.interlocking.design.StandardPorts.BlockPort;
 import cn.kycraft.kuayue.interlocking.plan.InterlockingPlan;
 import cn.kycraft.kuayue.interlocking.plan.Td5Layout;
 import cn.kycraft.kuayue.interlocking.survey.CorridorFixtures;
@@ -65,7 +68,7 @@ import java.util.*;
  *       approach locking 3600-tick uninterruptible timer + three-point check release + seal-break
  *       section fault release + full NBT save/load.
  *   <li>A10: Hybrid neighbor stations — Station A pure CBI (strictly local config) + standalone
- *       64D B1 block cabinet via {@link RelayExchange} ↔ Station B real 6502 (64D B1+B2).
+ *       64D B1/B2 cabinet via {@link RelayExchange} ↔ Station B real 6502 (64D B1+B2).
  * </ul>
  */
 public class PureCbiEngineAndBlockTest {
@@ -127,7 +130,11 @@ public class PureCbiEngineAndBlockTest {
             String path = CbiPlanCodec.writeToVolume(usb, "station_a", compiled);
             assertEquals("cbi_plans/station_a.cbi_plan", path);
             assertEquals(List.of(path), CbiPlanCodec.listInVolume(usb));
-            loaded = CbiPlanCodec.readFromVolume(usb, path);
+            String custom = "plans/branch/station_a.cbi_plan";
+            usb.write(custom, usb.read(path));
+            usb.write("plans/branch/readme.txt", new byte[]{1});
+            assertEquals(List.of(path, custom), CbiPlanCodec.listInVolume(usb));
+            loaded = CbiPlanCodec.readFromVolume(usb, custom);
         }
         assertEquals("甲站纯CBI", loaded.stationName());
         assertEquals(compiled.table().routes().size(), loaded.table().routes().size());
@@ -186,7 +193,7 @@ public class PureCbiEngineAndBlockTest {
 
         // 6. Verify CbiPlanCodec rejects bad version & dangling references.
         CompoundTag badVer = CbiPlanCodec.encodeTag(compiled);
-        badVer.putInt("Version", 999);
+        badVer.putInt("SchemaVersion", 999);
         assertThrows(IllegalArgumentException.class, () -> CbiPlanCodec.decodeTag(badVer));
     }
 
@@ -244,7 +251,34 @@ public class PureCbiEngineAndBlockTest {
     }
 
     @Test
-    void lossOfOneRequiredLensStopsTheSignalUntilRouteIsReleasedEvenAcrossReload() {
+    void restoredDriveNeedsManualStartAndCanReopenAnIntactLockedRoute() {
+        for (boolean reload : List.of(false, true)) {
+            var engine = openArrival();
+            var start = engine.plan().table().route("ARR").orElseThrow().startPort();
+            engine.failSignalDrive("XA");
+            engine.tick();
+            if (reload) {
+                var saved = engine.save();
+                engine = new CbiRuntimeEngine(engine.plan());
+                engine.load(saved);
+            }
+            engine.setSignalFeedback("XA", Set.of(), UNKNOWN);
+            assertFalse(engine.pressPort(UUID.randomUUID(), start, 10, false).accepted());
+            engine.setAllSectionsClear();
+            engine.setAllSignalsRedProved();
+            for (int i = 0; i < 5; i++) engine.tick();
+            assertEquals("H", engine.signalAspectCommand("XA"));
+            assertTrue(engine.isSectionLocked("S1"));
+            assertTrue(engine.pressPort(UUID.randomUUID(), start, 15, false).accepted());
+            engine.tick();
+            engine.tick();
+            assertEquals("U", engine.signalAspectCommand("XA"));
+            assertTrue(engine.isSectionLocked("S1"));
+        }
+    }
+
+    @Test
+    void lossOfOneRequiredLensClosesSignalAndAllowsCancellationAndRebookingAfterReload() {
         var layout = new SignalConfiguration(
                 List.of(SignalConfiguration.Column.parse("U1 L H U2 B")), true, false, 0, 0);
         var filaments = new Filaments();
@@ -308,7 +342,7 @@ public class PureCbiEngineAndBlockTest {
         engine.tick();
         assertTrue(engine.isSectionLocked("S1"));
         engine.setSignalRedProved("XA");
-        engine.tick();
+        for (int i = 1; i < CbiRuntimeEngine.SECTION_CLEAR_TICKS; i++) engine.tick();
         assertFalse(engine.isSectionLocked("S1"));
         assertTrue(engine.isSectionLocked("S2"));
     }
@@ -325,6 +359,9 @@ public class PureCbiEngineAndBlockTest {
         assertTrue(engine.activeRoute("ARR").isEmpty());
 
         engine = openArrival();
+        assertFalse(engine.triggerSectionFaultRelease("S1", true).accepted());
+        engine.failSignalDrive("XA");
+        engine.setSignalRedProved("XA");
         assertTrue(engine.triggerSectionFaultRelease("S1", true).accepted());
         engine.tick();
         assertFalse(engine.isSignalCommandedOpen("XA"));
@@ -338,7 +375,7 @@ public class PureCbiEngineAndBlockTest {
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U", "L"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U", "L"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S3", "S3", SignalKind.EXIT, List.of("H", "U", "L"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "APP", "接近区段", List.of("APP")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addSection(new SectionEntry(area, "SEC2", "2DG", List.of("SEC2")))
@@ -413,6 +450,9 @@ public class PureCbiEngineAndBlockTest {
         engine.tick();
         engine.applyIdealFieldEcho();
         engine.tick();
+        assertFalse(engine.isSignalCommandedOpen("S1"));
+        assertTrue(engine.pressPort(UUID.randomUUID(), r1.startPort(), 50, false).accepted());
+        engine.tick();
         assertTrue(engine.isSignalCommandedOpen("S1"));
 
         // 3. Approach locking: with APP occupied, cancel MUST run full 3600-tick uninterruptible timer.
@@ -448,11 +488,16 @@ public class PureCbiEngineAndBlockTest {
         reloaded.load(saved);
         assertTrue(reloaded.isPointSingleLocked("P1"), "NBT reload must retain latched SINGLE_LOCK");
         assertEquals(
-                CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS - 100,
+                CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS,
                 reloaded.activeRoute("R1").orElseThrow().releaseTimerTicks);
 
-        // Advance remaining 3499 ticks -> still locked!
-        for (int i = 0; i < 3499; i++) reloaded.tick();
+        // A saved or pre-load red contact cannot advance a release timer.
+        reloaded.tick();
+        assertEquals(CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS,
+                reloaded.activeRoute("R1").orElseThrow().releaseTimerTicks);
+        reloaded.setAllSignalsRedProved();
+        // Re-establish 3599 uninterrupted samples -> still locked!
+        for (int i = 0; i < 3599; i++) reloaded.tick();
         assertTrue(reloaded.activeRoute("R1").isPresent(), "Must stay locked before tick 3600");
         // Final tick -> unlocks!
         reloaded.tick();
@@ -466,6 +511,7 @@ public class PureCbiEngineAndBlockTest {
         reloaded.applyIdealFieldEcho();
         reloaded.tick();
         assertTrue(reloaded.isSignalCommandedOpen("S1"));
+        reloaded.applyIdealFieldEcho();
 
         // Flicker SEC1 occupied -> clear WITHOUT occupying SEC2 -> SEC1 must NOT release!
         reloaded.setSectionOccupied("SEC1", true);
@@ -484,7 +530,7 @@ public class PureCbiEngineAndBlockTest {
         reloaded.tick();
         assertTrue(reloaded.isSectionLocked("SEC1"), "The last field sample still proves an open signal");
         reloaded.applyIdealFieldEcho();
-        reloaded.tick();
+        for (int i = 1; i < CbiRuntimeEngine.SECTION_CLEAR_TICKS; i++) reloaded.tick();
         assertFalse(reloaded.isSectionLocked("SEC1"), "SEC1 must release after 3-point check");
         assertTrue(reloaded.isSectionLocked("SEC2"), "SEC2 must remain locked while occupied");
 
@@ -498,15 +544,19 @@ public class PureCbiEngineAndBlockTest {
         reloaded.tick();
         reloaded.applyIdealFieldEcho();
         reloaded.tick();
+        reloaded.failSignalDrive("S1");
         reloaded.setSignalRedProved("S1");
-        var zra = new ZonePort(area, Set.of("P1"), Role.ZRA);
+        var qja = new ZonePort(area, Set.of("P1"), Role.QJA);
         var sga1 = new SectionPort(area, "SEC1", Role.SGA);
+        assertFalse(reloaded.pressPort(client, sga1, 0, true).accepted(),
+                "确认本身不能替代选择咽喉");
+        assertFalse(reloaded.pressComboPorts(client, qja.withRole(Role.GDA), sga1, 0, true).accepted());
         assertTrue(
-                reloaded.pressComboPorts(client, zra, sga1, 0, false).requiresConfirmation(),
-                "ZRA+SGA must demand seal-break confirmation");
+                reloaded.pressComboPorts(client, qja, sga1, 0, false).requiresConfirmation(),
+                "区解+SGA must demand seal-break confirmation");
         assertTrue(reloaded.isSectionLocked("SEC1"));
-        assertTrue(reloaded.pressComboPorts(client, zra, sga1, 0, true).accepted());
-        assertFalse(reloaded.isSectionLocked("SEC1"), "Confirmed ZRA+SGA releases only SEC1");
+        assertTrue(reloaded.pressComboPorts(client, qja, sga1, 0, true).accepted());
+        assertFalse(reloaded.isSectionLocked("SEC1"), "Confirmed 区解+SGA releases only SEC1");
         assertTrue(reloaded.isSectionLocked("SEC2"), "Adjacent SEC2 must remain locked");
     }
 
@@ -540,18 +590,7 @@ public class PureCbiEngineAndBlockTest {
         assertFalse(serializedA.contains(docB.id().toString()), "Station A must NOT store Station B ID");
         assertFalse(serializedA.contains(docB.name()), "Station A must NOT store Station B name");
 
-        // Build Station A's standalone 64D B1 cabinet (paired only with local B2 line adapter).
-        var blockProjA = Station6502.generate(rawA, standard).project();
-        String b1A = instanceByName(blockProjA, "64D B1 SFA");
-        String b2A = instanceByName(blockProjA, "64D B2 SFA");
-        String cbiFsbj = Td5Layout.elementId(docA.id().toString(), "cbi_a", "FSBJ");
-        String cbiJsbj = Td5Layout.elementId(docA.id().toString(), "cbi_a", "JSBJ");
-        var panelA = blockProjA.edits.panels.get(docA.id().toString());
-        panelA.elements().put(cbiFsbj, new Td5Layout.Element("CBI FSBJ", Td5Layout.Role.BUTTON, "cbi_a"));
-        panelA.elements().put(cbiJsbj, new Td5Layout.Element("CBI JSBJ", Td5Layout.Role.BUTTON, "cbi_a"));
-        // Wire CBI #FSBJ (inverted so CBI FSBJ=OFF drops B1's #FSBJ) & #JSBJ directly into 64D_B1!
-        wireDirectCbiToB1(blockProjA, b1A, cbiFsbj, cbiJsbj);
-
+        var tBlockA = new Rack(rawA, standard, gateA);
         var plantA = new CbiPlant(UUID.randomUUID(), "minecraft:overworld", planA);
         var wiring = plantA.field.proposal(planA, Map.of());
         new FieldControl().connect(List.of(wiring));
@@ -573,40 +612,18 @@ public class PureCbiEngineAndBlockTest {
         var projB = Station6502.generate(rawB, standard).project();
         String gateB = signalByNumber(projB, "XB");
         String b1B = instanceByName(projB, "64D B1 XB");
-        String b2B = instanceByName(projB, "64D B2 XB");
         UUID termB = projB.station.terminal(gateB).id();
         assertNotEquals(termA, termB);
 
-        var tBlockA = new DesignTrial(blockProjA);
         var tB = new DesignTrial(projB);
-        initStationTracks(tBlockA, blockProjA);
         initStationTracks(tB, projB);
 
-        String blockBtnBsaA = Td5Layout.elementId(docA.id().toString(), "block/" + gateA, "BSA");
-        String blockBtnFuaA = Td5Layout.elementId(docA.id().toString(), "block/" + gateA, "FUA");
-        String blockBtnSgaA = Td5Layout.elementId(docA.id().toString(), "block/" + gateA, "SGA");
         String blockBtnBsaB = Td5Layout.elementId(docB.id().toString(), "block/" + gateB, "BSA");
-        String blockBtnFuaB = Td5Layout.elementId(docB.id().toString(), "block/" + gateB, "FUA");
-
-        // Bridge Station A's CbiPlant ↔ standalone 64D_B1 via RelayExchange.
-        var bridgeA =
-                new BlockCabinetBridge(
-                        "minecraft:overworld",
-                        CbiPlant.blockBusKey(gateA, termA),
-                        blockProjA,
-                        tBlockA,
-                        b1A,
-                        blockBtnBsaA,
-                        blockBtnFuaA,
-                        blockBtnSgaA,
-                        cbiFsbj,
-                        cbiJsbj);
 
         var ex = new RelayExchange();
         ex.pair(termA, termB);
         ex.register(plantA);
-        ex.register(bridgeA);
-        ex.register(tBlockA);
+        tBlockA.register(ex);
         ex.register(tB);
 
         stepHybrid(ex, plantA, tBlockA, tB, 3);
@@ -623,13 +640,13 @@ public class PureCbiEngineAndBlockTest {
         int reqPulses = 0;
         for (int i = 0; i < CbiRuntimeEngine.BLOCK_DRIVE_PULSE_TICKS; i++) {
             stepHybrid(ex, plantA, tBlockA, tB, 1);
-            if (tBlockA.current(blockProjA, new Page(b1A, "@ZDJ")) == ON) reqPulses++;
+            if (tBlockA.sending()) reqPulses++;
         }
         assertEquals(1, reqPulses, "60-tick CBI BSA drive must produce exactly 1 ZDJ pulse");
         stepHybrid(ex, plantA, tBlockA, tB, 4);
 
         var gateStateA = plantA.engine.blockGate(gateA).orElseThrow();
-        assertEquals(ON, gateStateA.fsbjFb, "FSBJ drop proof must be collected from 64D B1");
+        assertEquals(ON, gateStateA.fsbjFb, "FSBJ drop proof must be collected from 64D B2");
         assertEquals(OFF, gateStateA.ktxz, "Receipt alone MUST keep @KTXZ OFF");
         assertEquals(
                 RoutePhase.LOCKED,
@@ -657,11 +674,22 @@ public class PureCbiEngineAndBlockTest {
                 plantA.engine.isSignalCommandedOpen(exitA),
                 "A's exit signal must open once @KTXZ == ON && @FSBJ_FB == ON");
 
+        // A second rack, unrelated cable, or absent contacts cannot supply this proof.
+        var another = new Rack(rawA, standard, gateA);
+        tBlockA.sample(plantA, new BlockPos(0, 64, 4), tBlockA, another);
+        assertEquals(UNKNOWN, gateStateA.fsbjFb);
+        assertFalse(gateStateA.departurePermitted());
+        tBlockA.sample(plantA, new BlockPos(2, 64, 4), tBlockA);
+        assertEquals(UNKNOWN, gateStateA.ktxz);
+        assertFalse(gateStateA.departurePermitted());
+        tBlockA.sample(plantA);
+        assertTrue(gateStateA.departurePermitted());
+
         // 3. Outside line disconnect -> A's exit signal IMMEDIATELY closes while route stays LOCKED!
         var disconnectedEx = new RelayExchange();
         disconnectedEx.register(plantA);
-        disconnectedEx.register(bridgeA);
-        disconnectedEx.register(tBlockA);
+        tBlockA.connected = false;
+        tBlockA.register(disconnectedEx);
         disconnectedEx.register(tB);
         stepHybrid(disconnectedEx, plantA, tBlockA, tB, 4);
         assertFalse(
@@ -671,7 +699,22 @@ public class PureCbiEngineAndBlockTest {
                 plantA.engine.activeRoute(depRouteA).isPresent(),
                 "Outside line disconnect must NEVER release A's departure lock");
 
-        // 4. Reconnect, verify axle-check blocking when baseline is missing.
+        var locked = plantA.engine.activeRoute(depRouteA).orElseThrow();
+        tBlockA.connected = true;
+        var restored = new RelayExchange();
+        restored.register(plantA);
+        tBlockA.register(restored);
+        restored.register(tB);
+        restored.pair(termA,termB);
+        stepHybrid(restored,plantA,tBlockA,tB,6);
+        assertSame(locked,plantA.engine.activeRoute(depRouteA).orElseThrow());
+        assertEquals(ON,gateStateA.fsbjFb);
+        assertEquals(OFF,tB.current(projB,new Page(b1B,"@KTXZ")));
+        assertEquals(termA,planA.table().blockGates().get(gateA).terminalId());
+    }
+
+    @Test
+    void departureNeedsAxleBaselineEvenWithBlockConsent() {
         var axleEngine =
                 new CbiRuntimeEngine(
                         CbiPlan.compile(
@@ -686,6 +729,8 @@ public class PureCbiEngineAndBlockTest {
         var axGate = axleEngine.blockGate("BG").orElseThrow();
         axGate.ktxz = ON;
         axGate.fsbjFb = ON;
+        axGate.ktj = axGate.permit = ON;
+        axGate.xzj = OFF;
         axGate.axleHealthy = OFF; // missing baseline!
         axGate.axleClear = OFF;
         axGate.axleOccupied = ON;
@@ -704,7 +749,10 @@ public class PureCbiEngineAndBlockTest {
         axleEngine.tick();
         assertTrue(axleEngine.isSignalCommandedOpen("SX"));
 
-        // 5. Role swap check on CBI arrival gate: JSBJ turns ON when arrival open + approach occupied, OFF after first release.
+    }
+
+    @Test
+    void arrivalJsBjFollowsApproachAndFirstRelease() {
         var arrEngine =
                 new CbiRuntimeEngine(
                         CbiPlan.compile(
@@ -732,7 +780,7 @@ public class PureCbiEngineAndBlockTest {
         arrEngine.setSectionOccupied("S2", true);
         arrEngine.tick();
         arrEngine.setSectionOccupied("S1", false);
-        arrEngine.tick();
+        for (int i = 0; i < CbiRuntimeEngine.SECTION_CLEAR_TICKS; i++) arrEngine.tick();
         assertEquals(OFF, arrEngine.blockGate("XA").orElseThrow().jsbjDrive(), "JSBJ must drop after first section normal release");
     }
 
@@ -742,7 +790,7 @@ public class PureCbiEngineAndBlockTest {
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addRoute(
                         new RouteEntry(
@@ -776,11 +824,11 @@ public class PureCbiEngineAndBlockTest {
         assertEquals(RoutePhase.DRIVING_POINTS, engine.activeRoute("R1").orElseThrow().phase);
         assertEquals(CbiRuntimeEngine.PointDrive.REVERSE, engine.pointCommand("P1"));
 
-        // Locked section becomes occupied mid-drive -> motor MUST stop (HOLD)!
+        // No new pickup on an occupied section. A running motor holds in CbiField.
         engine.setSectionOccupied("SEC1", true);
         engine.tick();
-        assertEquals(RoutePhase.RELEASING, engine.activeRoute("R1").orElseThrow().phase);
-        assertTrue(engine.activeRoute("R1").orElseThrow().enteredRoute);
+        assertEquals(RoutePhase.LOCKED, engine.activeRoute("R1").orElseThrow().phase);
+        assertFalse(engine.activeRoute("R1").orElseThrow().enteredRoute);
         assertTrue(engine.isSectionLocked("SEC1"));
         assertEquals(CbiRuntimeEngine.PointDrive.HOLD, engine.pointCommand("P1"));
 
@@ -807,7 +855,7 @@ public class PureCbiEngineAndBlockTest {
     void guidingTotalLockYzsaBlocksManualTurnoutControl() {
         String area = "yz";
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
-        table.addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+        table.addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"));
         var engine =
@@ -856,7 +904,7 @@ public class PureCbiEngineAndBlockTest {
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "APP", "接近", List.of("APP")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"))
@@ -904,23 +952,23 @@ public class PureCbiEngineAndBlockTest {
         assertFalse(engine.pressComboPorts(client, wrongAreaZra, sigLa, 1, true).accepted());
         assertFalse(engine.pressComboPorts(client, zra, sigDa, 1, true).accepted());
 
-        // Approach occupied -> ZQA MUST reject without closing signal or starting timer!
+        // Approach occupied -> ZQA MUST close the signal but hold the route.
         engine.setSectionOccupied("APP", true);
         var zqaBlocked = engine.pressComboPorts(client, zqa, sigLa, 2, false);
         assertFalse(zqaBlocked.accepted());
-        assertTrue(engine.isSignalCommandedOpen("S1"));
-        assertEquals(RoutePhase.SIGNAL_OPEN, engine.activeRoute("R1").orElseThrow().phase);
+        assertFalse(engine.isSignalCommandedOpen("S1"));
+        assertEquals(RoutePhase.LOCKED, engine.activeRoute("R1").orElseThrow().phase);
 
         // Approach UNKNOWN -> ZQA MUST also reject!
         engine.setSectionOccupied("APP", UNKNOWN);
         assertFalse(engine.pressComboPorts(client, zqa, sigLa, 3, false).accepted());
-        assertTrue(engine.isSignalCommandedOpen("S1"));
+        assertFalse(engine.isSignalCommandedOpen("S1"));
 
         // Unconfirmed ZRA -> MUST require seal confirmation without modifying active route!
         var zraUnconfirmed = engine.pressComboPorts(client, zra, sigLa, 4, false);
         assertFalse(zraUnconfirmed.accepted());
         assertTrue(zraUnconfirmed.requiresConfirmation());
-        assertTrue(engine.isSignalCommandedOpen("S1"));
+        assertFalse(engine.isSignalCommandedOpen("S1"));
 
         // Confirmed ZRA -> enters MANUAL_RELEASING with full train approach timer!
         var zraConfirmed = engine.pressComboPorts(client, zra, sigLa, 5, true);
@@ -949,7 +997,7 @@ public class PureCbiEngineAndBlockTest {
         String area = "off";
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addZone(new ZoneEntry(area, Set.of("P1"), "咽喉"));
         var plan = CbiPlan.compile("离线站", "minecraft:overworld", Set.of(area), table, CbiConditionHooks.EMPTY);
@@ -982,7 +1030,7 @@ public class PureCbiEngineAndBlockTest {
                         .allMatch(s -> !s.online() && s.valid() == UNKNOWN && s.open() == UNKNOWN));
         assertTrue(
                 offlineSnap.sections().stream()
-                        .allMatch(s -> !s.online() && s.occupied() == UNKNOWN && s.valid() == UNKNOWN));
+                        .allMatch(s -> !s.online() && s.occupied() == ON && s.valid() == OFF));
         assertTrue(
                 offlineSnap.points().stream()
                         .allMatch(
@@ -1063,9 +1111,17 @@ public class PureCbiEngineAndBlockTest {
         engine.setAllSectionsClear();
         engine.setAllSignalsRedProved();
 
-        // 1. AUTO_FOUR departure opens cleanly without 64D KTXZ/FSBJ_FB.
+        // 1. Reversible AUTO_FOUR uses its own clear and direction proofs, never 64D pins.
+        var line = engine.blockGate("X").orElseThrow().line;
+        line.put(Port.LQ1, OFF);
+        line.put(Port.CLEAR2, ON);
+        line.put(Port.CLEAR3, ON);
         assertTrue(engine.requestRoute("DEP_AUTO").accepted());
         engine.tick();
+        assertFalse(engine.isSignalCommandedOpen("SX"));
+        line.put(Port.SEND, ON);
+        line.put(Port.RECEIVE, OFF);
+        line.put(Port.KXJ, ON);
         engine.tick();
         assertTrue(engine.isSignalCommandedOpen("SX"));
         assertEquals("L", engine.signalAspectCommand("SX"));
@@ -1073,6 +1129,8 @@ public class PureCbiEngineAndBlockTest {
 
         // Release DEP_AUTO cleanly.
         assertTrue(engine.cancelRoute("DEP_AUTO").accepted());
+        assertTrue(engine.activeRoute("DEP_AUTO").orElseThrow().approachLocked);
+        for (int i = 0; i < CbiRuntimeEngine.TRAIN_APPROACH_RELEASE_TICKS; i++) engine.tick();
         assertTrue(engine.activeRoute("DEP_AUTO").isEmpty());
 
         // 2. Guiding aspect "HB" opens signal with "HB" command and telemetry reports "HB".
@@ -1085,6 +1143,12 @@ public class PureCbiEngineAndBlockTest {
         engine.setSignalOpenProved("X", "HB");
         var snap = engine.telemetrySnapshot().signal("X").orElseThrow();
         assertTrue(snap.aspects().contains("HB"));
+        assertEquals(OFF, snap.open());
+        assertEquals(ON, engine.evaluationContext().read("X", "显示 HB"));
+        assertEquals(OFF, engine.evaluationContext().read("X", "开放"));
+        assertEquals(ON, engine.evaluationContext().read("X", "红灯"));
+        assertEquals(OFF, engine.evaluationContext().read("X", "关闭"));
+        assertEquals(OFF, engine.evaluationContext().read("X", "显示 H"));
     }
 
     @Test
@@ -1093,7 +1157,7 @@ public class PureCbiEngineAndBlockTest {
         var table = CbiInterlockingTable.empty(List.of(), Set.of(area));
         table.addSignal(new SignalEntry(area, "S1", "S1", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
                 .addSignal(new SignalEntry(area, "S2", "S2", SignalKind.EXIT, List.of("H", "U"), false, null, ""))
-                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1"), false))
+                .addPoint(new PointEntry(area, "P1", "1#", Set.of("P1")))
                 .addSection(new SectionEntry(area, "SEC1", "1DG", List.of("SEC1")))
                 .addRoute(
                         new RouteEntry(
@@ -1322,8 +1386,6 @@ public class PureCbiEngineAndBlockTest {
                                 new FieldIndex.SiteRecord(axleB, ptB, true),
                                 new FieldIndex.SiteRecord(insA, ptA, true),
                                 new FieldIndex.SiteRecord(insB, ptB, true)),
-                        Map.of(),
-                        Map.of(),
                         Map.of());
 
         var sigSiteA =
@@ -1333,7 +1395,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         null,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var sigSiteB =
                 new CbiPlan.Site(
@@ -1342,7 +1403,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         null,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var sigSiteAmbig =
                 new CbiPlan.Site(
@@ -1351,7 +1411,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         null,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
 
         assertSame(sigA, FieldIndex.resolve("sigA", sigSiteA, key -> null, index, k -> null));
@@ -1366,7 +1425,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptA,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var axleSiteB =
                 new CbiPlan.Site(
@@ -1375,7 +1433,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptB,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var axleSiteAmbig =
                 new CbiPlan.Site(
@@ -1384,7 +1441,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptEmpty,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
 
         assertSame(axleA, FieldIndex.resolve("axA", axleSiteA, key -> null, index, k -> null));
@@ -1399,7 +1455,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptA,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var insSiteB =
                 new CbiPlan.Site(
@@ -1408,7 +1463,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptB,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
         var insSiteAmbig =
                 new CbiPlan.Site(
@@ -1417,7 +1471,6 @@ public class PureCbiEngineAndBlockTest {
                         List.of(),
                         ptEmpty,
                         0,
-                        false,
                         StationDesign.Profile.EMPTY);
 
         assertSame(insA, FieldIndex.resolve("inA", insSiteA, key -> null, index, k -> null));
@@ -1426,7 +1479,7 @@ public class PureCbiEngineAndBlockTest {
     }
 
     @Test
-    void aspectOverrideHooksAreStopSafeRejectLampModesAndDeriveTrackCode() {
+    void aspectOverridesUseOrderedRowsAndIndependentTrackCode() {
         // 1. Direct CbiConditionHooks.evaluateAspectOverride semantics.
         assertEquals(
                 Optional.empty(),
@@ -1523,7 +1576,7 @@ public class PureCbiEngineAndBlockTest {
         assertEquals("L", noHookEngine.signalAspectCommand("X"));
         assertEquals("L", noHookEngine.trackCode("1DG"));
 
-        // With aspectOverride hook: trackCode derives from overridden aspect and stays empty on stop-safe fallback!
+        // The configured cab code is independent of the graph-selected aspect.
         var hooks = CbiConditionHooks.EMPTY.withRouteHook("R1", HookSlot.ASPECT_OVERRIDE, aspectGraph);
         var engine =
                 new CbiRuntimeEngine(
@@ -1549,13 +1602,13 @@ public class PureCbiEngineAndBlockTest {
         assertFalse(engine.isSignalCommandedOpen("X"));
         assertEquals("", engine.trackCode("1DG"));
 
-        // Restrictive train indications may lower authority; unrelated guiding HB fails closed.
+        // A normal route cannot grant a guiding authority. A stop ends this sequence.
         Map<String, String> cases = new LinkedHashMap<>();
         cases.put("wantU", "U");
         cases.put("wantUU", "UU");
         cases.put("wantLU", "LU");
-        cases.put("wantHB", "H");
         cases.put("wantL", "L");
+        cases.put("wantHB", "H");
         for (var e : cases.entrySet()) {
             for (String port : cases.keySet()) {
                 engine.setExternalInput("ext", port, port.equals(e.getKey()) ? ON : OFF);
@@ -1566,9 +1619,9 @@ public class PureCbiEngineAndBlockTest {
             engine.applyIdealFieldEcho();
             engine.tick();
             assertEquals(
-                    "H".equals(e.getValue()) ? "" : e.getValue(),
+                    "H".equals(e.getValue()) ? "" : "L",
                     engine.trackCode("1DG"),
-                    "trackCode must match overridden aspect " + e.getValue());
+                    "independent trackCode for aspect " + e.getValue());
         }
     }
 
@@ -1711,137 +1764,83 @@ public class PureCbiEngineAndBlockTest {
         }
     }
 
-    private static void wireDirectCbiToB1(
-            InterlockingProject p, String b1, String cbiFsbj, String cbiJsbj) {
-        // Wire #FSBJ / #JSBJ across the Op.BIND page whose wrapper role links to 64D_B1.
-        boolean wiredFsbj = false;
-        boolean wiredJsbj = false;
-        var allPages = new HashSet<>(p.pages());
-        for (var instEntry : p.edits.instances.entrySet()) {
-            String wrapperOwner = instEntry.getKey();
-            for (var childEntry : instEntry.getValue().children().entrySet()) {
-                if (!b1.equals(childEntry.getValue().target())) continue;
-                var page =
-                        new Page(
-                                wrapperOwner,
-                                CombinationTemplate.binding(childEntry.getKey()));
-                if (!allPages.contains(page)) continue;
-                var existing = p.graph(page);
-                if (existing == null || existing.nodes.isEmpty()) continue;
-                var existingOut = existing.output();
-                if (existingOut.op != Op.BIND) continue;
-                int fsbjIdx = existingOut.bindings.indexOf("#FSBJ");
-                int jsbjIdx = existingOut.bindings.indexOf("#JSBJ");
-                if (fsbjIdx < 0 && jsbjIdx < 0) continue;
-                var g = p.edits.graphs.computeIfAbsent(page.id(), k -> existing.copy());
-                var out = g.output();
-                if (fsbjIdx >= 0 && !wiredFsbj) {
-                    var r = g.add(Op.READ, cbiFsbj, "按下", 10, 10);
-                    var n = g.add(Op.NOT, "", "", 160, 10);
-                    g.wire(r.id, n, 0);
-                    g.wire(n.id, out, fsbjIdx);
-                    wiredFsbj = true;
-                }
-                if (jsbjIdx >= 0 && !wiredJsbj) {
-                    var r = g.add(Op.READ, cbiJsbj, "按下", 10, 100);
-                    g.wire(r.id, out, jsbjIdx);
-                    wiredJsbj = true;
-                }
-            }
-        }
-        assertTrue(wiredFsbj && wiredJsbj, "Expected 64D_B1 binding page with #FSBJ and #JSBJ");
-        p.rebuild();
-    }
-
     private static void stepHybrid(
             RelayExchange ex,
             CbiPlant plantA,
-            DesignTrial tBlockA,
+            Rack tBlockA,
             DesignTrial tB,
             int ticks) {
         for (int i = 0; i < ticks; i++) {
             ex.transfer();
+            tBlockA.sample(plantA);
             plantA.finishTick(i);
-            tBlockA.stepJoint();
+            tBlockA.tick();
             tB.stepJoint();
         }
     }
 
-    /** Test-side RelayExchange adapter linking CbiPlant's 64D ports to a real 64D_B1 DesignTrial. */
-    private static final class BlockCabinetBridge implements RelayExchange.Endpoint {
-        private final String dim;
-        private final String busKey;
-        private final InterlockingProject proj;
-        private final DesignTrial trial;
-        private final String b1;
-        private final String btnBsa, btnFua, btnSga, btnFsbj, btnJsbj;
+    @Test
+    void loadingAnOpenRouteDoesNotReplayAnOpeningCommand() {
+        var engine = openArrival();
+        var saved = engine.save();
+        engine.load(saved);
+        assertFalse(engine.isSignalCommandedOpen("XA"));
+        assertTrue(engine.isSectionLocked("S1"));
+        engine.setAllSectionsClear();
+        engine.setAllSignalsRedProved();
+        engine.tick();
+        assertEquals("H", engine.signalAspectCommand("XA"));
+        assertTrue(engine.trackCodes("S1").isEmpty());
+    }
 
-        BlockCabinetBridge(
-                String dim,
-                String busKey,
-                InterlockingProject proj,
-                DesignTrial trial,
-                String b1,
-                String btnBsa,
-                String btnFua,
-                String btnSga,
-                String btnFsbj,
-                String btnJsbj) {
-            this.dim = dim;
-            this.busKey = busKey;
-            this.proj = proj;
-            this.trial = trial;
-            this.b1 = b1;
-            this.btnBsa = btnBsa;
-            this.btnFua = btnFua;
-            this.btnSga = btnSga;
-            this.btnFsbj = btnFsbj;
-            this.btnJsbj = btnJsbj;
-        }
+    @Test
+    void cabinetFeedbackIsAtomicAndAxleProofIsNeverOverwrittenByAnEmptyBus() {
+        var plan = CbiPlan.compile("计轴站", "minecraft:overworld", Set.of("ax"),
+                manualBlockTable("ax", true), CbiConditionHooks.EMPTY);
+        var plant = new CbiPlant(UUID.randomUUID(), plan.dimension(), plan);
+        var state = plant.engine.blockGate("BG").orElseThrow();
+        var first = Map.of("KTJ", ON, "XZJ", OFF, "KTXZ", ON, "PERMIT", ON);
+        state.receive(new BlockSnapshot(
+                "ax", "BG", "", first, OFF, ON, ON, OFF, true));
+        assertFalse(state.departurePermitted());
+        state.receive(new BlockSnapshot(
+                "ax", "BG", "", Map.of("FSBJ_FB", ON), OFF, ON, ON, OFF, true));
+        assertFalse(state.departurePermitted());
+        var complete = new HashMap<>(first);
+        complete.put("FSBJ_FB", ON);
+        state.receive(new BlockSnapshot(
+                "ax", "BG", "", complete, OFF, ON, ON, OFF, true));
+        RelayExchange.transfer(List.of(plant));
+        assertTrue(state.departurePermitted());
+        assertEquals(ON, state.axleHealthy);
+        assertEquals(ON, state.axleClear);
+        assertEquals(OFF, state.axleOccupied);
+        state.receive(null);
+        assertFalse(state.departurePermitted());
+    }
 
-        @Override
-        public List<ReadSlot> externalReads() {
-            return List.of(
-                    new ReadSlot(CbiPlant.PIN_BSA, CbiPlant.channel(dim, busKey, CbiPlant.PIN_BSA), false, false, true),
-                    new ReadSlot(CbiPlant.PIN_FUA, CbiPlant.channel(dim, busKey, CbiPlant.PIN_FUA), false, false, true),
-                    new ReadSlot(CbiPlant.PIN_SGA, CbiPlant.channel(dim, busKey, CbiPlant.PIN_SGA), false, false, true),
-                    new ReadSlot(CbiPlant.PIN_JSBJ, CbiPlant.channel(dim, busKey, CbiPlant.PIN_JSBJ), false, false, true),
-                    new ReadSlot(CbiPlant.PIN_FSBJ, CbiPlant.channel(dim, busKey, CbiPlant.PIN_FSBJ), false, true, true));
+    @Test
+    void automaticResetRequiresSealConfirmationAndIsNeverReplayed() {
+        var engine = new CbiRuntimeEngine(CbiPlan.compile("计轴站", "minecraft:overworld",
+                Set.of("ax"), manualBlockTable("ax", true), CbiConditionHooks.EMPTY));
+        var gate = engine.blockGate("BG").orElseThrow();
+        var port = new BlockPort("ax", "BG", Role.FLA);
+        assertTrue(engine.availablePorts().stream().anyMatch(b ->
+                b.primaryPort().equals(port) && b.requiresSealConfirm()));
+        assertTrue(engine.triggerBlockButton("BG", Role.FLA, false).requiresConfirmation());
+        assertEquals(OFF, engine.cabinetDrive("BG", "#fla"));
+        gate.axleHealthy = gate.axleOccupied = ON;
+        assertFalse(engine.triggerBlockButton("BG", Role.FLA, true).accepted());
+        gate.axleHealthy = gate.axleOccupied = OFF;
+        assertTrue(engine.triggerBlockButton("BG", Role.FLA, true).accepted());
+        for (int tick = 0; tick < 260; tick++) {
+            assertEquals(ON, engine.cabinetDrive("BG", "#fla"));
+            if (tick == 250) assertFalse(engine.triggerBlockButton("BG", Role.FLA, true).accepted());
+            engine.tick();
         }
-
-        @Override
-        public List<WriteContribution> collectExternalWrites() {
-            return List.of(
-                    write(CbiPlant.PIN_KTXZ, "@KTXZ"),
-                    write(CbiPlant.PIN_FSBJ_FB, "@FSBJ_FB"),
-                    write(CbiPlant.PIN_KTJ, "@KTJ"),
-                    write(CbiPlant.PIN_XZJ, "@XZJ"),
-                    write(CbiPlant.PIN_JBD_R, "@JBD_R"),
-                    write(CbiPlant.PIN_JBD_Y, "@JBD_Y"),
-                    write(CbiPlant.PIN_JBD_G, "@JBD_G"),
-                    write(CbiPlant.PIN_FBD_R, "@FBD_R"),
-                    write(CbiPlant.PIN_FBD_Y, "@FBD_Y"),
-                    write(CbiPlant.PIN_FBD_G, "@FBD_G"),
-                    write(CbiPlant.PIN_BELL, "@bell"));
-        }
-
-        private WriteContribution write(String pin, String member) {
-            Value v = trial.current(proj, new Page(b1, member));
-            return new WriteContribution(
-                    CbiPlant.channel(dim, busKey, pin), v == null ? UNKNOWN : v);
-        }
-
-        @Override
-        public void deliverExternal(String readId, Value value) {
-            switch (readId) {
-                case CbiPlant.PIN_BSA -> trial.set(btnBsa, "按下", value == ON ? ON : OFF);
-                case CbiPlant.PIN_FUA -> trial.set(btnFua, "按下", value == ON ? ON : OFF);
-                case CbiPlant.PIN_SGA -> trial.set(btnSga, "按下", value == ON ? ON : OFF);
-                case CbiPlant.PIN_JSBJ -> trial.set(btnJsbj, "按下", value == ON ? ON : OFF);
-                // B1 input is active-low (btnFsbj=ON -> #FSBJ=OFF = departure locked!)
-                case CbiPlant.PIN_FSBJ -> trial.set(btnFsbj, "按下", value == OFF ? ON : OFF);
-                default -> {}
-            }
-        }
+        assertEquals(OFF, engine.cabinetDrive("BG", "#fla"));
+        assertTrue(engine.triggerBlockButton("BG", Role.FLA, true).accepted());
+        engine.clearFieldInputs();
+        assertEquals(OFF, engine.cabinetDrive("BG", "#fla"));
     }
 }

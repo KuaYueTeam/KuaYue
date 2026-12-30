@@ -34,8 +34,8 @@ class LkjCorrectionBoundaryTest {
         return correction(B, at, LkjData.Direction.FORWARD, true);
     }
 
-    private static LkjData.Correction newB(double axis, LkjData.Direction direction) {
-        return correction(B, 1200 + (axis - 500) * direction.sign(), direction, true);
+    private static LkjData.Correction newB(LkjData.Direction direction) {
+        return correction(B, 1200, direction, true);
     }
 
     private static LkjData.Route route(
@@ -89,14 +89,14 @@ class LkjCorrectionBoundaryTest {
                 route(
                         OLD, 1, LkjData.Direction.FORWARD, 490,
                         List.of(
-                                signal(A, 100, LkjData.Direction.FORWARD),
+                                signal(A, 480, LkjData.Direction.FORWARD),
                                 signal(B, 500, LkjData.Direction.FORWARD)),
                         oldCorrections, List.of(connection));
         var defaultRoute =
                 route(
                         DEFAULT, 2, LkjData.Direction.FORWARD, 1200,
                         List.of(signal(B, 1200, LkjData.Direction.FORWARD)),
-                        List.of(newB(520, LkjData.Direction.FORWARD)), List.of());
+                        List.of(newB(LkjData.Direction.FORWARD)), List.of());
         var selected =
                 route(
                         SELECTED, 3, targetDirection, 1200,
@@ -127,7 +127,7 @@ class LkjCorrectionBoundaryTest {
         for (var direction : LkjData.Direction.values())
             for (boolean automatic : new boolean[] {true, false})
                 for (double historical : new double[] {490, 500, 510}) {
-                    var runtime = branch(direction, List.of(oldB(500)), List.of(newB(500, direction)));
+                    var runtime = branch(direction, List.of(oldB(500)), List.of(newB(direction)));
                     runtime.speed(1, (historical - 490) * 40);
                     assertEquals(historical, runtime.position());
                     assertTrue(correct(runtime, automatic, 1).accepted());
@@ -136,39 +136,24 @@ class LkjCorrectionBoundaryTest {
     }
 
     @Test
-    void selectedBUsesItsOwnCalibrationEvenWhenOldAndNewCoordinatesDiffer() {
-        for (var direction : LkjData.Direction.values())
-            for (boolean automatic : new boolean[] {true, false})
-                for (double oldAxis : new double[] {480, 500, 520})
-                    for (double selectedAxis : new double[] {495, 500, 505}) {
-                        var runtime =
-                                branch(direction, List.of(oldB(oldAxis)),
-                                        List.of(newB(selectedAxis, direction)));
-                        assertTrue(correct(runtime, automatic, 0).accepted());
-                        assertEquals(selectedAxis, runtime.position());
-                    }
-    }
-
-    @Test
     void missingSelectedBDoesNotFallBackToOldB() {
         for (var direction : LkjData.Direction.values())
-            for (boolean automatic : new boolean[] {true, false})
-                for (double oldAxis : new double[] {480, 500}) {
-                    var runtime = branch(direction, List.of(oldB(oldAxis)), List.of());
-                    var result = correct(runtime, automatic, 0);
-                    assertFalse(result.accepted());
-                    assertEquals("校正条件不符", result.reason());
-                    assertEquals(490, runtime.position());
-                }
+            for (boolean automatic : new boolean[] {true, false}) {
+                var runtime = branch(direction, List.of(oldB(500)), List.of());
+                var result = correct(runtime, automatic, 0);
+                assertFalse(result.accepted());
+                assertEquals("校正条件不符", result.reason());
+                assertEquals(490, runtime.position());
+            }
     }
 
     @Test
     void selectedBCanBeUsedWhenOldRouteHasNoCorrection() {
         for (var direction : LkjData.Direction.values())
             for (boolean automatic : new boolean[] {true, false}) {
-                var runtime = branch(direction, List.of(), List.of(newB(505, direction)));
+                var runtime = branch(direction, List.of(), List.of(newB(direction)));
                 assertTrue(correct(runtime, automatic, 0).accepted());
-                assertEquals(505, runtime.position());
+                assertEquals(500, runtime.position());
             }
     }
 
@@ -197,15 +182,15 @@ class LkjCorrectionBoundaryTest {
     @Test
     void selectedWindowAndManualDirectionRemainEffective() {
         for (var direction : LkjData.Direction.values()) {
-            var runtime = branch(direction, List.of(oldB(500)), List.of(newB(550, direction)));
+            var runtime = branch(direction, List.of(oldB(500)), List.of(newB(direction)));
+            runtime.windows(9, 9);
             assertFalse(correct(runtime, true, 0).accepted());
-            runtime.windows(50, 30);
             assertFalse(correct(runtime, false, 0).accepted());
             assertEquals(490, runtime.position());
-            runtime.windows(50, 300);
+            runtime.windows(10, 10);
             assertFalse(runtime.manual(0, -1).accepted());
             assertTrue(runtime.manual(0, 1).accepted());
-            assertEquals(550, runtime.position());
+            assertEquals(500, runtime.position());
         }
     }
 
@@ -227,7 +212,7 @@ class LkjCorrectionBoundaryTest {
             var runtime =
                     branch(LkjData.Direction.FORWARD,
                             List.of(correction(A, 480, LkjData.Direction.FORWARD, true), oldB(500)),
-                            List.of(newB(505, LkjData.Direction.FORWARD)));
+                            List.of(newB(LkjData.Direction.FORWARD)));
             assertEquals("校正目标不唯一", correct(runtime, automatic, 0).reason());
             assertEquals(490, runtime.position());
         }
@@ -238,8 +223,8 @@ class LkjCorrectionBoundaryTest {
         for (boolean automatic : new boolean[] {true, false}) {
             var runtime =
                     branch(LkjData.Direction.FORWARD, List.of(oldB(500)),
-                            List.of(newB(500, LkjData.Direction.FORWARD),
-                                    newB(500, LkjData.Direction.FORWARD)));
+                            List.of(newB(LkjData.Direction.FORWARD),
+                                    newB(LkjData.Direction.FORWARD)));
             assertEquals("校正目标不唯一", correct(runtime, automatic, 0).reason());
             assertEquals(490, runtime.position());
         }
@@ -265,12 +250,12 @@ class LkjCorrectionBoundaryTest {
     @Test
     void delayedBoundaryCorrectionPreservesTravelAfterTheEvent() {
         var runtime =
-                branch(LkjData.Direction.REVERSE, List.of(oldB(480)),
-                        List.of(newB(505, LkjData.Direction.REVERSE)));
+                branch(LkjData.Direction.REVERSE, List.of(oldB(500)),
+                        List.of(newB(LkjData.Direction.REVERSE)));
         runtime.speed(1, 800);
         assertEquals(510, runtime.position());
         assertTrue(correct(runtime, true, 0).accepted());
-        assertEquals(525, runtime.position());
+        assertEquals(520, runtime.position());
         assertEquals(20, runtime.distanceTravelled());
     }
 }

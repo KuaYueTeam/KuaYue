@@ -31,9 +31,9 @@ class CircuitPanelActionsTest {
                 .drive(new TrainCircuitSystem.MonitorOutput(true, .5, false));
         circuit.registerMonitor(location, b, "b")
                 .drive(new TrainCircuitSystem.MonitorOutput(true, .8, false));
-        CircuitPanelActions.apply(circuit, security, location, cab, "tcs_master", 1);
-        CircuitPanelActions.apply(circuit, security, location, cab, "tcs_mode", 0);
-        CircuitPanelActions.apply(circuit, security, location, cab, "tcs_bypass:" + a, 1);
+        circuit.selectCab(location, cab);
+        CircuitPanelActions.apply(circuit, security, location, "tcs_mode", 0);
+        CircuitPanelActions.apply(circuit, security, location, "tcs_bypass:" + a, 1);
         var result = circuit.resolve();
         assertEquals(TrainCircuitSystem.TractionMode.NATIVE, result.mode());
         assertTrue(result.tractionBlocked());
@@ -50,9 +50,9 @@ class CircuitPanelActionsTest {
         UUID a = UUID.randomUUID(), b = UUID.randomUUID();
         circuit.registerCab(location, a, "a");
         var other = circuit.registerCab(location, b, "b");
-        CircuitPanelActions.apply(circuit, security, location, a, "tcs_master", 1);
+        circuit.selectCab(location, a);
         other.submit(new TrainCircuitSystem.CabInput(CabCommand.Reverser.REVERSE, 1, 0, 0, false));
-        CircuitPanelActions.apply(circuit, security, location, b, "tcs_master", 0);
+        CircuitPanelActions.apply(circuit, security, location, "tcs_master", 0);
         assertTrue(
                 circuit.devices(location).stream().anyMatch(d -> d.id().equals(a) && d.selected()));
         assertFalse(
@@ -60,7 +60,7 @@ class CircuitPanelActionsTest {
     }
 
     @Test
-    void collectorSelectionAndBypassAreExplicitAndIndependentOfTraction() {
+    void obsoleteSourceCommandsAreIgnoredAndBypassRemainsIndependent() {
         var circuit = new TrainCircuitSystem(null);
         var security = new TrainSecuritySystem(null);
         var location = location();
@@ -70,12 +70,12 @@ class CircuitPanelActionsTest {
                 source,
                 new TrainSecuritySystem.Capability(
                         "source", TrainSignalProvider.Input::unavailable));
-        CircuitPanelActions.apply(circuit, security, location, null, "tcs_source:" + source, 1);
-        CircuitPanelActions.apply(circuit, security, location, null, "tcs_bypass:" + source, 1);
-        assertTrue(security.providers(location).getFirst().selected());
+        CircuitPanelActions.apply(circuit, security, location, "tcs_source:" + source, 1);
+        CircuitPanelActions.apply(circuit, security, location, "tcs_bypass:" + source, 1);
+        assertFalse(security.providers(location).getFirst().selected());
         assertTrue(security.providers(location).getFirst().bypassed());
-        CircuitPanelActions.apply(circuit, security, location, null, "tcs_bypass:not-an-id", 0);
-        CircuitPanelActions.apply(circuit, security, location, null, "tcs_mode", 8);
+        CircuitPanelActions.apply(circuit, security, location, "tcs_bypass:not-an-id", 0);
+        CircuitPanelActions.apply(circuit, security, location, "tcs_mode", 8);
         assertTrue(security.providers(location).getFirst().bypassed());
         assertEquals(TrainCircuitSystem.TractionMode.LATTICE, circuit.tractionMode(location));
     }

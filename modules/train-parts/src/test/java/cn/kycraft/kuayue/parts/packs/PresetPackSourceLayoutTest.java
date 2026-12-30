@@ -71,10 +71,6 @@ class PresetPackSourceLayoutTest {
             Map.entry("kuayue:ss3", LOCO_TAB),
             Map.entry("kuayue:ss8", LOCO_TAB)
     );
-    private static final Set<String> KNOWN_UPSTREAM_MODEL_GAPS = Set.of(
-            "block/df11g/door/frame_door_cabin_df11g_left",
-            "block/df11g/door/frame_door_cabin_df11g_right"
-    );
     private static final Set<String> PACK_IDS = Set.of(
             RUNNING_GEAR,
             "kuayue-preset-passenger-22",
@@ -557,7 +553,6 @@ class PresetPackSourceLayoutTest {
         String location = reference.getAsString();
         if (!location.startsWith("kuayue:")) return;
         String modelPath = location.substring("kuayue:".length());
-        if (KNOWN_UPSTREAM_MODEL_GAPS.contains(modelPath)) return;
         assertTrue(
                 availableModels.contains(modelPath),
                 () -> source + " references unavailable model " + location

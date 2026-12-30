@@ -15,7 +15,7 @@ final class IntervalInference {
     private record SheetMap(StationSheet sheet, SurveyRails map) {}
 
     private record Section(
-            StationSheet sheet, Port from, Port to, PathResult path, double length) {}
+            StationSheet sheet, Port from, Port to, List<Leg> path) {}
 
     private record Journey(Visit from, Visit to, List<Section> sections) {}
 
@@ -59,7 +59,9 @@ final class IntervalInference {
         var gate = gates.get(id);
         if (gate == null || !PaperNetwork.matches(pin, gate) || !leg.contains(pin.point))
             return null;
-        return new Port(id, leg.to() > leg.from());
+        boolean positive = leg.to() > leg.from();
+        if (!maps.get(visit.source()).entryFaces(pin.point, start == positive)) return null;
+        return new Port(id, positive);
     }
 
     private List<Section> departures(Port from) {
@@ -70,101 +72,64 @@ final class IntervalInference {
             for (var gate : chart.map.boundaries()) {
                 if (gate.key().equals(from.gate)
                         || !visited.add(gate.key())) continue;
-                for (boolean positive : List.of(false, true)) {
-                    var end = gate;
-                    var path =
-                            chart.map.shortest(
-                                    List.of(start, end),
-                                    Collections.nCopies(2, null),
-                                    l ->
-                                            l.edge().equals(start.edge())
-                                                    && (l.to() > l.from()) == from.positive,
-                                    l ->
-                                            l.edge().equals(end.edge())
-                                                    && (l.to() > l.from()) == positive,
-                                    true);
-                    if (!path.legs().isEmpty())
-                        result.add(
-                                new Section(
-                                        chart.sheet,
-                                        from,
-                                        new Port(gate.key(), positive),
-                                        path,
-                                        StationSheet.length(path.legs())));
+                for (var path : chart.map.paths(start, gate,
+                        l -> l.edge().equals(start.edge()) && (l.to() > l.from()) == from.positive,
+                        l -> l.edge().equals(gate.edge()))) {
+                    double length = StationSheet.length(path);
+                    if (chart.map.boundaries().stream().flatMap(p -> offsets(path, p).stream())
+                            .anyMatch(at -> at > EPS && at < length - EPS)) continue;
+                    var last = path.getLast();
+                    var to = new Port(gate.key(), last.to() > last.from());
+                    if (result.stream().noneMatch(s -> s.to.equals(to)
+                            && SurveyRails.samePath(maps.get(s.sheet), s.path, chart.map, path)))
+                        result.add(new Section(chart.sheet, from, to, path));
                 }
             }
         }
         return result;
     }
 
-    private Journey infer(Visit origin, Port start) {
+    private Journey infer(PaperNetwork network, Visit origin, Port start) {
         if (start == null) return null;
-        record Step(Port port, double cost) {}
-        var queue = new PriorityQueue<Step>(Comparator.comparingDouble(Step::cost));
-        var distances = new HashMap<Port, Double>();
-        var previous = new HashMap<Port, Section>();
-        var tied = new HashSet<Port>();
-        distances.put(start, 0d);
-        queue.add(new Step(start, 0));
-        Visit destination = null;
-        Port end = null;
-        while (!queue.isEmpty()) {
-            var step = queue.remove();
-            if (step.cost > distances.get(step.port)) continue;
-            if (!step.port.equals(start) && stations.containsKey(step.port.gate)) {
-                for (var visit : arrivals.getOrDefault(step.port, List.of())) {
-                    if (!PaperNetwork.sameLine(origin, visit)) continue;
-                    int pass = origin.state().service.pass();
-                    for (var declaration : origin.state().declarations)
-                        if (declaration.station.equals(visit.source().document.station)
-                                && PaperNetwork.matches(declaration.local, origin.state().end()))
-                            pass = declaration.remotePass;
-                    if (visit.state().service.pass() != pass) continue;
-                    if (destination != null) return null;
-                    destination = visit;
-                    end = step.port;
-                }
-                continue;
+        var found = new ArrayList<Journey>();
+        follow(origin, start, new HashSet<>(), new ArrayList<>(), found);
+        if (found.size() == 1) return found.getFirst();
+        if (!found.isEmpty())
+            network.addConflict(origin.name() + "：进站机外方区间存在多条可行径路，无法自动推导",
+                    origin.source(), found.getFirst().to.source(), found.getLast().to.source());
+        return null;
+    }
+
+    // A longer alternative is still a real divergence. Never choose by distance.
+    private void follow(Visit origin, Port port, Set<Port> seen, List<Section> chain,
+            List<Journey> found) {
+        if (found.size() > 1 || !seen.add(port)) return;
+        if (!chain.isEmpty() && stations.containsKey(port.gate)) {
+            for (var visit : arrivals.getOrDefault(port, List.of())) {
+                if (!PaperNetwork.sameLine(origin, visit)) continue;
+                int pass = origin.state().service.pass();
+                for (var declaration : origin.state().declarations)
+                    if (declaration.station.equals(visit.source().document.station)
+                            && PaperNetwork.matches(declaration.local, origin.state().end()))
+                        pass = declaration.remotePass;
+                if (visit.state().service.pass() == pass)
+                    found.add(new Journey(origin, visit, List.copyOf(chain)));
             }
-            for (var section : departures.computeIfAbsent(step.port, this::departures)) {
-                double cost = step.cost + section.length;
-                double best = distances.getOrDefault(section.to, Double.POSITIVE_INFINITY);
-                if (cost >= best - EPS) {
-                    if (Math.abs(cost - best) < EPS) {
-                        var other = previous.get(section.to);
-                        if (tied.contains(step.port)
-                                || !section.path.unique()
-                                || other == null
-                                || !other.from.equals(section.from)
-                                || !SurveyRails.samePath(
-                                        maps.get(other.sheet),
-                                        other.path.legs(),
-                                        maps.get(section.sheet),
-                                        section.path.legs())) tied.add(section.to);
-                        else if (section.sheet.id().compareTo(other.sheet.id()) < 0)
-                            previous.put(section.to, section);
-                    }
-                    continue;
-                }
-                previous.put(section.to, section);
-                distances.put(section.to, cost);
-                if (!section.path.unique() || tied.contains(step.port)) tied.add(section.to);
-                else tied.remove(section.to);
-                queue.add(new Step(section.to, cost));
+        } else {
+            for (var section : departures.computeIfAbsent(port, this::departures)) {
+                chain.add(section);
+                follow(origin, section.to, seen, chain, found);
+                chain.removeLast();
+                if (found.size() > 1) break;
             }
         }
-        if (end == null || tied.contains(end)) return null;
-        var chain = new LinkedList<Section>();
-        while (!end.equals(start)) {
-            var section = previous.get(end);
-            chain.addFirst(section);
-            end = section.from;
-        }
-        return new Journey(origin, destination, chain);
+        seen.remove(port);
     }
 
     private static boolean sameService(Visit a, Visit b) {
-        return a.state().service.equals(b.state().service);
+        return a.state().service.equals(b.state().service)
+                && (!a.state().service.singleTrack() && a.state().automatic() || a.state().sign() == 0
+                        || b.state().sign() == 0 || a.state().sign() == b.state().sign());
     }
 
     private boolean joinsStations(Visit manual, Journey journey) {
@@ -200,7 +165,7 @@ final class IntervalInference {
                         .toList();
         var journeys = new ArrayList<Journey>();
         for (var origin : origins) {
-            var journey = infer(origin, endpoint(origin, false, paths.get(origin).getLast()));
+            var journey = infer(network, origin, endpoint(origin, false, paths.get(origin).getLast()));
             if (journey != null) journeys.add(journey);
         }
         var annotations =
@@ -248,7 +213,7 @@ final class IntervalInference {
                                 maps.get(v.source()),
                                 pathOf(v.state()),
                                 maps.get(section.get().sheet),
-                                section.get().path.legs())) {
+                                section.get().path)) {
                     matched.add(v);
                     missing.remove(section.get());
                     continue;
@@ -258,7 +223,7 @@ final class IntervalInference {
                 network.addConflict(
                         network.lines.get(origin.state().service.line())
                                 + " "
-                                + (origin.state().service.direction().title)
+                                + (origin.state().title())
                                 + " · "
                                 + origin.source().name()
                                 + " → "
@@ -286,7 +251,7 @@ final class IntervalInference {
                                 .toList();
                 var r =
                         RouteAnnotations.forSection(
-                                candidates, origin.state().service, section, part.path.legs());
+                                candidates, origin.state().service, section, part.path);
                 // Keep a fixed source list throughout inference: traversal order cannot steal
                 // marks.
                 for (var candidate : candidates)
@@ -294,16 +259,17 @@ final class IntervalInference {
                             || RouteSection.of(candidate.state())
                                     .map(section::matches)
                                     .orElse(false)) consumedAnnotations.add(candidate);
+                r.projectedSign = origin.state().sign();
                 r.adopted = new RoutePlan();
                 r.adopted.start = new Waypoint(pin(part.from, maps.get(part.sheet)));
                 r.adopted.end = new Waypoint(pin(part.to, maps.get(part.sheet)));
-                r.adopted.path = List.copyOf(part.path.legs());
+                r.adopted.path = List.copyOf(part.path);
                 String identity =
                         part.sheet.id()
                                 + "/"
                                 + r.service.line()
                                 + "/"
-                                + r.service.direction().name()
+                                + r.sign()
                                 + "/"
                                 + r.service.pass()
                                 + "/"
@@ -315,7 +281,7 @@ final class IntervalInference {
                             UUID.nameUUIDFromBytes(
                                     identity.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 var visit = Visit.inSnapshot(part.sheet, r);
-                if (paths.putIfAbsent(visit, part.path.legs()) == null) network.visits.add(visit);
+                if (paths.putIfAbsent(visit, part.path) == null) network.visits.add(visit);
                 matched.add(visit);
             }
             for (var visit : matched)

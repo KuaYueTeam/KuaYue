@@ -82,8 +82,7 @@ public final class LkjBranchEdits {
             var connection = existing.isEmpty() ? null : existing.getFirst();
             var choices =
                     new ArrayList<>(connection == null ? List.<Choice>of() : connection.choices());
-            // The hidden 00 continuation is created by the compiler, never by the user, and always
-            // becomes the connection default so an omitted input continues the current route.
+            // Preserve the chosen default, including one that transfers to another journey.
             var continuation =
                     choices.stream().filter(choice -> choice.number() == 0).findFirst().orElse(null);
             if (continuation == null) {
@@ -102,7 +101,7 @@ public final class LkjBranchEdits {
             choices.add(
                     new Choice(
                             UUID.randomUUID(), wanted, signal.number(), target.id(), signal.at(),
-                            target.direction()));
+                            target.direction(), signal.id()));
             next = store(next, owner, connection, previous, switchSignal, choices, continuation.id());
         }
         return new Result(next, "");
@@ -119,8 +118,8 @@ public final class LkjBranchEdits {
                         ? found.choice().number()
                         : parse(draft.number());
         if (number == null) return Result.refused("请填写支线号");
-        if (number <= 0) return Result.refused("支线号必须是正数");
-        if (number != found.choice().number()
+        if (number < 0) return Result.refused("支线号不能为负数");
+        if (number > 0 && number != found.choice().number()
                 && found.connection().choices().stream()
                         .anyMatch(choice -> choice.number() == number))
             return Result.refused("同一分区的支线号 " + number + " 已存在");
@@ -162,9 +161,11 @@ public final class LkjBranchEdits {
                 found.index(),
                 new Choice(
                         found.choice().id(), number, signal.number(), target.id(), signal.at(),
-                        target.direction()));
+                        target.direction(), signal.id()));
         var connection = found.connection();
         var owner = found.owner();
+        if (number == 0)
+            return new Result(makeDefault(project, owner, connection, found.choice(), choices.get(found.index())), "");
         var defaultId =
                 connection.defaultChoiceId() != null
                         ? connection.defaultChoiceId()
@@ -176,7 +177,7 @@ public final class LkjBranchEdits {
                 new Connection(
                         connection.id(), connection.previousSignalId(), connection.switchSignalId(),
                         connection.kind(), defaultId, choices));
-        return new Result(replace(project, rebuild(owner, connections)), "");
+        return new Result(replace(project, owner.withConnections(connections)), "");
     }
 
     /**
@@ -197,7 +198,7 @@ public final class LkjBranchEdits {
                 new Connection(
                         connection.id(), connection.previousSignalId(), connection.switchSignalId(),
                         connection.kind(), connection.defaultChoiceId(), choices));
-        return new Result(replace(project, rebuild(owner, connections)), "");
+        return new Result(replace(project, owner.withConnections(connections)), "");
     }
 
     /** Positive rows of one stock in stored order, for the record list and edit dialog. */
@@ -237,6 +238,83 @@ public final class LkjBranchEdits {
         return null;
     }
 
+    // Changing a positive number to 00 exchanges targets without losing the previous default.
+    // Keep each choice ID with its target, including references from stock combinations.
+    static Project makeDefault(Project project, Route owner, Connection branch, Choice previous, Choice into) {
+        var connections = new ArrayList<>(owner.connections());
+        var automatic = connections.stream().filter(c -> c.kind() == ChoiceKind.TRANSFER
+                && branch.switchSignalId().equals(c.switchSignalId())).findFirst().orElse(null);
+        var defaults = automatic == null ? branch : automatic;
+        var current = defaults.choices().stream().filter(c -> c.id().equals(defaults.defaultChoiceId()))
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("原默认去向无效，请先核对分区"));
+        if (current.number() != 0 || previous.number() <= 0)
+            throw new IllegalArgumentException("请选择已有的正支线号与 00 对调");
+        var name = current.routeId().equals(owner.id()) ? owner.signals().stream()
+                .filter(s -> s.id().equals(branch.switchSignalId())).findFirst().orElseThrow().number() : current.name();
+        var numbered = new Choice(current.id(), previous.number(), name, current.routeId(),
+                current.entryAt(), current.direction(), current.targetSignalId());
+        var choices = new ArrayList<>(branch.choices());
+        if (automatic == null) {
+            choices.set(choices.indexOf(current), into);
+        } else {
+            int index = connections.indexOf(automatic);
+            connections.set(index, new Connection(automatic.id(), automatic.previousSignalId(), automatic.switchSignalId(),
+                    automatic.kind(), into.id(), List.of(into), automatic.leaving()));
+        }
+        choices.set(branch.choices().indexOf(previous), numbered);
+        connections.set(connections.indexOf(branch), new Connection(branch.id(), branch.previousSignalId(),
+                branch.switchSignalId(), branch.kind(), automatic == null ? into.id() : branch.defaultChoiceId(), choices, branch.leaving()));
+        return replace(project, owner.withConnections(connections));
+    }
+
+    /** Zero creates an unconditional handover. Positive numbers are confirmed branch proposals. */
+    static Project connect(Project project, UUID source, UUID anchor, UUID destination, int number) {
+        return link(project, source, anchor, destination, null, number);
+    }
+
+    /** Explicit signal-to-signal link from the line drawing. Number zero is automatic. */
+    static Project link(Project project, UUID source, UUID anchor, UUID destination, UUID signalId, int number) {
+        var owner = project.route(source).orElseThrow();
+        var target = project.route(destination).orElseThrow();
+        var local = owner.signals().stream().filter(s -> anchor.equals(s.id()) && s.direction() == owner.direction())
+                .findFirst().orElse(null);
+        var signal = local == null ? LkjStationTransfer.exit(project, owner, target) : local;
+        if (signal == null || !signal.id().equals(anchor)) throw new IllegalArgumentException("原分区信号机已不存在");
+        var entries = target.signals().stream().filter(s -> s.direction() == target.direction()
+                && (signalId == null ? signal.equipment().equals(s.equipment()) : signalId.equals(s.id()))).toList();
+        if (entries.size() != 1) throw new IllegalArgumentException("共同信号机已不存在或不唯一");
+        var entry = entries.getFirst();
+        if (signalId != null && local == null) throw new IllegalArgumentException("请在来源径路选择分区信号机");
+        if (source.equals(destination) && (entry.at() - signal.at()) * owner.direction().sign() <= 0)
+            throw new IllegalArgumentException("同一径路只能转移到前方信号机");
+        if (LkjBranches.hasStockAt(project, owner, signal) && number > 0
+                && (entry.kind() != SignalKind.EXIT || !Objects.equals(entry.stationId(), signal.stationId())))
+            throw new IllegalArgumentException("股道出站支线请选择同站的目标出站信号机");
+        var previous = local != null ? LkjBranches.previousSignal(owner, signal)
+                : owner.signals().stream().filter(s -> s.direction() == owner.direction()).reduce((a,b) -> b).orElse(null);
+        var existing = owner.connections().stream().filter(c -> anchor.equals(c.switchSignalId())).toList();
+        if (existing.stream().anyMatch(c -> c.kind() == ChoiceKind.SIDING))
+            throw new IllegalArgumentException("该信号机已有侧线分区，请核对组合接续");
+        var into = new Choice(UUID.randomUUID(), number, entry.number(), destination, entry.at(), target.direction(), entry.id());
+        if (number == 0) {
+            if (existing.stream().anyMatch(c -> c.kind() == ChoiceKind.TRANSFER))
+                throw new IllegalArgumentException("同一分区已有自动转移");
+            var connections = new ArrayList<>(owner.connections());
+            connections.add(new Connection(UUID.randomUUID(), previous == null ? null : previous.id(), anchor,
+                    ChoiceKind.TRANSFER, into.id(), List.of(into), local == null ? owner.direction() : null));
+            return replace(project, owner.withConnections(connections));
+        }
+        if (previous == null) throw new IllegalArgumentException("找不到分区前的同方向信号机");
+        var connection = existing.stream().filter(c -> c.kind() == ChoiceKind.BRANCH).findFirst().orElse(null);
+        var choices = new ArrayList<>(connection == null ? List.of(LkjBranches.continuation(owner, signal))
+                : connection.choices());
+        if (number < 1 || choices.stream().anyMatch(c -> c.number() == number || c.routeId().equals(destination) && entry.id().equals(c.targetSignalId())))
+            throw new IllegalArgumentException("同一分区支线号须为正数，支线号和去向不能重复");
+        choices.add(into);
+        return store(project, owner, connection, previous, signal, choices,
+                connection == null ? choices.getFirst().id() : connection.defaultChoiceId());
+    }
+
     private static Project store(
             Project project,
             Route owner,
@@ -253,20 +331,10 @@ public final class LkjBranchEdits {
                         switchSignal.id(),
                         ChoiceKind.BRANCH,
                         defaultId,
-                        choices);
+                        choices, owner.signals().contains(switchSignal) ? null : owner.direction());
         if (connection == null) connections.add(value);
         else connections.set(connections.indexOf(connection), value);
-        return replace(project, rebuild(owner, connections));
-    }
-
-    private static Route rebuild(Route owner, List<Connection> connections) {
-        return new Route(
-                owner.id(), owner.number(), owner.name(), owner.length(), owner.direction(),
-                owner.startStationId(), owner.endStationId(), owner.mileage(), owner.grades(),
-                owner.limits(), owner.signals(), owner.stations(), owner.boundaries(),
-                owner.neutralSections(), owner.curves(), owner.facilities(), owner.corrections(),
-                connections, owner.journeyId(), owner.lineDirection(), owner.lineId(),
-                owner.lineName(), owner.tracks(), owner.combinations());
+        return replace(project, owner.withConnections(connections));
     }
 
     private static Project replace(Project project, Route value) {
@@ -276,7 +344,7 @@ public final class LkjBranchEdits {
                 routes.set(i, value);
                 return new Project(
                         project.id(), project.name(), project.outputDirectory(), project.stations(),
-                        routes, project.journeys());
+                        routes, project.journeys(), project.surveyEdits(), project.survey());
             }
         throw new IllegalArgumentException("分支分区所属径路已失效");
     }

@@ -23,6 +23,11 @@ public final class InstrumentViews {
 
         void draw(GuiGraphics graphics);
 
+        /** The in-world instrument face excludes game-only controls around the screen. */
+        default void drawSurface(GuiGraphics graphics) {
+            draw(graphics);
+        }
+
         void click(float x, float y);
 
         void key(int key);
@@ -102,8 +107,12 @@ public final class InstrumentViews {
                 hosts.add(((net.minecraft.nbt.CompoundTag) raw).getUUID("Id"));
         }
 
-        public void draw(GuiGraphics g) {
+        public void drawSurface(GuiGraphics g) {
             CabLayout.drawLkj(g, view, cache.view(view.curve()), inserted);
+        }
+
+        public void draw(GuiGraphics g) {
+            drawSurface(g);
             DevicePaint.border(g, 259, 58, 7, 76, 0xff9da0a2);
             if (inserted) DevicePaint.fill(g,260,59,5,74,0xffd4d7db);
             if (!hosts.isEmpty())
@@ -157,6 +166,7 @@ public final class InstrumentViews {
     }
 
     private static final class Radio implements View {
+        private String fault = "";
         private final BiConsumer<String, Integer> send;
         private CirSession.View view = CirSession.View.empty();
 
@@ -174,10 +184,11 @@ public final class InstrumentViews {
 
         public void update(CabPackets.Instrument snapshot) {
             view = CirInstrument.view(snapshot.data());
+            fault = snapshot.data().getString("EquipmentFault");
         }
 
         public void draw(GuiGraphics g) {
-            CirLayout.draw(g, view);
+            CirLayout.draw(g, view, fault);
         }
 
         public void click(float x, float y) {

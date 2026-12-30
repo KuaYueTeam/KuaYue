@@ -320,6 +320,13 @@ public final class CorridorFixtures {
                         m.rails, gates, m.insulators, m.turns, m.forks, m.divisions, m.axleCounters);
     }
 
+    public static void removeTerminal(SurveyDocument doc, String number) {
+        var m = doc.map;
+        var gates = m.gates.stream().map(g -> !number.equals(g.number()) ? g :
+                new Gate(g.point(), g.forward(), g.kind(), g.id(), g.number(), g.configuration())).toList();
+        doc.map = new SurveyRails(m.rails, gates, m.insulators, m.turns, m.forks, m.divisions, m.axleCounters);
+    }
+
     public static void wire(SurveyDocument doc, String number, AxlePoint head) {
         var m = doc.map;
         doc.map =
@@ -397,7 +404,7 @@ public final class CorridorFixtures {
             Point end,
             long startMm,
             long endMm) {
-        var r = new Route(new RouteService(line, RouteService.Direction.BOTH, 0));
+        var r = new Route(new RouteService(line, true, 0));
         r.adopted = new RoutePlan();
         r.adopted.path = path;
         r.adopted.start = new Waypoint(start);

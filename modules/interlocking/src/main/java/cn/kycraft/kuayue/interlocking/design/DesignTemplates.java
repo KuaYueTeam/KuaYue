@@ -153,7 +153,7 @@ public final class DesignTemplates {
         if (type == Op.OUTPUT) return;
         var obj = project.objects.get(id);
         if (obj == null) return;
-        if (member.startsWith("@") || member.startsWith("!")) return;
+        if (member.startsWith("@")) return;
         if (project.edits.draft != null
                 && (obj.kind() == Kind.ROUTE
                         || obj.kind() == Kind.SIGNAL
@@ -225,7 +225,8 @@ public final class DesignTemplates {
                 new ArrayList<>(
                         List.of(not(read(w.area(), "全站封锁")), not(read(id, "封锁")), read(id, "请求")));
         for (String port : List.of("空闲", "接收有效", "解锁")) checks.add(allTracks(port));
-        for (var point : w.points().keySet()) {
+        var mandatory = project.station.openingPoints(w, project.station.data.routes.get(w.id()));
+        for (var point : mandatory.keySet()) {
             checks.add(read(point, "解锁表示"));
             checks.add(not(read(point, "操纵受限")));
         }
@@ -253,13 +254,9 @@ public final class DesignTemplates {
                                 allTracks("空闲")));
         if (project.plan.incompleteWays.contains(id)) allow.add(add(Op.FALSE, "", ""));
         for (var t : w.tracks()) allow.add(read(key("part/" + id + "/" + t), "持有"));
-        w.points()
-                .forEach(
-                        (point, arm) -> {
-                            allow.add(
-                                    read(
-                                            point,
-                                            arm.equals(project.normal(point)) ? "定位表示" : "反位表示"));
+        mandatory.forEach(
+                        (point, reverse) -> {
+                            allow.add(read(point, reverse ? "反位表示" : "定位表示"));
                             allow.add(read(point, "锁闭表示"));
                             allow.add(read(point, "反馈有效"));
                         });
@@ -324,7 +321,8 @@ public final class DesignTemplates {
         if (type == Op.RESULT && member.equals(LinePorts.DIR_FEEDBACK)) {
             var profile = project.station.profile(id);
             Node expr;
-            if (profile.use() == StationDesign.Use.IN) expr = add(Op.TRUE, "", "");
+            if (profile.directionCircuit()) expr = add(Op.FALSE, "", "");
+            else if (profile.use() == StationDesign.Use.IN) expr = add(Op.TRUE, "", "");
             else if (profile.use() == StationDesign.Use.OUT && !profile.reverse())
                 expr = add(Op.FALSE, "", "");
             else if (profile.use() == StationDesign.Use.OUT
@@ -340,17 +338,22 @@ public final class DesignTemplates {
         var green = lamps.stream().filter(s -> s.startsWith("L")).findFirst().orElse(null);
         lamp(red, read(d.area(), "全站封锁"));
         if (plan.signals.get(id).kind() == SurveyRails.SignalKind.BLOCK) {
-            for (var w : plan.ways.values())
-                if (w.block() && w.from().equals(id)) {
-                    var clear = read(w.id(), "空闲");
-                    var next = read(w.to(), "开放");
-                    if (green != null && !yellow.isEmpty())
-                        lamp(
-                                green + "+" + yellow.getFirst(),
-                                all(clear, next, read(w.to(), "显示 U")));
-                    if (green != null) lamp(green, all(clear, next));
-                    if (!yellow.isEmpty()) lamp(yellow.getFirst(), all(clear, read(w.to(), "关闭")));
-                }
+            var arriving = new HashMap<String, List<Way>>();
+            var leaving = new HashMap<String, List<Way>>();
+            indexBlocks(arriving, leaving);
+            for (var w : leaving.getOrDefault(id, List.of())) {
+                var origin = chainBoundaryGate(w, false, arriving, leaving);
+                var destination = chainBoundaryGate(w, true, arriving, leaving);
+                var clear = all(read(w.id(), "空闲"), read(w.id(), "接收有效"),
+                        directionProved(origin, destination));
+                var next = read(w.to(), "开放");
+                if (green != null && !yellow.isEmpty())
+                    lamp(
+                            green + "+" + yellow.getFirst(),
+                            all(clear, next, read(w.to(), "显示 U")));
+                if (green != null) lamp(green, all(clear, next));
+                if (!yellow.isEmpty()) lamp(yellow.getFirst(), all(clear, read(w.to(), "显示 H")));
+            }
         } else {
             String side = key("direction/" + id + "/true"),
                     straight = key("direction/" + id + "/false");
@@ -394,6 +397,20 @@ public final class DesignTemplates {
         return w.block() ? lamp : all(read(key("part/" + w.id() + "/" + track), "持有"), lamp);
     }
 
+    private void indexBlocks(Map<String, List<Way>> arriving, Map<String, List<Way>> leaving) {
+        for (var w : plan.ways.values()) {
+            if (!w.block()) continue;
+            arriving.computeIfAbsent(w.to(), k -> new ArrayList<>()).add(w);
+            leaving.computeIfAbsent(w.from(), k -> new ArrayList<>()).add(w);
+        }
+    }
+
+    private Node directionProved(String origin, String destination) {
+        if (origin == null || destination == null) return add(Op.FALSE, "", "");
+        return all(read(destination, LinePorts.DIR_FEEDBACK),
+                not(read(origin, LinePorts.DIR_FEEDBACK)));
+    }
+
     private String chainBoundaryGate(
             Way start,
             boolean forward,
@@ -405,7 +422,7 @@ public final class DesignTemplates {
             String sigId = forward ? cur.to() : cur.from();
             var sig = plan.signals.get(sigId);
             if (sig == null) return null;
-            if (sig.entry()) return sig.terminal() != null ? sigId : null;
+            if (sig.entry()) return sig.terminal() != null || plan.external.contains(sigId) ? sigId : null;
             var in = arriving.getOrDefault(sigId, List.of());
             var out = leaving.getOrDefault(sigId, List.of());
             if (in.size() != 1 || out.size() != 1) return null;
@@ -424,11 +441,7 @@ public final class DesignTemplates {
                     .filter(w -> !Collections.disjoint(w.tracks(), tracks)).toList();
             var arriving = new HashMap<String, List<Way>>();
             var leaving = new HashMap<String, List<Way>>();
-            for (var w : plan.ways.values()) {
-                if (!w.block()) continue;
-                arriving.computeIfAbsent(w.to(), k -> new ArrayList<>()).add(w);
-                leaving.computeIfAbsent(w.from(), k -> new ArrayList<>()).add(w);
-            }
+            indexBlocks(arriving, leaving);
             boolean measured = !blocks.isEmpty()
                     && blocks.stream().noneMatch(w -> project.station.blockBand(w).isEmpty());
             // A single measured carrier and running direction still uses the editable per-code attributes.
@@ -455,14 +468,8 @@ public final class DesignTemplates {
                                 break;
                             }
                             String runDir = project.station.blockDirection(block);
-                            boolean sharedBand = blocks.stream().anyMatch(other ->
-                                    other != block
-                                            && project.station.blockBand(other).equals(direction)
-                                            && (runDir.isEmpty()
-                                                    || !project.station
-                                                            .blockDirection(other)
-                                                            .equals(runDir)));
-                            if (sharedBand) {
+                            // Opposing requests need proof even if their bands differ (single track).
+                            if (!sameRunDir) {
                                 String destGate = chainBoundaryGate(block, true, arriving, leaving);
                                 String originGate =
                                         chainBoundaryGate(block, false, arriving, leaving);
@@ -473,28 +480,10 @@ public final class DesignTemplates {
                                     requests.add(add(Op.FALSE, "", ""));
                                     continue;
                                 }
-                                String oppRunDir = runDir.equals("下行") ? "上行" : "下行";
-                                var areaActive = all(
-                                        read(block.area(), runDir),
-                                        not(read(block.area(), oppRunDir)));
-                                Node activeDir = areaActive;
-                                if (destGate != null || originGate != null) {
-                                    var d =
-                                            destGate != null
-                                                    ? read(destGate, LinePorts.DIR_FEEDBACK)
-                                                    : add(Op.FALSE, "", "");
-                                    var o =
-                                            originGate != null
-                                                    ? read(originGate, LinePorts.DIR_FEEDBACK)
-                                                    : add(Op.FALSE, "", "");
-                                    activeDir =
-                                            add(
-                                                    Op.OR,
-                                                    "",
-                                                    "",
-                                                    all(d, not(o)),
-                                                    all(not(d), not(o), areaActive));
-                                }
+                                Node activeDir = originGate == null && destGate == null
+                                        ? all(read(block.area(), runDir),
+                                                not(read(block.area(), runDir.equals("下行") ? "上行" : "下行")))
+                                        : directionProved(originGate, destGate);
                                 requests.add(all(
                                         override ? read(id, port) : codeRequest(block, code, id),
                                         activeDir));

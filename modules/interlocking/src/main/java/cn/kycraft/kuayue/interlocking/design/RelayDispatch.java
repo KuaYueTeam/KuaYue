@@ -80,7 +80,7 @@ public final class RelayDispatch {
                         .toList();
         int lit = 0;
         for (int i = 0; i < RouteIndicator.LENSES; i++)
-            if (RelayField.ok(levels.getOrDefault(RouteIndicator.lens(i), 0))) lit |= 1 << i;
+            if (plant.field.proved(id, RouteIndicator.lens(i))) lit |= 1 << i;
         var pick = sim.departures.getOrDefault(id, DepartureDisplay.Selection.NONE);
         var outlet = exits.stream().filter(e -> e.id().equals(pick.outlet())).findFirst();
         Status status;
@@ -88,7 +88,7 @@ public final class RelayDispatch {
         // indication during the planned dark half, but never invents a first proof.
         var proved =
                 p.schemas.get(id).lamps().stream()
-                        .filter(k -> plant.field.proved(id, k, levels.getOrDefault(k, 0)))
+                        .filter(k -> plant.field.proved(id, k))
                         .toList();
         var command = sim.lamps.get(id);
         boolean full = command != null && LampFeed.matches(command, proved);

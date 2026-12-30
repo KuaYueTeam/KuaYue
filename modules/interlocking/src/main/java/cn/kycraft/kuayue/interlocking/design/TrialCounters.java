@@ -10,19 +10,31 @@ final class TrialCounters {
     private final ChannelKey remote;
     private final long[] counts = new long[4];
     private long[] origin;
-    private boolean held;
-    private long confirmedUntil = -1;
+    private final AxleReset relay = new AxleReset();
+    private final long[] confirmedUntil = {-1, -1};
+    private int simulated;
+    private final boolean dual;
     private int generation;
 
     TrialCounters(ChannelKey channel) {
-        this(channel, UUID.randomUUID());
+        this(channel, UUID.randomUUID(), false);
     }
 
-    TrialCounters(ChannelKey channel, UUID peer) {
+    TrialCounters(ChannelKey channel, UUID peer, boolean dual) {
+        this.dual = dual;
         local = channel;
         remote =
                 ChannelKey.terminal(
                         channel.dimension(), peer, ChannelKey.Port.AXLE, ChannelKey.Direction.RX);
+    }
+
+    record View(AxleState state, String left, String right, int end, boolean confirmed, boolean dual) {
+        String totals(int index) { return index == 0 ? left : right; }
+    }
+
+    View view(ChannelKey ch, long step) {
+        int end = end(ch);
+        return new View(evaluate(), totals(0), totals(1), end, confirmed(step, end), dual);
     }
 
     int end(ChannelKey ch) {
@@ -36,31 +48,60 @@ final class TrialCounters {
     void pass(int index, long amount) {
         if (amount <= 0) throw new IllegalArgumentException("计轴增量须为正");
         counts[index] = Math.addExact(counts[index], amount);
-        confirmedUntil = -1;
+        Arrays.fill(confirmedUntil, -1);
     }
 
     void confirm(long step) {
+        confirm(step, 0);
+    }
+
+    void confirm(long step, int end) {
         var state = evaluate();
-        if (!state.healthy() || state.clear()) confirmedUntil = step + 200;
+        if (!state.healthy() || state.clear()) confirmedUntil[end] = step + 200;
+    }
+
+    void simulatePeer(long step) {
+        confirm(step, 1);
+        simulated = AxleReset.RIGHT;
+    }
+
+    boolean dual() {
+        return dual;
     }
 
     void fault() {
         origin = null;
-        confirmedUntil = -1;
+        simulated = 0;
+        relay.interrupt();
+        Arrays.fill(confirmedUntil, -1);
     }
 
     boolean confirmed(long step) {
-        return step < confirmedUntil;
+        return confirmed(step, 0);
+    }
+
+    boolean confirmed(long step, int end) {
+        return step < confirmedUntil[end];
     }
 
     AxleState sample(long step, boolean reset) {
-        if (reset && !held && confirmed(step)) {
+        return sample(step, reset ? AxleReset.LEFT : 0);
+    }
+
+    AxleState sample(long step, int buttons) {
+        buttons |= simulated;
+        simulated = 0;
+        for (int end = 0; end < 2; end++) {
+            if (!confirmed(step, end)) buttons &= ~(1 << end);
+            if ((buttons & (1 << end)) != 0) confirmedUntil[end] = -1;
+        }
+        var state = evaluate();
+        if (relay.sample(step, dual, buttons, origin == null || state.clear(),
+                counts[0], counts[1], counts[2], counts[3])) {
             origin = counts.clone();
             generation++;
-            confirmedUntil = -1;
+            return evaluate();
         }
-        held = reset;
-        var state = evaluate();
         if (!state.healthy() && origin != null) fault();
         return state;
     }

@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.signal;
 
+import cn.kycraft.kuayue.spi.ModuleService;
+
 import com.lowdragmc.lowdraglib2.gui.holder.ModularUIContainerMenu;
 
 import net.minecraft.core.BlockPos;
@@ -13,10 +15,11 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 
 public final class SignalConfigurationPackets {
-    private static volatile BiConsumer<BlockPos, Map<String, Integer>> levelsHandler = (p, l) -> {};
+    private static final ModuleService<BiConsumer<BlockPos, Map<String, Integer>>> levelsHandler =
+            new ModuleService<>("信号灯反馈");
 
     public static void setLevelsHandler(BiConsumer<BlockPos, Map<String, Integer>> handler) {
-        levelsHandler = handler;
+        levelsHandler.bind(handler);
     }
 
     public record Save(int menu, SignalConfiguration configuration, String number)
@@ -136,6 +139,6 @@ public final class SignalConfigurationPackets {
                                 map.put(b.readUtf(32), b.readVarInt());
                             return new Levels(pos, map);
                         }),
-                (p, c) -> c.enqueueWork(() -> levelsHandler.accept(p.pos, p.levels)));
+                (p, c) -> c.enqueueWork(() -> levelsHandler.require().accept(p.pos, p.levels)));
     }
 }

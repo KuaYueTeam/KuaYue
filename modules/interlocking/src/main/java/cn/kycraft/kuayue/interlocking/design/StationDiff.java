@@ -50,8 +50,22 @@ public final class StationDiff {
     public final List<Change> changes = new ArrayList<>();
     public final Set<String> selected = new LinkedHashSet<>();
     private final Set<String> retained = new HashSet<>();
+    private final Map<String, StationDesign.Route> reviewedRoutes = new HashMap<>();
     private final InterlockingProject next;
     private final Map<String, Fact> proposed;
+    // Earlier drawings serialized the housing breaks with Set iteration order. Only normalize
+    // that field. Lamp order, breaks at different positions and the rest of the mast still matter.
+    private static final java.util.regex.Pattern BREAKS =
+            java.util.regex.Pattern.compile("breaks=\\[([1-7](?:, [1-7])+)\\]");
+
+    static boolean sameFact(Fact before, Fact after) {
+        if (before.value.equals(after.value)) return true;
+        if (!"信号机".equals(before.field)) return false;
+        return BREAKS.matcher(before.value).replaceAll(m -> "breaks=[" +
+                Arrays.stream(m.group(1).split(", ")).sorted().collect(Collectors.joining(", ")) + "]")
+                .equals(after.value);
+    }
+
     private static final String ROUTE = "进路", PROTECT = "防护道岔";
 
     private static String name(InterlockingProject p, String id) {
@@ -108,7 +122,23 @@ public final class StationDiff {
                                     + " 表示器 "
                                     + (indicator == 0 ? "自动" : indicator < 0 ? "无" : indicator));
                 }
+                case JOINT -> {
+                    var position = p.plan.jointLocations.get(id);
+                    put(map, id, name, "绝缘节", position.key() + "/" + position.xyz(), position.xyz().toString());
+                }
+                case TRACK -> {
+                    var ends = p.plan.jointEnds(id);
+                    var joints = ends.stream().map(e -> name(p, e.joint())).sorted().toList();
+                    put(map, id, name, "轨道区段", id, joints.isEmpty() ? name : String.join("、", joints));
+                }
                 case POINTS -> {
+                    var measured = p.plan.measured.get(p.plan.sites.get(id));
+                    if (measured != null) {
+                        int count = measured.exits().size();
+                        put(map, id, name, "道岔出口", measured.toString(),
+                                count + " 个出口，定位第 " + (measured.normal() + 1) + " 口，已装 "
+                                        + Integer.bitCount(measured.fitted()) + " 台转辙机");
+                    }
                     String paired = p.edits.paired.getOrDefault(id, "");
                     var arm = p.normal(id);
                     var fork = s.flanks.forks.get(id);
@@ -129,16 +159,13 @@ public final class StationDiff {
                 }
                 case STOCK -> {
                     var members = p.plan.members.getOrDefault(id, List.of());
-                    String use = s.stockUse.getOrDefault(id, "");
                     put(
                             map,
                             id,
                             name,
                             "股道边界",
-                            name + "/" + members + "/" + use,
+                            name + "/" + members,
                             name
-                                    + " "
-                                    + use
                                     + " "
                                     + members.stream()
                                             .map(k -> name(p, k))
@@ -172,17 +199,13 @@ public final class StationDiff {
                     id,
                     name(p, id),
                     "线路制式",
-                    s.line(id)
-                            + "/"
-                            + s.use(id)
+                    s.use(id)
                             + "/"
                             + a
                             + "/"
                             + e.receivingBand()
                             + "/"
-                            + e.departingBand()
-                            + "/"
-                            + (e.approvalId() == null ? "" : e.approvalId()),
+                            + e.departingBand(),
                     detail);
             put(
                     map,
@@ -196,7 +219,8 @@ public final class StationDiff {
                             + (a.axle() && terminal != null ? terminal.named("") : "")
                             + "/"
                             + e.issue(),
-                    e.issue().isEmpty() ? a.components() : e.issue());
+                    (terminal == null ? "未采到端子箱" : "站间外线端子箱 " + terminal.id().toString().substring(0, 8))
+                            + " · " + (e.issue().isEmpty() ? a.components() : e.issue()));
         }
         var outward = new LinkedHashMap<String, List<Way>>();
         for (var w : p.plan.ways.values()) {
@@ -227,7 +251,7 @@ public final class StationDiff {
                         id,
                         name,
                         "发车显示",
-                        profile + "/" + s.use(w.to()) + "/" + s.line(w.to()),
+                        profile + "/" + s.use(w.to()),
                         s.title(w.to())
                                 + " "
                                 + profile.equipment().title
@@ -286,7 +310,7 @@ public final class StationDiff {
         keys.addAll(proposed.keySet());
         for (String key : keys) {
             Fact a = old.get(key), b = proposed.get(key);
-            if (a != null && b != null && a.value.equals(b.value)) continue;
+            if (a != null && b != null && sameFact(a, b)) continue;
             Fact f = b == null ? a : b;
             String id = f.id;
             boolean route = ROUTE.equals(f.field);
@@ -301,7 +325,12 @@ public final class StationDiff {
             String local = "";
             if (guard && manual != null) {
                 if (b != null && encode(manual.guards()).equals(b.value)) continue;
-                if (a != null && !encode(manual.guards()).equals(a.value)) {
+                var conflict = guardConflict(id, manual);
+                if (!conflict.isEmpty()) {
+                    type = Type.CONFLICT;
+                    local = conflict;
+                } else if ((a != null && !encode(manual.guards()).equals(a.value))
+                        || (a == null && !manual.guards().isEmpty())) {
                     type = Type.CONFLICT;
                     local = show(next, manual.guards());
                 }
@@ -327,6 +356,7 @@ public final class StationDiff {
                     local = problem;
                 }
             }
+            if ((guard || route) && manual != null) reviewedRoutes.put(id, manual.copy());
             changes.add(new Change(key, type, a, b, local, guard || route));
             if (type != Type.CONFLICT) selected.add(key);
         }
@@ -336,6 +366,15 @@ public final class StationDiff {
         if (c.type != Type.CONFLICT || !c.optional) return;
         selected.remove(c.key);
         if (!retained.add(c.key)) retained.remove(c.key);
+    }
+
+    String changedTurnout() {
+        for (var change : changes) {
+            if (change.before == null || change.after == null) continue;
+            if (change.after.field.equals("道岔出口") || change.after.field.equals("定位与双动"))
+                return change.after.name;
+        }
+        return "";
     }
 
     public boolean keeping(Change c) {
@@ -407,8 +446,59 @@ public final class StationDiff {
         return pos;
     }
 
+    private String guardConflict(String id, StationDesign.Route manual) {
+        var way = next.plan.ways.get(id);
+        if (way == null) return "";
+        var guards = next.station.flanks.suggest(way).guards();
+        return next.station.roleConflict(way, new StationDesign.Route(guards, manual.followers()));
+    }
+
+    // Send only deviations from the preview defaults. The server calculates every fact itself.
+    private record Choices(Set<String> toggled, Set<String> kept) {}
+
+    byte[] choices() {
+        var toggled = new LinkedHashSet<String>();
+        for (var c : changes)
+            if (c.optional && (c.type != Type.CONFLICT) != selected.contains(c.key))
+                toggled.add(c.key);
+        return new com.google.gson.Gson().toJson(new Choices(toggled, retained))
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    void applyChoices(byte[] data) {
+        readChoices(data);
+        apply();
+    }
+
+    void readChoices(byte[] data) {
+        if (data.length != 0) {
+            var choices = AuthoringCodec.decode("底图差异选择", () ->
+                    new com.google.gson.Gson().fromJson(
+                            new String(data, java.nio.charset.StandardCharsets.UTF_8), Choices.class));
+            if (choices == null || choices.toggled == null || choices.kept == null)
+                throw new IllegalArgumentException("请重新核对底图差异");
+            for (var c : changes) {
+                if (c.optional && choices.toggled.remove(c.key)) toggle(c);
+                else if (c.type == Type.CONFLICT && c.optional && choices.kept.remove(c.key)) keep(c);
+            }
+            if (!choices.toggled.isEmpty() || !choices.kept.isEmpty())
+                throw new IllegalArgumentException("底图差异已变化，请重新预览");
+        }
+    }
+
     public void apply() {
         var s = next.station;
+        // Recheck explicitly selected conflicts before applying any part of the transaction.
+        for (var c : changes) {
+            var field = c.subject();
+            if (!selected.contains(c.key) || !c.optional) continue;
+            var manual = s.data.routes.get(field.id);
+            if (!Objects.equals(manual, reviewedRoutes.get(field.id)))
+                throw new IllegalArgumentException(field.name + " 的道岔条件已改变，请重新核对差异");
+            if (manual == null || !PROTECT.equals(field.field)) continue;
+            String error = guardConflict(field.id, manual);
+            if (!error.isEmpty()) throw new IllegalArgumentException(error);
+        }
         var data = s.data;
         var baseline = new LinkedHashMap<>(proposed);
         for (var c : changes) {

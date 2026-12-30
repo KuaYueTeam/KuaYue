@@ -1,0 +1,15 @@
+{
+    "type": "create:cutting",
+    "ingredients": [
+        {
+            "item": "kuayue:smooth_quartz_panel_half"
+        }
+    ],
+    "processing_time": 50,
+    "results": [
+        {
+            "count": 2,
+            "id": "kuayue:smooth_quartz_panel_4"
+        }
+    ]
+}

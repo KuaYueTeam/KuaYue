@@ -28,9 +28,7 @@ final class ServiceDates {
     }
 
     private Period defaultDates() {
-        return d.book.online()
-                ? new Period(d.date(0), d.date(29 * 1440))
-                : new Period("11/07/2004", "11/30/2004");
+        return new Period(d.date(0), d.date(29 * 1440));
     }
 
     void store() {
@@ -51,7 +49,7 @@ final class ServiceDates {
         f.confirm =
                 () -> {
                     var dates = new Period(f.val("start"), f.val("end"));
-                    d.book.extra.put(train.number, new Extra(dates, PlanFile.copy(train)));
+                    d.book.extra.put(train.number, new Extra(dates, PlanFile.template(train)));
                     f.done();
                 };
     }
@@ -60,6 +58,7 @@ final class ServiceDates {
         var f = d.forms.window("长期增开列车窗口", 717, 543);
         var keys = new ArrayList<>(d.book.extra.keySet());
         int[] selected = {-1};
+        f.selection(keys, selected);
         IntConsumer select =
                 i -> {
                     selected[0] = i;
@@ -151,6 +150,11 @@ final class ServiceDates {
         var f = d.forms.window("长期停运列车窗口", 467, 440);
         var keys = new ArrayList<>(d.book.suspended.keySet());
         int[] selection = {-1};
+        f.selection(keys, selection);
+        f.openChild = i -> {
+            if (i == -1) edit(f, "", keys, selection);
+            else if (selection[0] >= 0) edit(f, keys.get(selection[0]), keys, selection);
+        };
         f.paint =
                 () -> {
                     var rows = new ArrayList<String[]>();
@@ -172,14 +176,14 @@ final class ServiceDates {
                             selection[0],
                             i -> selection[0] = i);
                     String old = selection[0] < 0 ? "" : keys.get(selection[0]);
-                    p.button("增加", 403, 86, 49, 22, () -> edit(f, "", keys, selection));
+                    p.button("增加", 403, 86, 49, 22, () -> f.child(-1));
                     p.button(
                             "修改",
                             403,
                             127,
                             49,
                             22,
-                            old.isEmpty() ? null : () -> edit(f, old, keys, selection));
+                            old.isEmpty() ? null : () -> f.child(selection[0]));
                     p.button(
                             "删除",
                             403,

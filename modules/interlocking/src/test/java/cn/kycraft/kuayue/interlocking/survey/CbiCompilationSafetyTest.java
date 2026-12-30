@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import cn.kycraft.kuayue.interlocking.cbi.CbiInterlockingTable;
 import cn.kycraft.kuayue.interlocking.cbi.CbiPlan;
 import cn.kycraft.kuayue.interlocking.cbi.CbiPlanCodec;
+import cn.kycraft.kuayue.interlocking.cbi.CbiRuntimeEngine;
+import cn.kycraft.kuayue.interlocking.design.LogicGraph;
 import cn.kycraft.kuayue.interlocking.design.DesignFiles;
 import cn.kycraft.kuayue.interlocking.design.DesignOperations;
 import cn.kycraft.kuayue.interlocking.design.HistoricalDesignFixture;
@@ -67,7 +69,7 @@ class CbiCompilationSafetyTest {
     }
 
     @Test
-    void routeDirectionUsesMeasuredMainlineAndStaysUnknownWithoutMileageEvidence() {
+    void routeDirectionUsesMeasuredMainlineAndRejectsMissingMileageEvidence() {
         var measured = CorridorFixtures.corridorSheets(false, 0).getFirst();
         var project = corridorStation(measured);
         var plan = CbiPlan.compile(project, "甲站");
@@ -87,10 +89,9 @@ class CbiCompilationSafetyTest {
 
         var unmeasured = CorridorFixtures.corridorSheets(false, 0).getFirst();
         unmeasured.routes.forEach(r -> r.mileage.clear());
-        var unknownPlan = CbiPlan.compile(corridorStation(unmeasured), "甲站");
-        assertFalse(unknownPlan.table().routes().isEmpty());
-        assertTrue(unknownPlan.table().routes().values().stream()
-                .allMatch(r -> r.direction().isEmpty()));
+        var error = assertThrows(IllegalArgumentException.class,
+                () -> CbiPlan.compile(corridorStation(unmeasured), "甲站"));
+        assertTrue(error.getMessage().contains(RouteMileage.MISSING_BOTH_BAND_MARKS), error::getMessage);
     }
 
     @Test
@@ -143,7 +144,8 @@ class CbiCompilationSafetyTest {
             var compiled = plan.table().route(candidate.id()).orElseThrow();
             assertEquals(!reverse, compiled.flankPoints().get(guard));
             for (var r : plan.table().routes().values()) {
-                var expected = project.station.required(project.plan.ways.get(r.id()));
+                var expected = project.station.openingPoints(project.plan.ways.get(r.designRouteId()),
+                        project.station.data.routes.get(r.designRouteId()));
                 expected.forEach((id, designReverse) ->
                         assertEquals(!designReverse, r.allRequiredPoints().get(id),
                                 () -> r.name() + " / " + project.name(id)));
@@ -187,5 +189,115 @@ class CbiCompilationSafetyTest {
         var project = new InterlockingProject(List.of(sheet), original.edits.copy());
         assertFalse(project.plan.incompleteWays.isEmpty());
         assertThrows(IllegalArgumentException.class, () -> CbiPlan.compile(project, "缺机清河"));
+    }
+
+    @Test
+    void orderedLampRulesSurviveDesignAndCbiExportWithoutChangingTheTrackCode() throws Exception {
+        var project = qinghe("清河列车进路");
+        var route = route(CbiPlan.compile(project, "清河"), "X", "S3");
+        String id = route.startPort().signalId();
+        var graph = new LogicGraph();
+        var yes = graph.add(LogicGraph.Op.TRUE, "", "", 0, 0);
+        var out = graph.add(LogicGraph.Op.LAMP, id, "output", 160, 0);
+        out.rule("", "U1+U2", yes.id);
+        out.rule("", "L", yes.id);
+        out.moveRow(1, 0);
+        project.edits.graphs.put(new InterlockingProject.Page(id, "output").id(), graph);
+        var reloaded = DesignFiles.decode(DesignFiles.encode(project));
+        var plan = CbiPlanCodec.decodeBytes(CbiPlanCodec.encodeBytes(CbiPlan.compile(reloaded, "清河")));
+        assertNotNull(plan.hooks().forDevice(id).aspectOverride());
+        var engine = new CbiRuntimeEngine(plan);
+        engine.setAllSectionsClear();
+        engine.setAllPointsNormal();
+        engine.setAllSignalsRedProved();
+        assertTrue(engine.requestRoute(route.id()).accepted());
+        for (int i = 0; i < 10; i++) {
+            engine.tick();
+            engine.applyIdealFieldEcho();
+        }
+        assertEquals("L", engine.signalAspectCommand(id), engine.lastReason());
+        assertEquals("UU", engine.trackCode(route.sections().getFirst()));
+    }
+
+    @Test
+    void independentCodeReceiverUsesOnlyTheSurveyedBandAndActualInputs() throws Exception {
+        var project = corridorStation(CorridorFixtures.corridorSheets(false, 0).getFirst());
+        var table = CbiPlan.compile(project, "甲站").table();
+        var route = table.routes().values().stream()
+                .filter(r -> r.trainRoute() && !r.direction().isEmpty() && !r.sections().isEmpty()
+                        && r.isDeparture(table.devices()))
+                .findFirst().orElseThrow();
+        String section = route.sections().getFirst();
+        var graph = new LogicGraph();
+        var clear = graph.add(LogicGraph.Op.READ, section, "空闲", 0, 0);
+        var yes = graph.add(LogicGraph.Op.TRUE, "", "", 0, 40);
+        var out = graph.add(LogicGraph.Op.CODE, section, "output", 160, 0);
+        out.rule("上行".equals(route.direction()) ? "下行" : "上行", "L", yes.id);
+        out.rule(route.direction(), "HU", clear.id);
+        out.rule(route.direction(), "无码", yes.id);
+        project.edits.graphs.put(new InterlockingProject.Page(section, "output").id(), graph);
+        var plan = CbiPlanCodec.decodeBytes(CbiPlanCodec.encodeBytes(CbiPlan.compile(project, "甲站")));
+        assertNotNull(plan.hooks().forDevice(section).trackCode());
+        var engine = new CbiRuntimeEngine(plan);
+        engine.setAllSectionsClear();
+        engine.setAllPointsNormal();
+        engine.setAllSignalsRedProved();
+        assertTrue(engine.requestRoute(route.id()).accepted());
+        for (int i = 0; i < 10; i++) {
+            engine.tick();
+            engine.applyIdealFieldEcho();
+        }
+        // A wired output does not bypass 64D departure permission.
+        assertTrue(engine.trackCodes(section).isEmpty());
+        var gate = engine.blockGate(route.blockGateId()).orElseThrow();
+        gate.ktxz = LogicGraph.Value.ON;
+        gate.fsbjFb = LogicGraph.Value.ON;
+        gate.ktj = gate.permit = LogicGraph.Value.ON;
+        gate.xzj = LogicGraph.Value.OFF;
+        for (int i = 0; i < 5; i++) {
+            engine.tick();
+            engine.applyIdealFieldEcho();
+        }
+        assertEquals(Map.of(route.direction(), "HU"), engine.trackCodes(section), engine.lastReason());
+        engine.setSectionOccupied(section, true);
+        engine.tick();
+        assertTrue(engine.trackCodes(section).isEmpty());
+    }
+
+    @Test
+    void guideKeepsTheSameSurveyedPathAcrossExportAndNeverCarriesACabCode() throws Exception {
+        var p = qinghe("清河调车与二方向");
+        var plan = CbiPlan.compile(p, "清河");
+        var table = CbiPlanCodec.decodeBytes(CbiPlanCodec.encodeBytes(plan)).table();
+        var guides = table.routes().values().stream().filter(CbiInterlockingTable.RouteEntry::guiding).toList();
+        assertEquals(6, guides.size());
+        for (var guide : guides) {
+            var regular = table.route(guide.designRouteId()).orElseThrow();
+            assertEquals(regular.sections(), guide.sections());
+            assertEquals(regular.allRequiredPoints(), guide.allRequiredPoints());
+            assertEquals(regular.terminalPort(), guide.terminalPort());
+            assertEquals(regular.viaButtons(), guide.viaButtons());
+            assertTrue(guide.trackCode().isEmpty());
+        }
+    }
+
+    @Test
+    void exportedClearanceUsesTheActualArmAndSkipsRouteGuiding() throws Exception {
+        var source = Station6502Test.qingheWithJoint("9_15", 8);
+        var plan = CbiPlanCodec.decodeBytes(CbiPlanCodec.encodeBytes(CbiPlan.compile(source, "清河")));
+        var crossing = route(plan, "X", "SII");
+        assertEquals(2, crossing.flankPoints().size());
+        assertTrue(crossing.flankPoints().values().stream().allMatch(Boolean.TRUE::equals));
+        assertEquals(1, crossing.clearance().size());
+        var proof = crossing.clearance().getFirst();
+        assertTrue(crossing.flankPoints().containsKey(proof.isolator()));
+        assertFalse(proof.isolateNormal());
+        assertFalse(crossing.sections().contains(proof.track()));
+        assertTrue(plan.table().route("YA/" + crossing.id()).orElseThrow().clearance().isEmpty());
+        var direct = source.plan.ways.values().stream()
+                .filter(w -> w.from().equals(crossing.startPort().signalId())
+                        && source.plan.signals.get(source.plan.terminal(w)).number().equals("SI"))
+                .findFirst().orElseThrow();
+        assertTrue(plan.table().route(direct.id()).orElseThrow().clearance().isEmpty());
     }
 }

@@ -192,4 +192,13 @@ class LkjCurveTest {
         assertThrows(IllegalArgumentException.class, () -> new LkjVehicleData.DirectBrake(List.of(
                 new LkjVehicleData.Band(0, constant(1)), new LkjVehicleData.Band(0, constant(2)))));
     }
+
+    @Test
+    void constantDecelerationReachesKnownSpeedsBeforeAndAtStop() {
+        var route = route(List.of(new LkjCurve.Target("stop",200,0,true)));
+        // At 1 m/s², 200 m permits 20 m/s and 50 m permits 10 m/s.
+        assertEquals(72,LkjCurve.at(vehicle(1),route,0).allowedSpeedKph(),.01);
+        assertEquals(36,LkjCurve.at(vehicle(1),route,150).allowedSpeedKph(),.01);
+        assertEquals(0,LkjCurve.at(vehicle(1),route,200).allowedSpeedKph(),.01);
+    }
 }

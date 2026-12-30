@@ -3,6 +3,7 @@ package cn.kycraft.kuayue.interlocking.design;
 import cn.kycraft.kuayue.interlocking.cbi.CbiWorld;
 import cn.kycraft.kuayue.interlocking.signal.ConfiguredSignal;
 import cn.kycraft.kuayue.interlocking.signal.circuit.TrackCircuitSegment;
+import cn.kycraft.kuayue.interlocking.signal.circuit.TrackInsulator;
 import cn.kycraft.kuayue.interlocking.signal.turnout.LogicalTurnout;
 
 import net.minecraft.server.level.ServerLevel;
@@ -43,14 +44,21 @@ public final class FieldControl {
         }
     }
 
+    private long circuitGeneration;
+
     /** Settle restored connections before newcomers and before either technology starts sampling. */
     public static Scan refresh(ServerLevel level, long now) {
         var world = RelayWorld.get(level);
+        long generation = TrackInsulator.circuitGeneration();
+        if (world.control.circuitGeneration != generation) {
+            world.control.circuitGeneration = generation;
+            RelayWorld.markRescan(level);
+        }
         var scan = new Scan(level.dimension().location().toString());
         for (var plant : world.plants.values()) {
             var field = plant.field;
             if (plant.units.isEmpty() || plant.bindings.isEmpty()) continue;
-            if (!field.rescan && !(now % 200 == 0 && (!field.missing.isEmpty()
+            if (!field.rescan && !(retry(now, plant.id) && (!field.missing.isEmpty()
                     || field.control.conflict().isPresent()))) continue;
             var next = field.proposal(scan.index(), plant.bindings.keySet());
             scan.current.add(next);
@@ -59,6 +67,11 @@ public final class FieldControl {
         world.control.reconcile(scan.current);
         world.control.connect(scan.pending);
         return scan;
+    }
+
+    /** Stagger fallback checks. Topology events still wake all affected circuits immediately. */
+    public static boolean retry(long now, UUID machine) {
+        return Math.floorMod(now, 200) == Math.floorMod(machine.hashCode(), 200);
     }
 
     /** Only station controls on this bus drive the cabinet. Feedback uses the opposite path. */
@@ -102,6 +115,22 @@ public final class FieldControl {
             return Optional.ofNullable(fault);
         }
 
+        /** A duplicate field connection is a wiring indication, never a power cut. */
+        public Optional<String> duplicate() {
+            return network == null || grant == null ? Optional.empty() : network.check(grant);
+        }
+
+        /** Share the physical detector contacts with read-only connections. */
+        public void publishDetector(String key, ConfiguredSignal signal, LampFeed feed) {
+            if (canWrite(key, signal)) network.detectors.put(signal, new Detector(this, feed));
+        }
+
+        /** A detached lamp or a missing writer has no proved aspect. */
+        public LampFeed detector(ConfiguredSignal signal) {
+            var detector = network == null ? null : network.detectors.get(signal);
+            return detector == null ? null : detector.feed();
+        }
+
         /** The live grant must name this very device instance, not just a reusable survey key. */
         public boolean canWrite(String key, Object device) {
             var output = grant == null ? null : grant.outputs.get(key);
@@ -113,7 +142,7 @@ public final class FieldControl {
         }
 
         public boolean hasContact(String key) {
-            return grant != null && grant.outputs.containsKey(key);
+            return grant != null && (grant.outputs.containsKey(key) || grant.protectedSections.contains(key));
         }
 
         /** Withdraw changed outputs before granting any replacement, including during a remap. */
@@ -131,6 +160,12 @@ public final class FieldControl {
 
         private void reset(String key, Object device) {
             if (!canWrite(key, device)) return;
+            if (device instanceof ConfiguredSignal signal) {
+                var detector = network.detectors.get(signal);
+                if (detector != null && detector.writer() == this) network.detectors.remove(signal);
+            }
+            // Unplugging one source must not send a clearing command through another live source.
+            if (network.shared(this, device)) return;
             if (device instanceof ConfiguredSignal signal) signal.levels(Map.of());
             else if (device instanceof LogicalTurnout.Drive drive) drive.motor.command(0);
             else if (device instanceof TrackCircuitSegment segment) segment.codes(Map.of());
@@ -166,6 +201,7 @@ public final class FieldControl {
         private final Connection source;
         private final Map<String, Object> resolved;
         private final Map<String, Output> outputs = new LinkedHashMap<>();
+        private final Set<String> protectedSections = new HashSet<>();
         private final Map<Resource, Set<Integer>> slots = new HashMap<>();
         private String invalid;
         private boolean submitted;
@@ -198,10 +234,10 @@ public final class FieldControl {
             else invalid = key;
         }
 
-        /** Lock authority prevents opposing routes without authorizing a code writer. */
+        /** Keep a section contact for local route locking. Only drive() connects a code output. */
         public void protect(String key) {
-            if (!outputs.containsKey(key) && resolved.get(key) instanceof TrackCircuitSegment segment)
-                add(key, Type.TRACK, segment.id(), 0, null);
+            if (submitted) throw new IllegalStateException("现场接线已经提交");
+            if (resolved.get(key) instanceof TrackCircuitSegment) protectedSections.add(key);
         }
 
         /** Request the station side of a local terminal, independent of the remote station. */
@@ -221,11 +257,23 @@ public final class FieldControl {
                 return;
             }
             var resource = new Resource(type, id.toString());
-            // Different drives of the same turnout can be wired to one machine, never two.
+            // A plan may list each physical turnout drive once.
             if (!slots.computeIfAbsent(resource, k -> new HashSet<>()).add(slot)
                     || outputs.putIfAbsent(key, new Output(resource, device)) != null)
                 invalid = key;
         }
+    }
+
+    private record Detector(Connection writer, LampFeed feed) {}
+    private final Map<ConfiguredSignal, Detector> detectors = new IdentityHashMap<>();
+
+    private boolean shared(Connection source, Object device) {
+        if (device == null) return false;
+        for (var p : installed.values()) {
+            if (p.source == source || p.source.grant != p) continue;
+            for (var other : p.outputs.values()) if (other.device == device) return true;
+        }
+        return false;
     }
 
     private final Map<Machine, Proposal> installed = new HashMap<>();
@@ -249,7 +297,7 @@ public final class FieldControl {
             writers.computeIfAbsent(out.resource, k -> new HashSet<>()).add(p.source.machine);
     }
 
-    /** A user action is checked before changing the existing plan, wire or field. */
+    /** Return the first duplicate for the wiring indication, including aliases within a plan. */
     public Optional<String> check(Proposal p) {
         if (p.invalid != null) return Optional.of(p.invalid);
         for (var e : p.outputs.entrySet()) {
@@ -270,9 +318,7 @@ public final class FieldControl {
         var current = installed.get(next.source.machine);
         if (current != null && current.source != previous)
             throw new IllegalStateException("现场联锁机编号重复");
-        check(next).ifPresent(key -> {
-            throw new IllegalStateException("现场输出冲突 " + key);
-        });
+        if (next.invalid != null) throw new IllegalStateException("本机输出定义重复或无效 " + next.invalid);
         if (previous != null) previous.close();
         register(next);
         next.source.fault = null;
@@ -281,9 +327,8 @@ public final class FieldControl {
     }
 
     /**
-     * Restore or rescan commissioned machines as a batch. Remove the complete old topology first,
-     * so neither iteration order nor a previous owner wins an ambiguous output. All old drives are
-     * made safe before any new output becomes writable.
+     * Replace the complete set of changed connections before publishing the scan. Independent
+     * machines can drive the same device. Within one machine every output needs a unique target.
      */
     public void reconcile(Collection<Proposal> changes) {
         if (changes.isEmpty()) return;
@@ -299,40 +344,20 @@ public final class FieldControl {
             if (old != null) unregister(old);
         }
         changes.forEach(this::register);
-        var notify = new ArrayList<Proposal>();
-        for (var p : installed.values()) {
-            var fault = check(p).orElse(null);
-            // A remap can affect a machine whose own survey has not changed.
-            if (seen.contains(p.source.machine) || !Objects.equals(p.source.fault, fault)) notify.add(p);
-            p.source.fault = fault;
-            p.source.revokeExcept(p.source.fault == null ? p : null);
+        for (var p : changes) {
+            p.source.fault = p.invalid;
+            p.source.revokeExcept(p.invalid == null ? p : null);
         }
-        for (var p : installed.values()) if (p.source.fault == null) p.source.grant = p;
-        for (var p : notify) p.publish();
+        for (var p : changes) if (p.invalid == null) p.source.grant = p;
+        for (var p : changes) p.publish();
     }
 
-    /** Simultaneous first connections are peers. Reject every competing newcomer, never the incumbent. */
+    /** Separate machines may share wiring. Malformed aliases inside one plan remain invalid. */
     public void connect(Collection<Proposal> pending) {
-        var contested = new HashSet<Resource>();
-        var seen = new HashSet<Resource>();
         for (var p : pending) {
-            if (check(p).isEmpty()) {
-                for (var resource : p.slots.keySet()) if (!seen.add(resource)) contested.add(resource);
-            }
-        }
-        for (var p : pending) {
-            String fault = check(p).orElse(null);
-            if (fault == null) {
-                for (var e : p.outputs.entrySet()) {
-                    if (contested.contains(e.getValue().resource)) {
-                        fault = e.getKey();
-                        break;
-                    }
-                }
-            }
-            if (fault == null) replace(null, p);
+            if (p.invalid == null) replace(null, p);
             else {
-                p.source.fault = fault;
+                p.source.fault = p.invalid;
                 p.publish();
             }
         }

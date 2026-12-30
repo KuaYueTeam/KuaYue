@@ -211,7 +211,11 @@ public final class CarriageHeightScreen extends ModularUIScreen {
     }
 
     private void setOffset(float newOffset) {
-        this.currentOffset = clampOffset(Math.round(newOffset * 100.0f) / 100.0f);
+        float clamped = clampOffset(Math.round(newOffset * 100.0f) / 100.0f);
+        if (Math.abs(clamped - this.currentOffset) < 1e-6f) {
+            return;
+        }
+        this.currentOffset = clamped;
         refreshVisuals();
         PacketDistributor.sendToServer(
                 new TrainCouplingPayloads.CarriageHeightUpdatePayload(trainId, carriageIndex, currentOffset)

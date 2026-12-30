@@ -9,6 +9,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.*;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -21,10 +22,17 @@ import net.neoforged.neoforge.registries.*;
 import java.util.List;
 
 public final class CabModule {
+    private static final DeferredRegister<MenuType<?>> MENUS = DeferredRegister.create(Registries.MENU, "kuayue");
+    /** Vanilla inventory interface for cabs, racks and standalone units. */
+    public static final DeferredHolder<MenuType<?>, MenuType<EquipmentContainer>> EQUIPMENT =
+            MENUS.register("equipment", () ->
+                    net.neoforged.neoforge.common.extensions.IMenuTypeExtension.create(EquipmentContainer::new));
     private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks("kuayue");
     private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("kuayue");
     private static final DeferredRegister<BlockEntityType<?>> ENTITIES =
             DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, "kuayue");
+    public static final DeferredItem<Item> KEY =
+            ITEMS.register("driver_key", () -> new Item(new Item.Properties().stacksTo(1)));
     public static final DeferredBlock<CabBlock> CAB =
             CabBlock.LAYOUT.block(BLOCKS,
                     "internal_combustion_drive_controller",
@@ -76,17 +84,22 @@ public final class CabModule {
         cn.kycraft.kuayue.KuaYue.reserveClaim(
                 "minecraft:entity_type",
                 ResourceLocation.fromNamespaceAndPath("kuayue", "driver_seat"));
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:item", KEY.getId());
+        cn.kycraft.kuayue.KuaYue.reserveClaim("minecraft:menu", EQUIPMENT.getId());
+        MENUS.register(bus);
         MonitorModule.register(bus);
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);
         RIDERS.register(bus);
         bus.addListener(CabPackets::register);
+        bus.addListener(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu::packets);
         bus.addListener(EquipmentPackets::register);
         bus.addListener(
                 (BuildCreativeModeTabContentsEvent e) -> {
                     if (e.getTabKey() == CreativeModeTabs.TOOLS_AND_UTILITIES) {
                         e.accept(CAB_ITEM);
+                        e.accept(KEY);
                         e.accept(SEAT_ITEM);
                     }
                 });
@@ -114,5 +127,6 @@ public final class CabModule {
         NeoForge.EVENT_BUS.addListener(cn.kycraft.kuayue.driving.workspace.LkjWorkspaceMenu::stopped);
         NeoForge.EVENT_BUS.addListener(CabMenu::tick);
         NeoForge.EVENT_BUS.addListener(CabMenu::closed);
+        NeoForge.EVENT_BUS.addListener(CabMenu::loggedOut);
     }
 }

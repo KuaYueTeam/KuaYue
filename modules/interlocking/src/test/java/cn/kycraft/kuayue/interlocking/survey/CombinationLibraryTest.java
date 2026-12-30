@@ -95,6 +95,12 @@ class CombinationLibraryTest {
         var volume = new PathWorkVolume(UUID.randomUUID(), tmp);
         var library = new TemplateLibrary(volume);
         library.save(pk, false);
+        var packed = volume.read("组合模板/" + pk.root() + ".nbt");
+        var document = net.minecraft.nbt.NbtIo.readCompressed(new java.io.ByteArrayInputStream(packed),
+                net.minecraft.nbt.NbtAccounter.create(32L << 20));
+        assertEquals("kuayue:combination", document.getString("Format"));
+        assertEquals(2, document.getInt("SchemaVersion"));
+        assertTrue(document.getCompound("Data").contains("templates",net.minecraft.nbt.Tag.TAG_LIST));
         var stored = library.list(false).get(t.uuid);
         assertEquals(2, stored.templates().size());
         library.save(stored, true);
@@ -125,7 +131,7 @@ class CombinationLibraryTest {
     @Test
     void sharedInputsAndMemory() {
         var child = template("child");
-        child.inputs.put("self/#req", new Input("req", "请求", false, true, false));
+        child.inputs.put("self/#req", new DigitalPort("req", "请求", false, true, false));
         var w = CombinationTemplate.edit(pack(child));
         var state = w.create(SELF, "pulse", "记忆", true);
         var graph = w.graph(state);
@@ -144,16 +150,16 @@ class CombinationLibraryTest {
         var pin = new Page(c, "#req");
         assertEquals(Value.ON, trial.current(p, pin));
         for (boolean high : List.of(true, false)) {
-            var id =
-                    p.combinations.instantiate(
-                            pack(parent, child), "p", Map.of(slot, new Link(c, true)));
-            var binding = new Page(id, CombinationTemplate.binding(slot));
-            var g = p.graph(binding);
-            g.wire(g.add(high ? Op.TRUE : Op.FALSE, "", "", 0, 0).id, g.output(), 0);
-            p.edits.graphs.put(binding.id(), g);
+            var source = parent.copy();
+            source.uuid = UUID.randomUUID().toString();
+            var g = new LogicGraph();
+            var result = g.add(Op.RESULT, slot, "#req", 100, 0);
+            g.wire(g.add(high ? Op.TRUE : Op.FALSE, "", "", 0, 0).id, result, 0);
+            source.graphs.put(slot + "/#req", g);
+            p.combinations.instantiate(pack(source, child), "p", Map.of(slot, new Link(c, true)));
         }
         assertEquals(Value.ON, trial.current(p, pin));
-        p.combinations.changeInput(pin, new Input("req", "请求", true, true, false));
+        p.combinations.changeInput(pin, new DigitalPort("req", "请求", true, true, false));
         assertEquals(Value.OFF, trial.current(p, pin));
         trial.advance(p, "", null);
         assertEquals(Value.ON, trial.current(p, new Page(c, state.member())));
@@ -244,11 +250,11 @@ class CombinationLibraryTest {
     @Test
     void nestedInputCycleAndVisibility() {
         var child = template("child");
-        child.inputs.put("self/#req", new Input("req", "请求", false, false, false));
+        child.inputs.put("self/#req", new DigitalPort("req", "请求", false, false, false));
         var parent = template("parent");
         String key = parent.addRole(new Role("C", "共享", Kind.COMBINATION, child.uuid, 20, 20));
         var w = CombinationTemplate.edit(pack(parent, child));
-        var sink = new Page(SELF, binding(key));
+        var sink = new Page(key, "#req");
         var g = w.graph(sink);
         g.wire(g.add(Op.READ, key, "#req", 0, 0).id, g.output(), 0);
         w.edits.graphs.put(sink.id(), g);
@@ -262,7 +268,7 @@ class CombinationLibraryTest {
         var c = p.edits.instances.get(root).children().get(key).target();
         var trial = new DesignTrial();
         assertFalse(trial.cycles(p).isEmpty());
-        p.combinations.changeInput(new Page(c, "#req"), new Input("req", "请求", false, true, true));
+        p.combinations.changeInput(new Page(c, "#req"), new DigitalPort("req", "请求", false, true, true));
         assertTrue(trial.cycles(p).isEmpty());
         assertTrue(p.readable(c, c, "#req"));
         assertFalse(p.readable(root, c, "#req"));
@@ -280,10 +286,42 @@ class CombinationLibraryTest {
     }
 
     @Test
-    void bindingPinsAreIndependentAndSurviveHiding() {
+    void roleFeedsShareOneReceiverAndUseItsDeclaredOperator() {
         var child = template("child");
-        child.inputs.put("self/#a", new Input("a", "输入 A", false, false, false));
-        child.inputs.put("self/#b", new Input("b", "输入 B", false, false, false));
+        for (boolean all : List.of(true, false)) {
+            var name = all ? "both" : "either";
+            child.inputs.put("self/#" + name, new DigitalPort(name, name, all, false, false, true, false));
+        }
+        var p = stationProject();
+        var target = p.combinations.instantiate(pack(child), "child", Map.of());
+        for (boolean high : List.of(true, false)) {
+            var parent = template(high ? "source1" : "source2");
+            String role = parent.addRole(new Role("C", "共享", Kind.COMBINATION, child.uuid, 0, 0));
+            for (String pin : List.of("#both", "#either")) {
+                var g = new LogicGraph();
+                var read = g.add(high ? Op.TRUE : Op.FALSE, "", "", 0, 0);
+                g.wire(read.id, g.add(Op.RESULT, role, pin, 100, 0), 0);
+                parent.graphs.put(new Page(role, pin).id(), g);
+            }
+            p.combinations.instantiate(pack(parent, child), parent.name, Map.of(role, new Link(target, true)));
+        }
+        var trial = new DesignTrial(p);
+        var both = new Page(target, "#both");
+        var either = new Page(target, "#either");
+        assertEquals(Value.OFF, trial.current(p, both));
+        assertEquals(Value.ON, trial.current(p, either));
+        for (var page : List.of(both, either)) {
+            var g = p.graph(page);
+            assertEquals(1, g.nodes.stream().filter(n -> n.op.sink()).count());
+            assertEquals(page.equals(both) ? Op.AND : Op.OR, g.get(g.output().sources.getFirst()).op);
+        }
+    }
+
+    @Test
+    void receivingPortsAreIndependentAndSurviveHiding() {
+        var child = template("child");
+        child.inputs.put("self/#a", new DigitalPort("a", "输入 A", false, false, false));
+        child.inputs.put("self/#b", new DigitalPort("b", "输入 B", false, false, false));
         var parent = template("parent");
         String role = parent.addRole(new Role("C", "组合", Kind.COMBINATION, child.uuid, 10, 10));
         var p = stationProject();
@@ -297,17 +335,21 @@ class CombinationLibraryTest {
                                         p.combinations.instantiate(pack(child), "c", Map.of()),
                                         true)));
         String c = p.edits.instances.get(id).children().get(role).target();
-        var binding = new Page(id, binding(role));
-        var g = p.graph(binding);
+        var first = new Page(c, "#a");
+        var second = new Page(c, "#b");
+        var g = p.graph(first);
         g.wire(g.add(Op.TRUE, "", "", 0, 0).id, g.output(), 0);
-        g.wire(g.add(Op.READ, c, "#a", 0, 0).id, g.output(), 1);
-        p.edits.graphs.put(binding.id(), g);
+        p.edits.graphs.put(first.id(), g);
+        var secondGraph = p.graph(second);
+        secondGraph.wire(secondGraph.add(Op.READ, c, "#a", 0, 0).id, secondGraph.output(), 0);
+        p.edits.graphs.put(second.id(), secondGraph);
+        p.rebuild();
         var trial = new DesignTrial();
         assertTrue(trial.cycles(p).isEmpty());
         assertEquals(Value.ON, trial.current(p, new Page(c, "#b")));
-        p.combinations.changeInput(new Page(c, "#a"), new Input("a", "A", false, false, true));
-        assertEquals(List.of("#b"), p.graph(binding).output().bindings);
-        p.combinations.changeInput(new Page(c, "#a"), new Input("a", "A", false, false, false));
+        p.combinations.changeInput(new Page(c, "#a"), new DigitalPort("a", "A", false, false, true));
+        assertEquals(List.of("#b"), p.combinations.publicPins(c));
+        p.combinations.changeInput(new Page(c, "#a"), new DigitalPort("a", "A", false, false, false));
         assertEquals(Value.ON, trial.current(p, new Page(c, "#b")));
     }
 
@@ -361,7 +403,7 @@ class CombinationLibraryTest {
         t.graphs.put(key.id(), p.graph(key));
         assertThrows(IllegalArgumentException.class, () -> pack(t));
         t.graphs.remove(key.id());
-        t.inputs.put("A/#req", new Input("req", "请求", false, false, false));
+        t.inputs.put("A/#req", new DigitalPort("req", "请求", false, false, false));
         assertThrows(IllegalArgumentException.class, () -> pack(t));
     }
 

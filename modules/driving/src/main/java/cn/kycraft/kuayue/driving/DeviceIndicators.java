@@ -22,12 +22,13 @@ final class DeviceIndicators {
             TrainDeviceManager manager,
             Collection<MountedCabDevices.Mounted> mounted,
             Function<UUID, cn.kycraft.lattice.content.equipment.InstalledDevice> runtime,
+            Function<UUID, cn.kycraft.lattice.content.equipment.InstalledDevice.Status> status,
             long tick) {
         var groups = new LinkedHashMap<Address, List<MountedCabDevices.Mounted>>();
         for (var entry : mounted) {
             if (entry.type() == null
                     || !(entry.state().getBlock() instanceof DeviceContainer host)
-                    || host.controls() && entry.type() != BuiltinDevices.LKJ_DISPLAY) continue;
+                    || host.controls()) continue;
             groups.computeIfAbsent(
                             new Address(entry.carriageId(), entry.localPos()),
                             key -> new ArrayList<>())
@@ -55,9 +56,7 @@ final class DeviceIndicators {
                                         return new EquipmentPackets.Indicator(
                                                 item.slot(),
                                                 item.id(),
-                                                device == null
-                                                        ? DeviceRuntime.Lamp.OFF
-                                                        : device.status().lamp(),
+                                                status.apply(item.id()).lamp(),
                                                 device instanceof LkjInstrument lkj
                                                         && lkj.cardInserted(),
                                                 ((DeviceContainer) item.state().getBlock())

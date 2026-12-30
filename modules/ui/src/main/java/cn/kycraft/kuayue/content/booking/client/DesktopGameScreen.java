@@ -6,8 +6,8 @@ import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.concurrent.ThreadLocalRandom;
+import cn.kycraft.kuayue.content.booking.DesktopSnake;
+import net.minecraft.nbt.CompoundTag;
 
 final class DesktopGameScreen extends Screen implements KuaYueOsSession.Window {
     private static final int W = 306;
@@ -25,24 +25,22 @@ final class DesktopGameScreen extends Screen implements KuaYueOsSession.Window {
     private static final int CONTROLS_Y = 32, CONTROL_HEIGHT = 20;
     private static final int PLAY_X = 161, PLAY_WIDTH = 69, RESET_X = 235, RESET_WIDTH = 50;
 
-    private record Cell(int x, int y) {
-        Cell offset(Cell direction) { return new Cell(x + direction.x, y + direction.y); }
-    }
+    private record Cell(int x, int y) {}
 
     private final KuaYueOsSession os;
     private final KuaYueOsSession.Program program;
     private final KuaYueDesktop.WindowBounds bounds = new KuaYueDesktop.WindowBounds();
+    @Override public KuaYueDesktop.WindowBounds windowBounds() { return bounds; }
     private KuaYueDesktop.Viewport layout;
     private final ArrayDeque<Cell> snake = new ArrayDeque<>();
     private boolean finished;
     private boolean won;
     private boolean running;
     private boolean started;
-    private int moveTicks;
+    private final DesktopSnake preview;
     private int score;
     private Cell food;
     private Cell direction;
-    private Cell nextDirection;
     private boolean dragging;
     private TrsSkin.ButtonPress press;
     private float pointerX, pointerY;
@@ -53,48 +51,35 @@ final class DesktopGameScreen extends Screen implements KuaYueOsSession.Window {
         super(Component.literal(program.title()));
         this.os = os;
         this.program = program;
-        restart();
+        preview = os.physical() ? null : new DesktopSnake();
+        if (preview != null) board(preview.view());
     }
 
-    private void restart() {
-        finished = won = running = started = false;
-        moveTicks = score = 0;
+    @Override public void board(CompoundTag view) {
         snake.clear();
-        for (int x = 8; x >= 6; x--) snake.addLast(new Cell(x, 8));
-        direction = nextDirection = new Cell(1, 0);
-        placeFood();
+        for (int pos : view.getIntArray("Snake")) snake.addLast(new Cell(pos % SNAKE_COLUMNS, pos / SNAKE_COLUMNS));
+        int target = view.getInt("Food");
+        food = target < 0 ? null : new Cell(target % SNAKE_COLUMNS, target / SNAKE_COLUMNS);
+        direction = new Cell(view.getInt("X"), view.getInt("Y"));
+        running = view.getBoolean("Running");
+        started = view.getBoolean("Started");
+        won = view.getBoolean("Won");
+        finished = view.getBoolean("Finished");
+        score = view.getInt("Score");
     }
 
-    private void placeFood() {
-        var free = new ArrayList<Cell>();
-        for (int y = 0; y < SNAKE_ROWS; y++) {
-            for (int x = 0; x < SNAKE_COLUMNS; x++) {
-                var cell = new Cell(x, y);
-                if (!snake.contains(cell)) free.add(cell);
-            }
+    private void input(String key) {
+        if (preview == null) os.gameInput(this, key);
+        else {
+            preview.input(key);
+            board(preview.view());
         }
-        if (free.isEmpty()) {
-            finished = won = true;
-            food = null;
-        } else food = free.get(ThreadLocalRandom.current().nextInt(free.size()));
     }
 
     @Override public void tick() {
-        if (finished || !running || ++moveTicks < Math.max(2, 6 - score / 5)) return;
-        moveTicks = 0;
-        direction = nextDirection;
-        Cell head = snake.getFirst().offset(direction);
-        boolean eats = head.equals(food);
-        boolean hitsBody = snake.contains(head) && (eats || !head.equals(snake.getLast()));
-        if (head.x < 0 || head.x >= SNAKE_COLUMNS || head.y < 0 || head.y >= SNAKE_ROWS || hitsBody) {
-            finished = true;
-            return;
-        }
-        if (!eats) snake.removeLast();
-        snake.addFirst(head);
-        if (eats) {
-            score++;
-            placeFood();
+        if (preview != null && preview.moving()) {
+            preview.tick();
+            board(preview.view());
         }
     }
 
@@ -205,7 +190,7 @@ final class DesktopGameScreen extends Screen implements KuaYueOsSession.Window {
             paintSegment(g, cell);
             previous = cell;
         }
-        paintEyes(g);
+        if (!snake.isEmpty()) paintEyes(g);
         if (food != null) paintFood(g, food);
         if (finished || !running) paintStatus(g);
     }
@@ -256,9 +241,7 @@ final class DesktopGameScreen extends Screen implements KuaYueOsSession.Window {
     }
 
     private void playOrPause() {
-        if (finished) restart();
-        running = !running;
-        if (running) started = true;
+        input("toggle");
     }
 
     @Override public boolean mouseClicked(double rawX, double rawY, int button) {
@@ -281,7 +264,7 @@ final class DesktopGameScreen extends Screen implements KuaYueOsSession.Window {
             else if (inside(x, y, PLAY_X, CONTROLS_Y, PLAY_WIDTH, CONTROL_HEIGHT))
                 press = new TrsSkin.ButtonPress(PLAY_X, CONTROLS_Y, PLAY_WIDTH, CONTROL_HEIGHT, this::playOrPause);
             else if (inside(x, y, RESET_X, CONTROLS_Y, RESET_WIDTH, CONTROL_HEIGHT))
-                press = new TrsSkin.ButtonPress(RESET_X, CONTROLS_Y, RESET_WIDTH, CONTROL_HEIGHT, this::restart);
+                press = new TrsSkin.ButtonPress(RESET_X, CONTROLS_Y, RESET_WIDTH, CONTROL_HEIGHT, () -> input("restart"));
             else if (!bounds.maximized() && inside(x, y, 3, 3, W - 6, 17)) {
                 dragging = true;
                 dragX = rawX - bounds.x();
@@ -312,14 +295,14 @@ final class DesktopGameScreen extends Screen implements KuaYueOsSession.Window {
         if (key == GLFW.GLFW_KEY_ESCAPE) onClose();
         else if (key == GLFW.GLFW_KEY_SPACE && !finished) playOrPause();
         else if (!finished) {
-            Cell turn = switch (key) {
-                case GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_W -> new Cell(0, -1);
-                case GLFW.GLFW_KEY_DOWN, GLFW.GLFW_KEY_S -> new Cell(0, 1);
-                case GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_A -> new Cell(-1, 0);
-                case GLFW.GLFW_KEY_RIGHT, GLFW.GLFW_KEY_D -> new Cell(1, 0);
+            String turn = switch (key) {
+                case GLFW.GLFW_KEY_UP, GLFW.GLFW_KEY_W -> "up";
+                case GLFW.GLFW_KEY_DOWN, GLFW.GLFW_KEY_S -> "down";
+                case GLFW.GLFW_KEY_LEFT, GLFW.GLFW_KEY_A -> "left";
+                case GLFW.GLFW_KEY_RIGHT, GLFW.GLFW_KEY_D -> "right";
                 default -> null;
             };
-            if (turn != null && (turn.x != -direction.x || turn.y != -direction.y)) nextDirection = turn;
+            if (turn != null) input(turn);
         }
         return true;
     }

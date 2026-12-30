@@ -58,4 +58,18 @@ class StockEditorTest {
         editor.remove();
         assertEquals("车10", editor.selected().name());
     }
+
+    @Test
+    void anotherOperatorSeesUnsavedLibraryAndSelectedRow() {
+        var original = new cn.kycraft.kuayue.content.scheduling.diagram.StockLibrary(java.util.List.of());
+        var a = new StockEditor(original, null);
+        var b = new StockEditor(original, null);
+        a.put(true, cn.kycraft.kuayue.content.scheduling.diagram.StockLibrary.PASSENGER);
+        var state = new net.minecraft.nbt.CompoundTag();
+        a.presentation(state, false);
+        b.presentation(state, true);
+        org.junit.jupiter.api.Assertions.assertEquals(a.selected(), b.selected());
+        org.junit.jupiter.api.Assertions.assertEquals(a.library(), b.library());
+        org.junit.jupiter.api.Assertions.assertTrue(original.entries().isEmpty());
+    }
 }

@@ -167,6 +167,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                     || shape.count() != selection.count()
                     || shape.normal() != selection.normal()
                     || shape.axis().dot(selection.axis()) < .999) return;
+            boolean restoredGroup = false;
             if (root) {
                 if (point != null) return;
                 UUID id = groupId != null ? groupId : UUID.randomUUID();
@@ -174,6 +175,7 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                 if (savedGroup != null && level != null) {
                     installed.read(savedGroup, level.registryAccess(), true, DimensionPalette.read(savedGroup));
                     savedGroup = null;
+                    restoredGroup = true;
                 }
                 groupId = installed.getId();
                 m = installed.rootDrive();
@@ -185,7 +187,8 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                 m = host.registerChild(g, this);
                 if (m == null) return;
             }
-            if (!follower && savedMotor != null) m.motor.load(savedMotor);
+            if (!restoredGroup && !follower && savedMotor != null) m.motor.load(savedMotor);
+            if (restoredGroup) sync(m);
         }
         if (follower && m.followers.add(worldPosition)) g.markDirty();
         if (savedMotor == null
@@ -205,6 +208,31 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                     level, worldPosition, SignalModule.CRANK.getEntry().getDefaultInstance());
         group.detach(g, selection.slot(), worldPosition);
         parent = null;
+    }
+
+    private UUID pendingPlayer;
+    private int pendingExit;
+    private long confirmUntil;
+
+    /** Wrench use: the first click names the new normal exit, the second within 5 s confirms. */
+    String wrench(UUID player) {
+        var g = graph();
+        var t = turnout();
+        var group = group(g);
+        if (t == null || group == null || follower) return "请在本方向主机上操作";
+        var shape = group.geometry(g);
+        if (shape == null) return "道岔已变化，请检查首台主机";
+        int next = (group.normalExit() + 1) % (shape.count() + 1);
+        long now = level.getGameTime();
+        if (!player.equals(pendingPlayer) || pendingExit != next || now > confirmUntil) {
+            pendingPlayer = player;
+            pendingExit = next;
+            confirmUntil = now + 100;
+            return "再次右键扳手确认：定位改为第 " + (next + 1) + " 口";
+        }
+        pendingPlayer = null;
+        var error = group.setNormalExit(g, next);
+        return error.isEmpty() ? "定位已改为第 " + (next + 1) + " 口" : error;
     }
 
     void turn() {
@@ -251,6 +279,8 @@ public final class LogicalTurnoutBlockEntity extends SmartBlockEntity {
                 || !t.group().site.equals(selection.site())
                 || !(follower ? parent : worldPosition).equals(t.pos)) return;
         connected = t.active();
+        int logical = t.group().normalExit();
+        if (logical >= 0 && logical != selection.normal()) selection = selection.withNormal(logical);
         var m = t.motor;
         if (savedMotor != null
                 && phase != m.phase()

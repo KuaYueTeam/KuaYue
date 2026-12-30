@@ -185,7 +185,7 @@ class Phase4RegressionTest {
         iface.purpose = "TEST";
         iface.require("x", CombinationInterface.Type.INPUT);
         var ifaceCopy = iface.copy();
-        ifaceCopy.require("y", CombinationInterface.Type.STATE);
+        ifaceCopy.require("y", CombinationInterface.Type.SIGNAL);
         assertFalse(iface.required.containsKey("y"));
     }
 
@@ -232,7 +232,7 @@ class Phase4RegressionTest {
         runtime.tick(1);
 
         assertTrue(
-                runtime.ringing.contains("btn-jca"),
+                runtime.ringing(0).contains("btn-jca"),
                 "Non-maintained button (e.g. JCA/ZFDA) must ring bell when 鸣铃 is ON");
     }
 
@@ -274,7 +274,8 @@ class Phase4RegressionTest {
         plant.field.missing.clear();
 
         // While layout still matches, sample keeps the signal bound.
-        plant.field.sample(1, true);
+        plant.field.sample(false);
+        plant.field.driveSignals(1);
         assertTrue(plant.field.bound.containsKey(key));
         assertFalse(plant.field.missing.contains(key));
         assertFalse(plant.field.rescan);
@@ -288,7 +289,7 @@ class Phase4RegressionTest {
         assertTrue(signal.levels().isEmpty(), "Layout change must clear levels immediately");
 
         // Next sample must fail-safe detach the signal, clear inputs, mark missing & rescan.
-        plant.field.sample(2, true);
+        plant.field.sample(false);
         assertFalse(plant.field.bound.containsKey(key));
         assertTrue(plant.field.missing.contains(key));
         assertTrue(plant.field.rescan);
@@ -299,7 +300,7 @@ class Phase4RegressionTest {
 
         // Subsequent publish/sampleSignals must NOT re-illuminate the detached signal.
         plant.field.publish();
-        plant.field.sampleSignals(3);
+        plant.field.driveSignals(3);
         assertTrue(signal.levels().isEmpty());
     }
 }

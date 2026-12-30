@@ -52,7 +52,7 @@ class LkjSpeedHistoryTest {
         assertTrue(runtime.choose(LkjData.ChoiceKind.SIDING, 3).accepted());
         assertTrue(runtime.joint(UUID.randomUUID(), 0, 1).accepted());
         history.sample(0, 0, runtime, true, limit(80), false);
-        assertEquals(505, runtime.position());
+        assertEquals(500, runtime.position());
         assertEquals(LkjSpeedHistory.EMPTY, history.view());
         runtime.speed(1, 20);
         history.sample(1, 20, runtime, true, limit(90), false);
@@ -122,6 +122,16 @@ class LkjSpeedHistoryTest {
         assertEquals(first.getLast(), restored.memory().history.view());
         rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
         rig.cycle(20);
+        assertFalse(rig.results.getLast().accepted());
+        assertEquals(52, first.getLast().distance());
+        rig.cycle(0);
+        rig.request(rig.displayA, LkjHostEvents.Action.ENTER_SHUNTING, List.of(), 0);
+        rig.cycle(0);
+        rig.request(rig.displayA, LkjHostEvents.Action.EXIT_SHUNTING, List.of(), 0);
+        rig.cycle(0);
+        rig.request(rig.displayA, LkjHostEvents.Action.START, List.of(), 0);
+        rig.cycle(0);
+        assertTrue(rig.results.getLast().accepted());
         assertEquals(LkjSpeedHistory.EMPTY, first.getLast());
         assertEquals(first, second);
     }

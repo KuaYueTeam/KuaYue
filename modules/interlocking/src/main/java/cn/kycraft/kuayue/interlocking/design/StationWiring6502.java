@@ -1,6 +1,5 @@
 package cn.kycraft.kuayue.interlocking.design;
 
-import static cn.kycraft.kuayue.interlocking.design.CombinationTemplate.*;
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.*;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 
@@ -24,7 +23,7 @@ public final class StationWiring6502 {
     private final Map<String, List<String>> ends = new HashMap<>();
     private final Map<String, Terminal> feeds = new HashMap<>();
     private final Map<String, String> forkAt = new HashMap<>(), exchanged = new HashMap<>();
-    private final Map<String, Map<String, List<Object>>> extras = new LinkedHashMap<>();
+    private final Map<String, Map<String, List<Object>>> contacts = new LinkedHashMap<>();
     private final Map<String, List<Object>> denied = new LinkedHashMap<>();
     private final Map<String, Map<String, List<String>>> keys = new LinkedHashMap<>();
 
@@ -36,6 +35,11 @@ public final class StationWiring6502 {
 
     private static Contact read(String owner, String member) {
         return new Contact(Objects.requireNonNull(owner, member), member);
+    }
+
+    // 故障红光带可锁闭进路，不能充当列车到达或进入区间的证明。
+    private static Group trainDetected(String track) {
+        return all(read(track, "接收有效"), read(track, "占用"));
     }
 
     private static Group any(Object... parts) {
@@ -73,6 +77,7 @@ public final class StationWiring6502 {
         var g = new LogicGraph();
         var leaf = draw(g, expr, new int[] {-70});
         g.wire(leaf.id, g.add(Op.RESULT, id, key, leaf.x + 200, leaf.y), 0);
+        SharedReads.combine(g);
         return g;
     }
 
@@ -109,6 +114,9 @@ public final class StationWiring6502 {
     public record BlockUnit(
             Td5Layout.BlockKind kind, String primary, String secondary, String b3, String axle) {}
 
+    record ButtonPair(String zone, String first, String second) {}
+
+    /** Wire a board using the same surveyed clearance checks used to place its line 8 contacts. */
     public static void connect(
             InterlockingProject project,
             Td5Layout board,
@@ -118,11 +126,18 @@ public final class StationWiring6502 {
             List<Indication> indications,
             Set<String> insideShunts,
             Map<String, String> shuntLights,
-            Map<String, BlockUnit> blockUnits) {
+            Map<String, BlockUnit> blockUnits,
+            Map<String, Way> mainRoutes,
+            List<ButtonPair> buttonPairs,
+            StationClearance clearance) {
         var installer =
                 new StationWiring6502(
                         project, board, zoneByF, stockLeftByF, stockByExit, shuntLights);
         installer.index();
+        for (var pair : buttonPairs)
+            installer.connect(pair.zone(), "#clash", all(read(pair.first(), "@key"), read(pair.second(), "@key")));
+        installer.signalContacts(mainRoutes, indications);
+        installer.clearanceContacts(clearance);
         for (var indication : indications) installer.direction(indication);
         installer.install(insideShunts, blockUnits);
     }
@@ -158,7 +173,7 @@ public final class StationWiring6502 {
                 indication.indicated
                         ? directionId(indication.outlet)
                         : "departure_" + indication.outlet.substring(0, 8);
-        var page = p.create(s, id, indication.title, false);
+        var page = p.generatedField(s, id, indication.title, false);
         var outlets = indication.indicated ? p.edits.directionOutlets : p.edits.departureOutlets;
         outlets.put(page.id(), indication.outlet);
         wire(s, page.member(), all(tests.toArray()));
@@ -345,7 +360,7 @@ public final class StationWiring6502 {
 
     private Contact delayedPickup(
             String signal, String id, String name, Object condition, int ticks) {
-        var page = p.create(signal, id, name, true);
+        var page = p.generatedField(signal, id, name, true);
         var graph = new LogicGraph();
         var root = draw(graph, condition, new int[] {-70});
         var inverse = graph.add(Op.NOT, "", "", root.x + 180, root.y + 120);
@@ -354,6 +369,7 @@ public final class StationWiring6502 {
         out.setDelayTicks = ticks;
         graph.wire(root.id, out, 0);
         graph.wire(inverse.id, out, 1);
+        SharedReads.combine(graph);
         p.edits.graphs.put(page.id(), graph);
         return read(signal, page.member());
     }
@@ -368,7 +384,8 @@ public final class StationWiring6502 {
                         .toArray();
         if (contacts.length == 0) return;
         // XDSJ/SDSJ are slow-pickup relays (3 s). No alarm on a brief transfer.
-        var fault = delayedPickup(dsd, "DSJ", "主灯丝断丝继电器", any(contacts), 3 * 20);
+        // The relay belongs to this throat. Replacing a lens must not remove its delay.
+        var fault = delayedPickup(f, "DSJ", "主灯丝断丝继电器", any(contacts), 3 * 20);
         wire(dsd, "点亮", fault);
         wire(dsd, "闪光", fault);
         // DSA cuts the sound only. With DSA retained the bell rings again on repair.
@@ -440,10 +457,115 @@ public final class StationWiring6502 {
 
     // A call to an unbuilt movement must not enter the selection circuit. Position
     // and lock proofs are also wired into the terminal, independently of the desk.
-    private void bind(String unit, String pin, Object expression) {
-        extras.computeIfAbsent(unit, k -> new LinkedHashMap<>())
+    private void connect(String unit, String pin, Object expression) {
+        contacts.computeIfAbsent(unit, k -> new LinkedHashMap<>())
                 .computeIfAbsent(pin, k -> new ArrayList<>())
                 .add(expression);
+    }
+
+    // Fixed inter-combination contacts are chosen once, while the drawing is generated.
+    // The runtime sees only ordinary READ/AND/OR connections and the fifteen network lines.
+    private void signalContacts(Map<String, Way> mainRoutes, List<Indication> departures) {
+        mainRoutes.forEach((signal, way) -> connect(main.get(signal), "#mainLine", indicated(way)));
+        for (var departure : departures) {
+            String start = main.get(departure.signal);
+            String outlet = main.get(departure.outlet);
+            Way incoming = mainRoutes.get(departure.outlet);
+            for (var way : departure.paths) {
+                var selected = indicated(way);
+                if (incoming != null && p.plan.terminal(incoming).equals(way.from())
+                        && incoming.points().equals(way.points()))
+                    connect(start, "#mainExit", selected);
+                connect(start, "#exitSecond", all(selected, read(outlet, "@sendSecond")));
+                connect(start, "#exitThird", all(selected, read(outlet, "#third")));
+                connect(start, "#exitFour", all(selected, read(outlet, "#four")));
+                connect(start, "#exitBranch", all(selected, read(outlet, "#branch")));
+                connect(start, "#exitSupervised", all(selected, read(outlet, "#supervised")));
+            }
+        }
+        for (var signal : main.entrySet()) {
+            String head = signal.getValue();
+            boolean shunt = p.plan.signals.get(signal.getKey()).kind() == SignalKind.SHUNT;
+            for (String end : shunt ? List.of("A", "B") : List.of("A")) {
+                var conditions = new ArrayList<Object>();
+                if (shunt) {
+                    Object rear = read(head, "@rear");
+                    conditions.add(any(end.equals("A") ? not(rear) : rear, read(head, "#sameTrack")));
+                }
+                wireContact(new Requirement(head, end, Target.SECTION), head, end, conditions, new HashSet<>());
+                wireContact(new Requirement(head, end, Target.TURNOUT), head, end, conditions, new HashSet<>());
+            }
+        }
+        for (var q : qByTrack.values())
+            for (String end : List.of("A", "B"))
+                wireContact(new Requirement(q, end, Target.ADJACENT), q, end, List.of(), new HashSet<>());
+    }
+
+    private Object indicated(Way way) {
+        var positions = new ArrayList<Object>();
+        for (var point : way.points().entrySet()) {
+            boolean normal = p.normal(point.getKey()).equals(point.getValue());
+            positions.add(read(drives.get(point.getKey()), normal ? "@N" : "@Rpos"));
+        }
+        return positions.isEmpty() ? Boolean.TRUE : all(positions.toArray());
+    }
+
+    private void conditionalContact(String owner, String pin, String source, String port, List<Object> conditions) {
+        Object contact = read(source, port);
+        connect(owner, pin, conditions.isEmpty() ? contact : all(all(conditions.toArray()), contact));
+    }
+
+    private enum Target { SECTION, TURNOUT, ADJACENT }
+
+    private record Requirement(String owner, String end, Target target) {}
+
+    // Resolve the first contact in each branch once, on the assembled type drawing.
+    // A trailing turnout admits only its own leg. A Q cannot prove its own next section.
+    private void wireContact(Requirement need, String from, String side,
+            List<Object> conditions, Set<String> path) {
+        String leg = p.bus.mount(from).mapping.get(side);
+        if (leg == null) return;
+        var next = p.bus.neighbors.get(new BusTopology.End(from, leg));
+        if (next == null || next.owner().equals(need.owner) || !path.add(next.owner())) return;
+        String unit = next.owner();
+        var other = p.bus.mount(unit);
+        String in = other.terminal(next.leg());
+        String type = p.combinations.templateCode(unit);
+        if (in == null || type.equals("LXZ")) return;
+
+        if (type.equals("Q") && need.target != Target.TURNOUT) {
+            if (need.target == Target.ADJACENT) {
+                conditionalContact(need.owner, "#adjacent" + need.end, unit, "@occupied", conditions);
+            } else {
+                conditionalContact(need.owner, "#lockProof", unit, "@locked", conditions);
+                conditionalContact(need.owner, "#releaseProof", unit, "@SJ", conditions);
+                conditionalContact(need.owner, "#firstTrack", unit, "@occupied", conditions);
+                conditionalContact(need.owner, "#clearTrack", unit, "@DGJF", conditions);
+                conditionalContact(need.owner, "#firstQJJ", unit, "@QJJ", conditions);
+                conditionalContact(need.owner, "#firstLJ", unit, "@ljBack", conditions);
+            }
+            return;
+        }
+        if (other.mapping.size() == 3) {
+            if (need.target == Target.TURNOUT) {
+                boolean single = type.equals("DD");
+                conditionalContact(need.owner, "#firstDCJ", unit, single ? "@DCJ" : "@DCJContact", conditions);
+                conditionalContact(need.owner, "#firstFCJ", unit, single ? "@FCJ" : "@FCJContact", conditions);
+                return;
+            }
+            for (String branch : List.of("B", "C")) {
+                if (!in.equals("A") && !in.equals(branch)) continue;
+                var checks = new ArrayList<>(conditions);
+                checks.add(read(unit, branch.equals("B") ? "@N" : "@Rpos"));
+                wireContact(need, unit, in.equals("A") ? branch : "A", checks, new HashSet<>(path));
+            }
+        } else if (other.mapping.size() == 2) {
+            if (type.equals("DX")) {
+                conditions = new ArrayList<>(conditions);
+                conditions.add(read(unit, "#sameTrack"));
+            }
+            wireContact(need, unit, in.equals("A") ? "B" : "A", conditions, path);
+        }
     }
 
     private Object aligned(Way route) {
@@ -459,6 +581,37 @@ public final class StationWiring6502 {
         return proofs.isEmpty() ? Boolean.TRUE : all(proofs.toArray());
     }
 
+    // The YZSA does not select a destination. Exclude definitely conflicting
+    // paths, but leave a route with missing point indications to the operator.
+    private void guideEnemies(String signal, String aux, List<Way> entries, Map<String, String> auxiliary) {
+        if (entries.isEmpty()) return;
+        for (var other : auxiliary.keySet()) {
+            if (signal.equals(other) || !has(other, "YA")) continue;
+            var peers = p.plan.ways.values().stream()
+                    .filter(w -> !w.block() && board.area().equals(w.area())
+                            && other.equals(w.from()) && p.enabledRoutes.contains(w.id()))
+                    .toList();
+            if (peers.isEmpty()) continue;
+            var conflicts = new ArrayList<Object>();
+            for (var a : entries) {
+                for (var b : peers) {
+                    if (p.edits.enemies.contains(pair(a.id(), b.id())) || a.to().equals(b.to())
+                            || !Collections.disjoint(a.tracks(), b.tracks())
+                            || !Collections.disjoint(a.points().keySet(), b.points().keySet()))
+                        conflicts.add(all(aligned(a), aligned(b)));
+                }
+            }
+            if (conflicts.isEmpty()) continue;
+            Object enemy = conflicts.size() == entries.size() * peers.size()
+                    ? true : any(conflicts.toArray());
+            // Simultaneous opposing button presses cannot both pick up YAJ.
+            // An already established YAJ takes precedence over a new request.
+            var claimed = any(read(auxiliary.get(other), "@YAJ"),
+                    all(not(read(aux, "@YAJ")), read(element(other, "YA"), "按下")));
+            connect(aux, "#enemy", all(enemy, claimed));
+        }
+    }
+
     private Object selected(Way route) {
         var picks = new ArrayList<Object>();
         for (var e : route.points().entrySet()) {
@@ -470,31 +623,51 @@ public final class StationWiring6502 {
         return picks.isEmpty() ? Boolean.TRUE : all(picks.toArray());
     }
 
+    private Object routeLocked(Way w) {
+        var head = main.get(w.from());
+        var end = main.get(p.plan.terminal(w));
+        if (head == null || end == null) return false;
+        // The start's lock output is KJ/XJJ with the 9-line feed. The matching
+        // terminal must actually receive that feed. A train terminal is not a
+        // shunting ZJ. Use the endpoint selected by the installed combination.
+        return routeActive(w, "lock", all(read(head, "@lock"), read(end, "@endLock"), aligned(w)));
+    }
+
     private Object routeActive(Way w, String kind, Object requested) {
         String key = w.id() + "/" + kind;
         var existing = routeStates.get(key);
         if (existing != null) return existing;
         var qIds =
                 w.tracks().stream().map(qByTrack::get).filter(Objects::nonNull).distinct().toList();
-        if (qIds.isEmpty()) return read(main.get(w.from()), "@held");
         String owner = main.get(w.from());
+        if (qIds.isEmpty()) {
+            // No independent Q to sustain this indication. The 9-line feed
+            // drops at pickup, so use the live 11-line contacts instead.
+            var end = main.get(p.plan.terminal(w));
+            if (end == null) return false;
+            var proved = all(read(owner, "@held"), read(owner, "@XJJ"), aligned(w),
+                    read(end, "@terminal11"));
+            return kind.equals("code") ? all(proved, requested) : proved;
+        }
         var page =
-                p.create(
+                p.generatedField(
                         owner,
                         (kind.equals("code") ? "routeCode_" : "routeActive_")
                                 + w.id().substring(0, 8),
                         kind.equals("code") ? "进路发码保持" : "进路锁闭保持",
                         true);
-        var anyLocked = any(qIds.stream().map(qId -> not(read(qId, "@SJ"))).toArray());
-        var anyBusy =
-                any(
-                        qIds.stream()
-                                .map(qId -> any(not(read(qId, "@SJ")), not(read(qId, "@DGJF"))))
-                                .toArray());
+        // QJJ must pick up in every Q on this path before LJ drops. Keep
+        // the route identity through passage, not through an unrelated track
+        // occupation, a YZSA or a missing SJ. Codes additionally need a proved
+        // open signal on this already locked route (11-line check).
+        var initial = kind.equals("code") ? routeLocked(w)
+                : all(qIds.stream().map(q -> read(q, "@QJJ")).toArray());
+        var released = all(qIds.stream()
+                .map(q -> all(not(read(q, "@QJJ")), not(read(q, "@ljBack")))).toArray());
         var graph = new LogicGraph();
         int[] y = {-70};
-        var setNode = draw(graph, all(requested, aligned(w), anyLocked), y);
-        var rstNode = draw(graph, not(anyBusy), y);
+        var setNode = draw(graph, all(requested, initial), y);
+        var rstNode = draw(graph, released, y);
         var state =
                 graph.add(
                         Op.STATE,
@@ -504,51 +677,37 @@ public final class StationWiring6502 {
                         (setNode.y + rstNode.y) / 2);
         graph.wire(setNode.id, state, 0);
         graph.wire(rstNode.id, state, 1);
+        SharedReads.combine(graph);
         p.edits.graphs.put(page.id(), graph);
         var contact = read(owner, page.member());
         routeStates.put(key, contact);
         return contact;
     }
 
-    private List<String> foulingTracks(Way w) {
-        var adj = new ArrayList<String>();
-        for (var entry : w.points().entrySet()) {
-            var fork = p.station.flanks.forks.get(entry.getKey());
-            if (fork == null) continue;
-            for (var leg : List.of(fork.normal(), fork.reverse())) {
-                String startTrack = p.plan.spans.get(leg.span()).track();
-                String curSite = p.plan.sites.get(entry.getKey());
-                var curLeg = leg;
-                double dist = 0;
-                var seen = new HashSet<String>();
-                while (curLeg != null && dist < 4.0 && seen.add(curLeg.span())) {
-                    var span = p.plan.spans.get(curLeg.span());
-                    var line = span.line();
-                    for (int i = 1; i < line.size(); i++)
-                        dist += line.get(i - 1).distanceTo(line.get(i));
-                    if (dist >= 4.0) break;
-                    var ends = p.plan.ends.get(curLeg.span());
-                    curSite = curSite.equals(ends.a()) ? ends.b() : ends.a();
-                    var legs = p.bus.topology.legs(curSite);
-                    if (legs.size() != 2) break;
-                    String prevSpan = curLeg.span();
-                    var nextLeg =
-                            legs.values().stream()
-                                    .filter(l -> !l.span().equals(prevSpan))
-                                    .findFirst()
-                                    .orElse(null);
-                    if (nextLeg == null) break;
-                    String nextTrack = p.plan.spans.get(nextLeg.span()).track();
-                    if (!nextTrack.equals(startTrack)) {
-                        if (!w.tracks().contains(nextTrack) && qByTrack.containsKey(nextTrack))
-                            adj.add(qByTrack.get(nextTrack));
-                        break;
-                    }
-                    curLeg = nextLeg;
+    private void clearanceContacts(StationClearance clearance) {
+        forkAt.forEach((site, owner) -> {
+            String physical = exchanged.getOrDefault(owner, site);
+            for (boolean normal : List.of(true, false)) {
+                var check = clearance.forArm(physical, normal);
+                if (check == null) continue;
+                // A stock without a Q still has its own track relay.
+                var q = qByTrack.get(check.track());
+                Object proof = q == null
+                        ? all(read(check.track(), "接收有效"), read(check.track(), "空闲"),
+                                not(read(check.track(), "占用")))
+                        : read(q, "@DGJF");
+                if (!check.isolator().isEmpty()) {
+                    String drive = drives.get(check.isolator());
+                    if (drive == null)
+                        throw new IllegalArgumentException("缺少隔开道岔 " + p.name(check.isolator()));
+                    var paired = p.edits.paired.containsKey(check.isolator());
+                    String contact = check.isolateNormal()
+                            ? (paired ? "@N" : "@DBJF") : (paired ? "@Rpos" : "@FBJF");
+                    proof = any(proof, read(drive, contact));
                 }
+                connect(owner, normal ? "#clearD" : "#clearR", proof);
             }
-        }
-        return adj;
+        });
     }
 
     private void routeConditions(Map<String, String> auxiliary) {
@@ -558,7 +717,7 @@ public final class StationWiring6502 {
             var id = e.gate();
             if (p.station.profile(id).equipment()
                     == cn.kycraft.kuayue.interlocking.design.StationDesign.BlockEquipment.AUTO_FOUR)
-                bind(auxiliary.get(id), "#four", true);
+                connect(auxiliary.get(id), "#four", true);
         }
         for (var w : p.plan.ways.values()) {
             if (w.block() || !area.equals(w.area())) continue;
@@ -586,13 +745,16 @@ public final class StationWiring6502 {
                     denied.computeIfAbsent(endKey, k -> new ArrayList<>())
                             .add(all(read(start, "@button"), endPressed));
                 }
-                bind(end, "#blocked", other ? all(requested, aligned(w)) : requested);
+                connect(end, "#blocked", other ? all(requested, aligned(w)) : requested);
                 continue;
             }
+            if (p.shortDepartureRelease(w))
+                connect(start, "#short", routeLocked(w));
             var r = p.edits.station.routes.get(w.id());
             var checks = new ArrayList<Object>();
             if (!r.guards().isEmpty() || !r.followers().isEmpty()) {
                 var selection = all(requested, selected(w));
+                var crossing = p.station.flanks.crossingGuards(w);
                 var guards = new LinkedHashMap<>(r.guards());
                 for (var g : r.guards().entrySet()) {
                     var peer = p.edits.paired.get(g.getKey());
@@ -600,6 +762,9 @@ public final class StationWiring6502 {
                 }
                 for (var g : guards.entrySet()) {
                     var id = g.getKey();
+                    // Transposed SDZs already select the other pair normal and check
+                    // both locks on line 11. Each SDF follows its two local SJs.
+                    if (crossing.contains(id)) continue;
                     if (!drives.containsKey(id))
                         throw new IllegalArgumentException(
                                 p.name(w.id()) + " 缺少防护道岔 " + p.name(id));
@@ -611,11 +776,11 @@ public final class StationWiring6502 {
                     }
                     var unit = drives.get(id);
                     var correct = read(unit, g.getValue() ? "@FBJ" : "@DBJ");
-                    bind(unit, g.getValue() ? "#protectR" : "#protectD", selection);
-                    bind(
+                    connect(unit, g.getValue() ? "#protectR" : "#protectD", selection);
+                    connect(
                             unit,
                             "#protectLock",
-                            any(routeActive(w, "lock", requested), all(requested, aligned(w), correct)));
+                            any(routeLocked(w), all(read(start, "@FKJ"), aligned(w), correct)));
                     checks.add(not(all(correct, read(id, "锁闭表示"))));
                 }
                 var followers = new LinkedHashMap<>(r.followers());
@@ -627,27 +792,21 @@ public final class StationWiring6502 {
                     var unit = drives.get(g.getKey());
                     if (unit == null)
                         throw new IllegalArgumentException(p.name(w.id()) + " 缺少带动道岔");
-                    bind(unit, g.getValue() ? "#protectR" : "#protectD", selection);
+                    connect(unit, g.getValue() ? "#protectR" : "#protectD", selection);
                 }
             }
-            for (String adjQ : foulingTracks(w)) checks.add(not(read(adjQ, "@DGJF")));
             for (var other : p.enabledRoutes) {
                 if (!p.edits.enemies.contains(InterlockingProject.pair(w.id(), other))) continue;
                 var b = p.plan.ways.get(other);
                 if (!b.from().equals(w.from())) {
-                    var bReq =
-                            any(
-                                    read(main.get(b.from()), "@start"),
-                                    read(main.get(b.from()), "@FKJ"),
-                                    read(main.get(b.from()), "@KJ"));
                     checks.add(
                             any(
-                                    routeActive(b, "lock", bReq),
+                                    routeLocked(b),
                                     all(read(main.get(b.from()), "@FKJ"), selected(b))));
                 }
             }
             if (!checks.isEmpty())
-                bind(end, "#blocked", all(requested, aligned(w), any(checks.toArray())));
+                connect(end, "#blocked", all(requested, aligned(w), any(checks.toArray())));
         }
     }
 
@@ -662,8 +821,11 @@ public final class StationWiring6502 {
         for (var way : p.plan.ways.values()) {
             if (!board.area().equals(way.area())) continue;
             var end = p.station.ends.get(way.from());
-            if (end == null || end.receivingBand().isEmpty() || !p.enabledRoutes.contains(way.id())
+            if (end == null || !p.enabledRoutes.contains(way.id())
                     || p.plan.signals.get(way.to()).kind() != SignalKind.EXIT) continue;
+            if (!end.issue().isEmpty())
+                throw new IllegalArgumentException(p.name(way.from()) + " · " + end.issue());
+            if (end.receivingBand().isEmpty()) continue; // No surveyed mainline at this entry.
             String head = main.get(way.from());
             if (head == null) continue;
             var band = end.receivingBand();
@@ -673,7 +835,7 @@ public final class StationWiring6502 {
                 Object active =
                         routeActive(way, "code", all(read(head, "@LXJ"), read(way.from(), "开放")));
                 var q = qByTrack.get(track);
-                if (q != null) active = all(active, not(read(q, "@SJ")));
+                if (q != null) active = all(active, read(q, "@ljBack"));
                 byOutput.computeIfAbsent(owner, k -> new LinkedHashSet<>())
                         .add(new Request(band, way.to(), active));
             }
@@ -701,6 +863,7 @@ public final class StationWiring6502 {
                 }
             }
             out.y = y[0] / 2;
+            SharedReads.combine(graph);
             p.edits.graphs.put(new Page(owner, "output").id(), graph);
         });
     }
@@ -775,7 +938,7 @@ public final class StationWiring6502 {
             var zone = entry.getValue();
             var side = zone.id() + " ";
             var power = child(f, "power");
-            if (stockLeftByF.getOrDefault(f, false)) bind(f, "#stockLeft", true);
+            if (stockLeftByF.getOrDefault(f, false)) connect(f, "#stockLeft", true);
             for (String key : List.of("TGA", "TCA", "YZSA", "ZQA", "ZRA", "ZDA", "ZFA")) {
                 if (has(board.area(), side + key))
                     key(
@@ -815,29 +978,7 @@ public final class StationWiring6502 {
                 var sga = element(trackId, "SGA");
                 key(qId, "#SGA", sga);
                 wire(sga, "点亮", all(read(f, "@ZRJ"), read(sga, "按下")));
-                var routeStarts = new LinkedHashSet<String>();
-                for (var w : p.plan.ways.values()) {
-                    if (w.block() || !area.equals(w.area()) || !p.enabledRoutes.contains(w.id()))
-                        continue;
-                    if (!w.tracks().contains(trackId)) continue;
-                    if (main.containsKey(w.from())) routeStarts.add(w.from());
-                }
-                if (routeStarts.isEmpty()) {
-                    bind(qId, "#signalClosed", true);
-                } else {
-                    for (String sig : routeStarts) {
-                        var sigHead = main.get(sig);
-                        var sigAux = auxiliary.get(sig);
-                        var parts = new ArrayList<Object>();
-                        parts.add(not(read(sigHead, "@LXJ")));
-                        parts.add(not(read(sigHead, "@DXJ")));
-                        parts.add(not(read(sig, "开放")));
-                        parts.add(read(sigHead, "@redProof"));
-                        if (p.plan.signals.get(sig).kind() == SignalKind.ENTRY && sigAux != null)
-                            parts.add(not(read(sigAux, "@YXJ")));
-                        bind(qId, "#signalClosed", all(parts.toArray()));
-                    }
-                }
+                // ZRA + local SGA operate CJ through the Q combination itself.
             }
             if (has(board.area(), side + "3'"))
                 wire(
@@ -878,9 +1019,9 @@ public final class StationWiring6502 {
                 if (!relevant) continue;
                 var exitHead = main.get(exitSig);
                 var exitAux = auxiliary.get(exitSig);
-                bind(power, "#enemy", read(exitHead, "@KJ"));
-                bind(power, "#enemy", read(exitHead, "@FKJ"));
-                if (exitAux != null) bind(power, "#enemy", read(exitAux, "@ZJ"));
+                connect(power, "#enemy", read(exitHead, "@KJ"));
+                connect(power, "#enemy", read(exitHead, "@FKJ"));
+                if (exitAux != null) connect(power, "#enemy", read(exitAux, "@ZJ"));
             }
         }
         // Wire DX #sameTrack, #approach, #arrived, #arrivedRear, #oppZJ, and WG #white
@@ -904,18 +1045,21 @@ public final class StationWiring6502 {
                     String backTrack =
                             backLeg == null ? null : p.plan.spans.get(backLeg.span()).track();
                     if (frontTrack != null && frontTrack.equals(backTrack))
-                        bind(head, "#sameTrack", true);
+                        connect(head, "#sameTrack", true);
                     if (backTrack != null && p.plan.devices.containsKey(backTrack)) {
-                        bind(head, "#approach", read(backTrack, "占用"));
-                        bind(head, "#arrived", read(backTrack, "占用"));
+                        connect(head, "#approach", read(backTrack, "占用"));
+                        connect(head, "#arrived", trainDetected(backTrack));
                         if (qByTrack.containsKey(backTrack) && !switchTracks.contains(backTrack))
-                            bind(
+                            connect(
                                     qByTrack.get(backTrack),
                                     "#white",
                                     all(read(head, "@ZJ"), not(read(head, "@rear"))));
+                    } else {
+                        // No independent approach circuit. Lock on opening.
+                        connect(head, "#approach", true);
                     }
                     if (frontTrack != null && p.plan.devices.containsKey(frontTrack))
-                        bind(head, "#arrivedRear", read(frontTrack, "占用"));
+                        connect(head, "#arrivedRear", trainDetected(frontTrack));
                 }
                 for (var other : main.keySet()) {
                     if (other.equals(signal)
@@ -934,7 +1078,7 @@ public final class StationWiring6502 {
                                             .get(l1.span())
                                             .track()
                                             .equals(p.plan.spans.get(l2.span()).track()))
-                                bind(head, "#oppZJ", read(otherHead, "@ZJ"));
+                                connect(head, "#oppZJ", read(otherHead, "@ZJ"));
                         }
                     }
                 }
@@ -943,8 +1087,12 @@ public final class StationWiring6502 {
                 if (aux != null) {
                     line(aux, "#approach", signal, ChannelKey.Port.JG1, false);
                     line(head, "#arrived", signal, ChannelKey.Port.LQ1, false);
-                    if (p.station.profile(signal).equipment().automatic())
+                    if (p.station.profile(signal).equipment().automatic()) {
                         line(aux, "#depart", signal, ChannelKey.Port.LQ1, false);
+                        line(aux, "#second", signal, ChannelKey.Port.CLEAR2, false);
+                        if (p.station.profile(signal).equipment() == StationDesign.BlockEquipment.AUTO_FOUR)
+                            line(aux, "#third", signal, ChannelKey.Port.CLEAR3, false);
+                    }
                     var signalZone = zoneByF.get(child(head, "F"));
                     var entryWays =
                             p.plan.ways.values().stream()
@@ -955,6 +1103,7 @@ public final class StationWiring6502 {
                                                             && p.enabledRoutes.contains(w.id())
                                                             && w.from().equals(signal))
                                     .toList();
+                    guideEnemies(signal, aux, entryWays, auxiliary);
                     for (var exitSig : main.keySet()) {
                         if (p.plan.signals.get(exitSig).kind() != SignalKind.EXIT) continue;
                         if (p.plan.directions.get(signal).dot(p.plan.directions.get(exitSig)) >= 0)
@@ -980,10 +1129,10 @@ public final class StationWiring6502 {
                         }
                         if (!enemy) continue;
                         var exitHead = main.get(exitSig);
-                        bind(aux, "#enemy", read(exitHead, "@KJ"));
-                        bind(aux, "#enemy", read(exitHead, "@FKJ"));
+                        connect(aux, "#enemy", read(exitHead, "@KJ"));
+                        connect(aux, "#enemy", read(exitHead, "@FKJ"));
                         var exitAux = auxiliary.get(exitSig);
-                        if (exitAux != null) bind(aux, "#enemy", read(exitAux, "@ZJ"));
+                        if (exitAux != null) connect(aux, "#enemy", read(exitAux, "@ZJ"));
                     }
                 }
                 for (var w : p.plan.ways.values()) {
@@ -997,66 +1146,38 @@ public final class StationWiring6502 {
                         if (shuntMount == null) continue;
                         var frontLeg = p.bus.topology.leg(shuntMount.mapping.get("A"));
                         if (frontLeg != null && w.spans().contains(frontLeg.span()))
-                            bind(entrySl.getValue(), "#dark", read(head, "@LXJ"));
+                            connect(entrySl.getValue(), "#dark", read(head, "@LXJ"));
                     }
                 }
             }
         }
-        for (var dx : insideShunts) keys.computeIfAbsent(dx, k -> new LinkedHashMap<>());
+        for (var dx : insideShunts) connect(dx, "#inside", true);
         routeConditions(auxiliary);
         receivingCodes();
         wireBlocks(auxiliary, blockUnits);
         wireDirectionPorts(auxiliary, blockUnits);
-        for (var unit : extras.keySet()) keys.computeIfAbsent(unit, k -> new LinkedHashMap<>());
-        var bindings = bindingPages(p, "TD5", "控制盘按钮与进路条件", keys.keySet());
-        keys.forEach(
-                (target, inputs) -> {
-                    var page = bindings.get(target);
-                    var g = p.graph(page);
-                    var out = g.output();
-                    if (insideShunts.contains(target))
-                        g.wire(
-                                g.add(Op.TRUE, "", "", 10, 0).id,
-                                out,
-                                out.bindings.indexOf("#inside"));
-                    int[] y = {insideShunts.contains(target) ? 30 : -70};
-                    inputs.forEach(
-                            (pin, buttons) -> {
-                                int slot = out.bindings.indexOf(pin);
-                                if (slot < 0)
-                                    throw new IllegalStateException(
-                                            "未声明输入 " + p.name(target) + " " + pin);
-                                Object expr =
-                                        any(buttons.stream().map(b -> read(b, "按下")).toArray());
-                                if (denied.containsKey(target)
-                                        && (pin.equals("#LA") || pin.equals("#DA")))
-                                    expr = all(expr, not(any(denied.get(target).toArray())));
-                                var root = draw(g, expr, y);
-                                out.x = Math.max(out.x, root.x + 220);
-                                g.wire(root.id, out, slot);
-                            });
-                    extras.getOrDefault(target, Map.of())
-                            .forEach(
-                                    (pin, items) -> {
-                                        int slot = out.bindings.indexOf(pin);
-                                        if (slot < 0)
-                                            throw new IllegalArgumentException(
-                                                    p.name(target) + " 未声明 " + pin);
-                                        var input =
-                                                p.combinations.inputs.get(
-                                                        new Page(target, pin).id());
-                                        var root =
-                                                draw(
-                                                        g,
-                                                        input != null && input.all()
-                                                                ? all(items.toArray())
-                                                                : any(items.toArray()),
-                                                        y);
-                                        out.x = Math.max(out.x, root.x + 220);
-                                        g.wire(root.id, out, slot);
-                                    });
-                    p.edits.graphs.put(page.id(), g);
-                });
+        connectInputs();
+    }
+
+    private void connectInputs() {
+        keys.forEach((owner, buttons) -> buttons.forEach((pin, ids) -> {
+            Object pressed = any(ids.stream().map(b -> read(b, "按下")).toArray());
+            if (denied.containsKey(owner) && (pin.equals("#LA") || pin.equals("#DA")))
+                pressed = all(pressed, not(any(denied.get(owner).toArray())));
+            connect(owner, pin, pressed);
+        }));
+        contacts.forEach((owner, pins) -> pins.forEach((pin, terms) -> {
+            var page = new Page(owner, pin);
+            var input = p.combinations.inputs.get(page.id());
+            if (input == null || input.hidden())
+                throw new IllegalArgumentException(p.name(owner) + " 未声明 " + pin);
+            var connection = result(owner, pin, input.all() ? all(terms.toArray()) : any(terms.toArray()));
+            var existing = p.combinations.graph(page);
+            if (existing != null)
+                connection = InputCircuit.join(page, input.all(), existing, connection);
+            if (p.edits.graphs.putIfAbsent(page.id(), connection) != null)
+                throw new IllegalArgumentException("已有接线 " + p.name(owner) + " " + pin);
+        }));
     }
 
     private String gateDimension(String area) {
@@ -1070,27 +1191,14 @@ public final class StationWiring6502 {
         var terminal = p.station.terminal(gate);
         var channel =
                 ChannelKey.terminal(
-                        gateDimension(board.area()),
+                        gateDimension(p.station.ends.get(gate).area()),
                         terminal.id(),
                         port,
                         tx ? ChannelKey.Direction.TX : ChannelKey.Direction.RX);
-        p.edits.externalBindings.put(
-                new Page(owner, pin).id(),
-                new ExternalBinding(
-                        channel,
-                        tx,
-                        !tx && port != ChannelKey.Port.AXLE,
-                        true,
-                        terminal.id().toString()));
-    }
-
-    private Object anyLocked(Way w) {
-        var sj = new ArrayList<Object>();
-        for (var track : w.tracks()) {
-            var q = qByTrack.get(track);
-            if (q != null) sj.add(read(q, "@SJ"));
-        }
-        return sj.isEmpty() ? true : not(all(sj.toArray()));
+        String key = new Page(owner, pin).id();
+        var binding = new ExternalBinding(channel, tx, !tx && port != ChannelKey.Port.AXLE,
+                true, terminal.id().toString());
+        TerminalPorts.connectGenerated(p.edits, key, binding);
     }
 
     private void wireDirectionPorts(
@@ -1115,7 +1223,34 @@ public final class StationWiring6502 {
                                     ? read(entryHead, "@LXJ")
                                     : any(read(entryHead, "@LXJ"), read(entryAux, "@YXJ"));
             Object expr;
-            if (!profile.reverse() && use == StationDesign.Use.IN) {
+            if (profile.directionCircuit()) {
+                if (entryAux == null || entryHead == null) continue;
+                var source = "block/" + gateId;
+                var locks = p.plan.ways.values().stream()
+                        .filter(w -> !w.block() && w.to().equals(gateId)
+                                && p.enabledRoutes.contains(w.id()) && area.equals(w.area())
+                                && p.plan.signals.get(w.from()).kind() != SignalKind.SHUNT)
+                        .map(this::routeLocked).toList();
+                Object locked = locks.isEmpty() ? false : any(locks.toArray());
+                connect(entryAux, "#fsj", not(locked));
+                for (var pin : TerminalPorts.directionPins(profile))
+                    line(entryAux, pin.member(), gateId, pin.port(), pin.direction() == ChannelKey.Direction.TX);
+                // The departure end terminates the 11 line. Do not inhibit the 8/9
+                // line checks needed to establish FSJ in the first place.
+                connect(entryHead, "#free11", all(locked, read(entryAux, "#kxj"),
+                        read(entryAux, "#send"), not(read(entryAux, "#receive"))));
+                if (profile.reverseDeparture()) {
+                    key(entryAux, "#allowChange", element(source, "YGFA"));
+                }
+                key(entryAux, "#totalAux", element(source, "ZFZA"));
+                key(entryAux, "#receiveAux", element(source, "JFA"));
+                key(entryAux, "#sendAux", element(source, "FFA"));
+                expr = read(entryAux, "#receive");
+                wire(element(source, "JQD"), "点亮", expr);
+                wire(element(source, "FQD"), "点亮", read(entryAux, "#send"));
+                wire(element(source, "JQD_R"), "点亮", not(read(entryAux, "#supervision")));
+                wire(element(source, "FZD"), "点亮", read(element(source, "ZFZA"), "按下"));
+            } else if (!profile.reverse() && use == StationDesign.Use.IN) {
                 expr = Boolean.TRUE;
             } else if (!profile.reverse() && use == StationDesign.Use.OUT) {
                 expr = Boolean.FALSE;
@@ -1133,6 +1268,82 @@ public final class StationWiring6502 {
                 expr = Boolean.FALSE;
             }
             wire(gateId, LinePorts.DIR_FEEDBACK, expr);
+        }
+    }
+
+    static void cabinet(InterlockingProject p, Map<String, BlockUnit> units) {
+        var w = new StationWiring6502(p, null, Map.of(), Map.of(), Map.of(), Map.of());
+        units.forEach((gate, unit) -> {
+            var b1 = unit.primary();
+            var b2 = unit.secondary();
+            w.cabinetInput(gate, b1, "#approach");
+            for (var pin : List.of("#fua", "#sga", "#lock", "#gd", "#firstOcc"))
+                w.cabinetInput(gate, b1, pin);
+            if (unit.b3().isEmpty()) w.cabinetInput(gate, b1, "#bsa");
+            for (var pin : List.of("#fsbjClear", "#jsbjSet", "#jsbjHold"))
+                w.cabinetInput(gate, b2, pin);
+            if (unit.kind().axle()) w.cabinetInput(gate, unit.axle(), "#fla");
+            w.wireD64(gate, unit, read(b2, "@JSBJ"), read(b1, "#lock"));
+        });
+        w.connectInputs();
+    }
+
+    private void cabinetInput(String gate, String owner, String pin) {
+        var id = p.station.terminal(gate).id();
+        var channel = ChannelKey.device(gateDimension(p.station.ends.get(gate).area()),
+                "cbi_64d:" + id, pin.substring(1));
+        TerminalPorts.connectGenerated(p.edits, new Page(owner, pin).id(),
+                new ExternalBinding(channel, false, true, true, id.toString()));
+    }
+
+    private void wireD64(String gateId, BlockUnit unit, Object entryOpen, Object departing) {
+        String b1 = unit.primary(), b2 = unit.secondary(), axle = unit.axle(), b3 = unit.b3();
+        String source = "block/" + gateId;
+        connect(b1, "#linePosOut", read(b1, "@ZDJ"));
+        connect(b1, "#lineNegOut", read(b1, "@FDJ"));
+        line(b1, "#linePosOut", gateId, ChannelKey.Port.POS, true);
+        line(b1, "#lineNegOut", gateId, ChannelKey.Port.NEG, true);
+        line(b2, "#linePosIn", gateId, ChannelKey.Port.POS, false);
+        line(b2, "#lineNegIn", gateId, ChannelKey.Port.NEG, false);
+        if (unit.kind().axle()) {
+            for (var code : List.of("axleHealthy", "axleClear", "axleOccupied"))
+                line(axle, "#" + code, gateId, ChannelKey.Port.AXLE, false);
+            connect(b1, "#available", read(axle, "@QZJ"));
+            connect(b1, "#autoRelease", true);
+            connect(b1, "#whole", read(axle, "@complete"));
+            connect(
+                    axle,
+                    "#cycle",
+                    any(read(b2, "@TCJ"), read(b2, "@ZKJ"), read(b1, "@ACK_SENT")));
+            connect(axle, "#reset", read(b2, "@FUJ"));
+            connect(
+                    axle,
+                    "#returned",
+                    all(
+                            read(b2, "@ZKJ"),
+                            read(b1, "@DEP_SENT"),
+                            entryOpen,
+                            read(b1, "#approach")));
+            connect(axle, "#inside", read(b1, "#firstOcc"));
+            connect(axle, "#unlocked", not(read(b2, "@JSBJ")));
+            connect(b1, "#returnProof", read(axle, "@returnProof"));
+        }
+        if (!b3.isEmpty()) {
+            connect(b1, "#autoConflict", true);
+            connect(b3, "#departRoute", departing);
+            connect(b3, "#request", read(b2, "@TJJ"));
+            connect(b3, "#idle", read(b1, "@BSJ"));
+            connect(b3, "#ack", read(b1, "@RECEIPT"));
+            connect(b3, "#open", read(b1, "@KTJ"));
+            connect(b3, "#reset", read(b2, "@FUJ"));
+            connect(b3, "#conflict", read(b2, "@CTJ"));
+            connect(b3, "#clear", read(axle, "@QZJ"));
+            connect(b1, "#bsa", read(b3, "@press"));
+            connect(b1, "#direction", read(b3, "@FQJ"));
+            if (board != null) {
+                wire(element(source, "FQD"), "点亮", read(b3, "@FQJ"));
+                wire(element(source, "JQD"), "点亮", read(b3, "@JQJ"));
+            }
         }
     }
 
@@ -1196,27 +1407,24 @@ public final class StationWiring6502 {
                             : any(read(entryHead, "@LXJ"), read(entryAux, "@YXJ"));
             line(a, "#approach", gateId, ChannelKey.Port.JG1, false);
             for (var track : firstTracks) {
-                bind(a, "#gd", read(track, "空闲"));
-                bind(a, "#firstOcc", read(track, "占用"));
+                connect(a, "#gd", read(track, "空闲"));
+                connect(a, "#firstOcc", trainDetected(track));
             }
             var locks = new ArrayList<Object>();
             for (var q : firstQs) locks.add(not(read(q, "@SJ")));
             var deps = new ArrayList<Object>();
             for (var w : depWays) {
                 var head = main.get(w.from());
-                if (head == null || p.edits.station.safetyTracks.contains(w.id())) continue;
-                deps.add(
-                        all(
-                                aligned(w),
-                                any(read(head, "@LKJ"), read(head, "@LXJ")),
-                                not(read(head, "@DXJ")),
-                                anyLocked(w)));
+                if (head == null) continue;
+                if (p.plan.signals.get(w.from()).kind() != SignalKind.SHUNT)
+                    deps.add(routeLocked(w));
             }
             Object departing = deps.isEmpty() ? false : any(deps.toArray());
             if (kind.axle()) {
                 key(axle, "#fla", element(source, "FLA"));
-                for (var code : List.of("axleHealthy", "axleClear", "axleOccupied"))
-                    line(axle, "#" + code, gateId, ChannelKey.Port.AXLE, false);
+                if (!kind.d64())
+                    for (var code : List.of("axleHealthy", "axleClear", "axleOccupied"))
+                        line(axle, "#" + code, gateId, ChannelKey.Port.AXLE, false);
                 wire(element(source, "BAND_R"), "点亮", read(axle, "@bandRed"));
                 wire(element(source, "BAND_W"), "点亮", read(axle, "@bandWhite"));
                 wire(element(source, "GZD"), "点亮", read(axle, "@fault"));
@@ -1245,61 +1453,20 @@ public final class StationWiring6502 {
                                 read(b1, "#approach"),
                                 read(b1, "#gd"),
                                 not(read(b1, "#firstOcc")));
-                bind(b2, "#jsbjSet", jsbj);
+                connect(b2, "#jsbjSet", jsbj);
                 locks.add(jsbj);
-                bind(b2, "#jsbjHold", any(locks.toArray()));
-                bind(b2, "#fsbjClear", not(departing));
-                bind(b1, "#lock", departing);
-                bind(b1, "#linePosOut", read(b1, "@ZDJ"));
-                bind(b1, "#lineNegOut", read(b1, "@FDJ"));
-                line(b1, "#linePosOut", gateId, ChannelKey.Port.POS, true);
-                line(b1, "#lineNegOut", gateId, ChannelKey.Port.NEG, true);
-                line(b2, "#linePosIn", gateId, ChannelKey.Port.POS, false);
-                line(b2, "#lineNegIn", gateId, ChannelKey.Port.NEG, false);
-                if (kind.axle()) {
-                    bind(b1, "#available", read(axle, "@QZJ"));
-                    bind(b1, "#autoRelease", true);
-                    bind(b1, "#whole", read(axle, "@complete"));
-                    bind(
-                            axle,
-                            "#cycle",
-                            any(read(b2, "@TCJ"), read(b2, "@ZKJ"), read(b1, "@ACK_SENT")));
-                    bind(axle, "#reset", read(b2, "@FUJ"));
-                    bind(
-                            axle,
-                            "#returned",
-                            all(
-                                    read(b2, "@ZKJ"),
-                                    read(b1, "@DEP_SENT"),
-                                    entryOpen,
-                                    read(b1, "#approach")));
-                    bind(axle, "#inside", read(b1, "#firstOcc"));
-                    bind(axle, "#unlocked", not(read(b2, "@JSBJ")));
-                    bind(b1, "#returnProof", read(axle, "@returnProof"));
-                }
-                if (!b3.isEmpty()) {
-                    bind(b1, "#autoConflict", true);
-                    bind(b3, "#departRoute", departing);
-                    bind(b3, "#request", read(b2, "@TJJ"));
-                    bind(b3, "#idle", read(b1, "@BSJ"));
-                    bind(b3, "#ack", read(b1, "@RECEIPT"));
-                    bind(b3, "#open", read(b1, "@KTJ"));
-                    bind(b3, "#reset", read(b2, "@FUJ"));
-                    bind(b3, "#conflict", read(b2, "@CTJ"));
-                    bind(b3, "#clear", read(axle, "@QZJ"));
-                    bind(b1, "#bsa", read(b3, "@press"));
-                    bind(b1, "#direction", read(b3, "@FQJ"));
-                    wire(element(source, "FQD"), "点亮", read(b3, "@FQJ"));
-                    wire(element(source, "JQD"), "点亮", read(b3, "@JQJ"));
-                }
-                bind(entryHead, "#free11", read(b1, "@permit"));
+                connect(b2, "#jsbjHold", any(locks.toArray()));
+                connect(b2, "#fsbjClear", not(departing));
+                connect(b1, "#lock", departing);
+                wireD64(gateId, unit, entryOpen, departing);
+                connect(entryHead, "#free11", read(b1, "@permit"));
             } else {
                 boolean send = kind.send();
                 key(a, "#button", element(source, send ? "YGA" : "FUA"));
-                bind(a, "#departRoute", departing);
-                bind(a, "#entry", entryOpen);
-                if (!locks.isEmpty()) bind(a, "#hold", any(locks.toArray()));
-                bind(a, "#lineOut", read(a, "@send"));
+                connect(a, "#departRoute", departing);
+                connect(a, "#entry", entryOpen);
+                if (!locks.isEmpty()) connect(a, "#hold", any(locks.toArray()));
+                connect(a, "#lineOut", read(a, "@send"));
                 line(
                         a,
                         "#lineOut",
@@ -1312,42 +1479,10 @@ public final class StationWiring6502 {
                         gateId,
                         send ? ChannelKey.Port.RESTORE : ChannelKey.Port.DEPART,
                         false);
-                if (send) bind(entryHead, "#free11", read(a, "@permit"));
+                if (send) connect(entryHead, "#free11", read(a, "@permit"));
                 wire(element(source, "OPEN"), "点亮", read(a, "@ready"));
                 wire(element(source, "LOCKED"), "点亮", read(a, "@occupied"));
             }
         }
-    }
-
-    // Inherited pages are regenerated on load. Use public input bindings, never
-    // patch READ nodes inside a materialised instance.
-    static Map<String, Page> bindingPages(
-            InterlockingProject p, String id, String name, Set<String> targets) {
-        var t = new CombinationTemplate();
-        t.id = id;
-        t.name = name;
-        var links = new LinkedHashMap<String, Link>();
-        var roles = new LinkedHashMap<String, String>();
-        for (var target : targets) {
-            String template = p.edits.instances.get(target).template();
-            String role =
-                    t.addRole(
-                            new Role(
-                                    "unit" + links.size(),
-                                    p.name(target),
-                                    Kind.COMBINATION,
-                                    template,
-                                    0,
-                                    0));
-            roles.put(target, role);
-            links.put(role, new Link(target, true));
-        }
-        var lib = new LinkedHashMap<>(p.edits.templates);
-        lib.put(t.uuid, t);
-        var owner =
-                p.combinations.instantiate(CombinationTemplate.collect(t.uuid, lib), name, links);
-        var pages = new LinkedHashMap<String, Page>();
-        roles.forEach((target, role) -> pages.put(target, new Page(owner, binding(role))));
-        return pages;
     }
 }

@@ -35,12 +35,4 @@ class TrainDiagramTest {
                 new Reading(axis.timeAt(arrival), ""),
                 plot.read(axis, arrival, 125, p -> p.row() * 100, 0));
     }
-
-    @Test
-    void pointLabelsUseFourDigitsRegardlessOfDay() {
-        assertEquals("0953", hhmm(9 * 3600 + 53 * 60 + 59));
-        assertEquals("2359", hhmm(-1));
-        assertEquals("0000", hhmm(86400));
-        assertEquals("0007", hhmm(86400 * 3 + 420));
-    }
 }

@@ -30,15 +30,7 @@ public final class NoticeSurvey {
     private final Map<UUID, LkjSurveyImport.Candidate> paths = new LinkedHashMap<>();
 
     public NoticeSurvey(List<SurveyDocument> pages) {
-        var parts = new ArrayList<>(SurveySnapshots.resolved(pages));
-        // A loose interval drawing can have its own adopted, calibrated line.
-        var ids = new HashSet<UUID>();
-        for (var p : parts) ids.add(p.source().id());
-        for (var page : pages)
-            if (page.stationId() == null && page.map() != null) {
-                var area = SurveySnapshots.area(page);
-                for (var r : area.routes()) if (ids.add(r.id())) parts.add(new Part(area, r));
-            }
+        var parts = SurveySnapshots.forNotices(pages);
         var next = new LinkedHashMap<UUID, List<Part>>();
         var incoming = new HashSet<UUID>();
         for (var a : parts) {
@@ -65,7 +57,7 @@ public final class NoticeSurvey {
             terminal = false;
             extend(b, chain, next, covered);
         }
-        if (terminal) {
+        if (terminal && chain.getFirst().source().sign() != 0) {
             var first = chain.getFirst();
             var service = first.source().service();
             String line =
@@ -85,7 +77,7 @@ public final class NoticeSurvey {
                             id,
                             service.line(),
                             line,
-                            service.direction() == RouteService.Direction.UP ? LkjData.LineDirection.UP : LkjData.LineDirection.DOWN,
+                            first.source().sign() < 0 ? LkjData.LineDirection.UP : LkjData.LineDirection.DOWN,
                             first.document().stationId(),
                             first.document().name(),
                             p.document().stationId(),

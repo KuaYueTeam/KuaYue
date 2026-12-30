@@ -39,6 +39,9 @@ public final class LkjDisplayConnection implements AutoCloseable {
     }
 
     public void connect(LkjMonitorHost target, TrainDeviceLocation location, UUID display) {
+        if (target == null && host == null && port == null) return;
+        if (host != null && host != target && !physical.session.maintenance.busy())
+            physical.session.maintenance.unbound();
         if (target == host
                 && port != null
                 && port.active()
@@ -57,7 +60,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
                             long previous = seenStartup.getOrDefault(target.id(), -1L);
                             if (status.startupSequence() > previous) {
                                 seenStartup.put(target.id(), status.startupSequence());
-                                if (physical.session.panels.startup(status.filesValid()))
+                                if (physical.session.panels.startup(status.filesValid(), target.gpsLoadError()))
                                     physical.session.epoch++;
                             }
                         }));
@@ -101,6 +104,10 @@ public final class LkjDisplayConnection implements AutoCloseable {
                                 session.maintenance.restartResult(
                                         result.accepted(), result.reason());
                             if (result.accepted()) {
+                                if (action == LkjHostEvents.Action.MAINTENANCE) {
+                                    session.panels.loadMaintenance(target.maintenanceFields());
+                                    session.panels.open(LkjPanels.Page.NONE);
+                                }
                                 if (action == LkjHostEvents.Action.SETTINGS) {
                                     session.page = LkjSession.Page.MAIN;
                                     if (session.pendingCount >= 0)
@@ -120,9 +127,16 @@ public final class LkjDisplayConnection implements AutoCloseable {
                                 session.panels.notice(result.reason());
                             }
                             session.epoch++;
-                            if (physical.observers == 0 && pending.isEmpty()) close();
+                            if (!physical.watching() && pending.isEmpty()) close();
                         }));
 
+        subscriptions.add(port.subscribe(LkjHostEvents.ROUTE_WARNING, target.id(), m -> {
+            var panels = physical.session.panels;
+            if (panels.active()) return;
+            panels.open(LkjPanels.Page.MESSAGE);
+            panels.notice(m.payload());
+            physical.session.epoch++;
+        }));
         subscriptions.add(
                 port.subscribe(
                         LkjHostEvents.CORRECTION,
@@ -222,7 +236,7 @@ public final class LkjDisplayConnection implements AutoCloseable {
     }
 
     public void release() {
-        if (pending.isEmpty()) close();
+        if (!physical.watching() && pending.isEmpty()) close();
     }
 
     @Override

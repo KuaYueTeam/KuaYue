@@ -83,6 +83,13 @@ public final class CabBlock extends Block implements EntityBlock, IWrenchable, D
     }
 
     @Override
+    protected void onPlace(BlockState state, net.minecraft.world.level.Level level, BlockPos pos,
+            BlockState old, boolean moving) {
+        super.onPlace(state, level, pos, old, moving);
+        EquipmentBlock.notifyPlacement(state, level, pos, old, moving);
+    }
+
+    @Override
     protected void onRemove(
             BlockState state,
             net.minecraft.world.level.Level level,
@@ -94,6 +101,10 @@ public final class CabBlock extends Block implements EntityBlock, IWrenchable, D
                 && !level.isClientSide
                 && level.getBlockEntity(pos) instanceof DeviceContainerEntity container) {
             EquipmentBlock.detachFromCarrier(container);
+            if (container instanceof CabBlockEntity cab && cab.state.keyed()) {
+                Block.popResource(level, pos, DriverKey.stack(cab.state, level.registryAccess()));
+                cab.state.key = null;
+            }
             for (int slot = 0; slot < container.devices().size(); slot++)
                 net.minecraft.world.level.block.Block.popResource(
                         level, pos, container.devices().remove(slot));

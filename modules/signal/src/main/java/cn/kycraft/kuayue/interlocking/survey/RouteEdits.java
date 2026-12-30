@@ -38,7 +38,6 @@ final class RouteEdits {
         route.adopted = plan;
         route.section = null;
         route.draft = null;
-        RouteMileage.orient(route);
     }
 
     static void cancelPreview(Route route) {

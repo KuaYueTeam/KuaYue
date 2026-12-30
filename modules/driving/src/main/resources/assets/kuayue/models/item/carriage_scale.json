@@ -1,0 +1,14 @@
+{
+  "parent": "minecraft:block/block",
+  "textures": {"particle": "#case", "case": "minecraft:block/yellow_concrete", "rim": "minecraft:block/gray_concrete", "metal": "minecraft:block/iron_block", "lcd": "minecraft:block/sea_lantern", "button": "minecraft:block/red_concrete"},
+  "elements": [
+    {"from": [4, 1, 6], "to": [12, 13, 10], "faces": {"north": {"texture": "#case"}, "south": {"texture": "#case"}, "up": {"texture": "#case"}, "down": {"texture": "#case"}, "east": {"texture": "#case"}, "west": {"texture": "#case"}}},
+    {"from": [3, 11, 6], "to": [13, 14, 10], "faces": {"north": {"texture": "#rim"}, "south": {"texture": "#rim"}, "up": {"texture": "#rim"}, "down": {"texture": "#rim"}, "east": {"texture": "#rim"}, "west": {"texture": "#rim"}}},
+    {"from": [6, 14, 7], "to": [10, 16, 9], "faces": {"north": {"texture": "#metal"}, "south": {"texture": "#metal"}, "up": {"texture": "#metal"}, "down": {"texture": "#metal"}, "east": {"texture": "#metal"}, "west": {"texture": "#metal"}}},
+    {"from": [5, 6, 5.5], "to": [11, 10, 6], "faces": {"north": {"texture": "#rim"}, "south": {"texture": "#rim"}, "up": {"texture": "#rim"}, "down": {"texture": "#rim"}, "east": {"texture": "#rim"}, "west": {"texture": "#rim"}}},
+    {"from": [5.5, 6.5, 5.3], "to": [10.5, 9.5, 5.5], "faces": {"north": {"texture": "#lcd"}, "south": {"texture": "#lcd"}, "up": {"texture": "#lcd"}, "down": {"texture": "#lcd"}, "east": {"texture": "#lcd"}, "west": {"texture": "#lcd"}}},
+    {"from": [5, 3, 5.5], "to": [7, 5, 6], "faces": {"north": {"texture": "#button"}, "south": {"texture": "#button"}, "up": {"texture": "#button"}, "down": {"texture": "#button"}, "east": {"texture": "#button"}, "west": {"texture": "#button"}}},
+    {"from": [8, 3, 5.5], "to": [11, 5, 6], "faces": {"north": {"texture": "#metal"}, "south": {"texture": "#metal"}, "up": {"texture": "#metal"}, "down": {"texture": "#metal"}, "east": {"texture": "#metal"}, "west": {"texture": "#metal"}}}
+  ],
+  "display": {"gui": {"rotation": [16, -22, 0], "scale": [0.93, 0.93, 0.93]}}
+}

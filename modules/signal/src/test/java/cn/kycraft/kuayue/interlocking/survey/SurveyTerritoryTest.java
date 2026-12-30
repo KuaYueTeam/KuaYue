@@ -75,6 +75,42 @@ class SurveyTerritoryTest {
         assertEquals(b.stocks.getFirst().id, merged.document.stocks.getLast().id);
     }
 
+    private static PaperNetwork infer(List<SurveyDocument> docs) {
+        var network = new PaperNetwork(List.of());
+        var maps = new LinkedHashMap<StationSheet, SurveyRails>();
+        var paths = new LinkedHashMap<PaperNetwork.Visit, List<Leg>>();
+        var oriented = RouteMileage.orientAll(docs);
+        for (var doc : oriented.documents()) {
+            var sheet = new StationSheet(RouteMileage.projectDirected(doc, oriented));
+            maps.put(sheet, sheet.map());
+            for (var route : sheet.document.routes) {
+                var visit = PaperNetwork.Visit.inSnapshot(sheet, route);
+                network.visits.add(visit);
+                if (!route.path().isEmpty()) paths.put(visit, route.path());
+            }
+        }
+        new IntervalInference(maps, paths).apply(network, paths);
+        return network;
+    }
+
+    @Test
+    void entryFacingControlsInferredIntervalsAndALongerDetourStillRequiresResolution() {
+        var docs = papers(false);
+        var simple = infer(docs);
+        assertTrue(simple.conflicts().isEmpty());
+        assertEquals(2, simple.arrivals.size());
+        var west = docs.getFirst();
+        var gates = new ArrayList<>(west.map.gates);
+        var old = gates.get(1);
+        gates.set(1, new Gate(old.point(), !old.forward(), old.kind(), old.id(), old.number()));
+        west.map = new SurveyRails(west.map.rails, gates, west.map.turns);
+        assertTrue(infer(docs).arrivals.isEmpty());
+        assertTrue(SavedIntervalRoutes.parts(docs).stream().noneMatch(p -> p.document().stationId() == null));
+        var fork = infer(papers(true));
+        assertTrue(fork.conflicts().stream().anyMatch(s -> s.contains("多条可行径路")), fork.conflicts().toString());
+        assertTrue(fork.arrivals.keySet().stream().noneMatch(v -> v.state().sign() > 0));
+    }
+
     @Test
     void followExplicitRemoteVisitAndDoNotRecombineOtherPasses() {
         var docs = papers(false);
@@ -82,7 +118,7 @@ class SurveyTerritoryTest {
         var dest = docs.get(1);
         var second = dest.routes.getFirst().copy();
         second.id = UUID.randomUUID();
-        second.service = new RouteService(second.service.line(), RouteService.Direction.DOWN, 1);
+        second.service = new RouteService(second.service.line(), true, 1);
         dest.routes.add(second);
         assertEquals(0, arrivalPass(docs));
         var d = new SurveyDocument.Declaration();
@@ -98,7 +134,7 @@ class SurveyTerritoryTest {
         var parts = SurveySnapshots.resolved(docs);
         var section =
                 parts.stream()
-                        .filter(p -> p.document().stationId() == null && p.source().service().direction() == RouteService.Direction.DOWN)
+                        .filter(p -> p.document().stationId() == null && p.source().sign() > 0)
                         .findFirst()
                         .orElseThrow();
         var next = parts.stream().filter(p -> SurveySnapshots.connects(section, p)).toList();

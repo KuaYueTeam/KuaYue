@@ -1,5 +1,7 @@
 package cn.kycraft.kuayue.interlocking.design;
 
+import cn.kycraft.kuayue.storage.RailwayNbt;
+
 import static cn.kycraft.kuayue.interlocking.design.InterlockingProject.Page;
 import static cn.kycraft.kuayue.interlocking.design.LogicGraph.*;
 import static cn.kycraft.kuayue.interlocking.design.RelayPlan.*;
@@ -14,7 +16,6 @@ import net.minecraft.nbt.*;
 
 import java.io.*;
 import java.lang.reflect.Type;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 /**
@@ -22,11 +23,10 @@ import java.util.*;
  * tables, separate from editable project and live state.
  */
 final class RelayPlanCodec {
-    static final int VERSION = 6;
+    static final int VERSION = 10;
     private static final int MAX_DEF_BYTES = 32 << 20;
     private static final Gson JSON =
-            new GsonBuilder()
-                    .enableComplexMapKeySerialization()
+            RailwayNbt.builder()
                     .registerTypeHierarchyAdapter(GraphType.class, new Shapes())
                     .create();
     private static final Type SITE_MAP_TYPE =
@@ -40,10 +40,12 @@ final class RelayPlanCodec {
 
     static CompoundTag encode(RelayPlan plan) {
         var root = new CompoundTag();
-        root.putInt("Version", VERSION);
+        RailwayNbt.stamp(root, VERSION);
         byte[] cached = plan.cachedDefinitionBytes();
         if (cached == null) {
             cached = writeDefinitionTag(encodeDefinitionTag(plan.definition()));
+            // Do not issue a drawing which this version cannot restore after a server restart.
+            checkDefinitionSize(cached);
             plan.cacheDefinitionBytes(cached);
         }
         root.putByteArray("Definition", cached.clone());
@@ -72,13 +74,17 @@ final class RelayPlanCodec {
         }
     }
 
-    static RelayPlan decode(CompoundTag root) {
-        if (root.getInt("Version") != VERSION)
-            throw new IllegalArgumentException(
-                    "Unsupported compiled interlocking version " + root.getInt("Version"));
-        byte[] bytes = root.getByteArray("Definition");
+    private static void checkDefinitionSize(byte[] bytes) {
         if (bytes.length == 0 || bytes.length > MAX_DEF_BYTES)
-            throw new IllegalArgumentException("Invalid compiled definition size");
+            throw new IllegalArgumentException("6502 编译图纸为空或超过 32 MiB，无法装机");
+    }
+
+    static RelayPlan decode(CompoundTag root) {
+        if (!RailwayNbt.isVersion(root, VERSION))
+            throw new IllegalArgumentException(
+                    "Unsupported compiled interlocking version " + root.get("SchemaVersion"));
+        byte[] bytes = root.getByteArray("Definition");
+        checkDefinitionSize(bytes);
         try {
             var definition = Objects.requireNonNull(decodeDefinitionTag(readDefinitionTag(bytes)));
             validate(definition);
@@ -110,6 +116,7 @@ final class RelayPlanCodec {
                 require(
                         check.externalReads.equals(definition.externalReads())
                                 && check.externalWrites.equals(definition.externalWrites())
+                                && check.lineLinks.equals(definition.lineLinks())
                                 && check.axleBindings.equals(definition.axleBindings())
                                 && check.portBindings.equals(definition.portBindings())
                                 && check.indications.equals(definition.indications()),
@@ -708,6 +715,17 @@ final class RelayPlanCodec {
             eW.add(wt);
         }
         root.put("eW", eW);
+        var links = new ListTag();
+        for (var link : d.lineLinks()) {
+            var tag = new CompoundTag();
+            tag.putString("Dim", link.dimension());
+            tag.putUUID("A", link.a());
+            tag.putUUID("B", link.b());
+            tag.putInt("AB", link.forward());
+            tag.putInt("BA", link.reverse());
+            links.add(tag);
+        }
+        root.put("Lines", links);
 
         // axleBindings
         var aB = new ListTag();
@@ -834,6 +852,9 @@ final class RelayPlanCodec {
                 for (String fk : z.forkIds()) fArr[fi++] = pool.str(fk);
                 zt.putIntArray("f", fArr);
             }
+            zt.putInt("zone", pool.str(z.zoneId()));
+            zt.putIntArray("signals", z.signals().stream().sorted().mapToInt(pool::str).toArray());
+            zt.putIntArray("tracks", z.tracks().stream().sorted().mapToInt(pool::str).toArray());
             zt.putInt("n", pool.str(z.name()));
             if (z.yzsjPage() != null) zt.putInt("yz", pool.page(z.yzsjPage()));
             if (z.alarmPage() != null) zt.putInt("al", pool.page(z.alarmPage()));
@@ -844,15 +865,9 @@ final class RelayPlanCodec {
         sI.put("zn", indZones);
         root.put("sI", sI);
 
-        // sites, panelElements, panels (JSON blobs inside binary NBT; small relative to graph)
-        root.putByteArray(
-                "sites", JSON.toJson(d.sites(), SITE_MAP_TYPE).getBytes(StandardCharsets.UTF_8));
-        root.putByteArray(
-                "pe",
-                JSON.toJson(d.panelElements(), PANEL_ELEMENT_MAP_TYPE)
-                        .getBytes(StandardCharsets.UTF_8));
-        root.putByteArray(
-                "pn", JSON.toJson(d.panels(), PANEL_LIST_TYPE).getBytes(StandardCharsets.UTF_8));
+        root.put("sites", RailwayNbt.fields(JSON, d.sites(), SITE_MAP_TYPE));
+        root.put("pe", RailwayNbt.fields(JSON, d.panelElements(), PANEL_ELEMENT_MAP_TYPE));
+        root.put("pn", RailwayNbt.fields(JSON, d.panels(), PANEL_LIST_TYPE));
 
         // Intern tables last (after every string/page/source has been interned!)
         root.put("S", pool.freezeStrings());
@@ -1060,6 +1075,15 @@ final class RelayPlanCodec {
                             readExpr(eb, ep, strs, pages)));
         }
 
+        var lineLinks = new ArrayList<LinePorts.Link>();
+        for (var element : root.getList("Lines", Tag.TAG_COMPOUND)) {
+            var tag = (CompoundTag) element;
+            var link = new LinePorts.Link(tag.getString("Dim"), tag.getUUID("A"), tag.getUUID("B"),
+                    tag.getInt("AB"), tag.getInt("BA"));
+            require(!link.dimension().isBlank() && !link.a().equals(link.b())
+                    && link.forward() > 0 && link.reverse() >= 0, "interval boundaries");
+            lineLinks.add(link);
+        }
         var aBList = root.getList("aB", Tag.TAG_COMPOUND);
         var axleBindings = new ArrayList<AxleBinding>(aBList.size());
         for (int j = 0; j < aBList.size(); j++) {
@@ -1180,6 +1204,9 @@ final class RelayPlanCodec {
                     new StationTelemetry.ZoneIndication(
                             getStr(strs, zt.getInt("a")),
                             forks,
+                            getStr(strs, zt.getInt("zone")),
+                            Arrays.stream(zt.getIntArray("signals")).mapToObj(idx -> getStr(strs, idx)).collect(java.util.stream.Collectors.toSet()),
+                            Arrays.stream(zt.getIntArray("tracks")).mapToObj(idx -> getStr(strs, idx)).collect(java.util.stream.Collectors.toSet()),
                             getStr(strs, zt.getInt("n")),
                             zt.contains("yz") ? pages[zt.getInt("yz")] : null,
                             zt.contains("al") ? pages[zt.getInt("al")] : null,
@@ -1190,18 +1217,9 @@ final class RelayPlanCodec {
                 new StationTelemetry.StandardIndications(
                         indSigs, indSecs, indPts, indBlks, indZones);
 
-        Map<String, Site> sites =
-                JSON.fromJson(
-                        new String(root.getByteArray("sites"), StandardCharsets.UTF_8),
-                        SITE_MAP_TYPE);
-        Map<String, Td5Layout.Element> panelElements =
-                JSON.fromJson(
-                        new String(root.getByteArray("pe"), StandardCharsets.UTF_8),
-                        PANEL_ELEMENT_MAP_TYPE);
-        List<Td5Layout> panels =
-                JSON.fromJson(
-                        new String(root.getByteArray("pn"), StandardCharsets.UTF_8),
-                        PANEL_LIST_TYPE);
+        Map<String, Site> sites = RailwayNbt.model(JSON, root.get("sites"), SITE_MAP_TYPE);
+        Map<String, Td5Layout.Element> panelElements = RailwayNbt.model(JSON, root.get("pe"), PANEL_ELEMENT_MAP_TYPE);
+        List<Td5Layout> panels = RailwayNbt.model(JSON, root.get("pn"), PANEL_LIST_TYPE);
 
         return new RelayPlan.Definition(
                 coils,
@@ -1229,6 +1247,7 @@ final class RelayPlanCodec {
                 hosts,
                 externalReads,
                 externalWrites,
+                lineLinks,
                 axleBindings,
                 portBindings,
                 indications);
@@ -1340,9 +1359,8 @@ final class RelayPlanCodec {
                                 var local = read.channel().local();
                                 if (local.port().isLineSide()) lineTerminal(d, read.channel());
                                 else terminal(d, read.channel());
-                                boolean expectedLinked = local.port() != ChannelKey.Port.DIR;
                                 require(
-                                        read.requireLinked() == expectedLinked
+                                        read.requireLinked()
                                                 && local.direction() == ChannelKey.Direction.RX,
                                         "terminal RX");
                             }
@@ -1356,17 +1374,13 @@ final class RelayPlanCodec {
                     lineTerminal(d, write.channel());
                     var dev = write.terminalDevice();
                     String tid = local.terminalId().toString();
-                    boolean okDevice =
-                            d.terminals().contains(tid)
-                                    ? tid.equals(dev)
-                                            || (d.sites().containsKey(dev)
-                                                    && d.sites().get(dev).device().kind()
-                                                            == cn.kycraft.kuayue.interlocking.plan
-                                                                    .InterlockingPlan.Kind.TRACK)
-                                    : d.sites().containsKey(dev)
-                                            && d.sites().get(dev).device().kind()
-                                                    == cn.kycraft.kuayue.interlocking.plan
-                                                            .InterlockingPlan.Kind.TRACK;
+                    var device = d.sites().get(dev);
+                    boolean okDevice = LinePorts.intervalOutput(local.port())
+                            ? device != null && d.terminals().contains(dev)
+                                    && device.device().kind() == (LinePorts.occupancy(local.port())
+                                            ? cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.TRACK
+                                            : cn.kycraft.kuayue.interlocking.plan.InterlockingPlan.Kind.SIGNAL)
+                            : tid.equals(dev) && d.terminals().contains(tid);
                     require(
                             local.direction() == ChannelKey.Direction.TX && okDevice,
                             "line-side terminal TX");
@@ -1543,8 +1557,9 @@ final class RelayPlanCodec {
                         s ->
                                 s.gate() != null
                                         && s.gate().entry()
-                                        && s.gate().terminal() != null
-                                        && s.gate().terminal().id().equals(id))
+                                        && (s.gate().terminal() == null
+                                                ? s.gate().cutId().equals(id)
+                                                : s.gate().terminal().id().equals(id)))
                 .findFirst()
                 .orElseThrow(
                         () -> new IllegalArgumentException("Invalid compiled line-side terminal"));
