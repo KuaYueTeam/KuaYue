@@ -19,9 +19,8 @@ import cn.kycraft.kuayue.overhead_line.pantograph.power.PowerSource;
 import cn.kycraft.kuayue.overhead_line.pantograph.power.PantographConnection;
 import cn.kycraft.kuayue.overhead_line.pantograph.network.PantographArcPayload;
 import cn.kycraft.kuayue.overhead_line.wire.ContactLines;
-import cn.kycraft.kuayue.overhead_line.wire.WireWeather;
+import cn.kycraft.kuayue.overhead_line.wire.ContactIce;
 import cn.kycraft.lattice.content.line.LineNetwork;
-import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceKey;
 import net.neoforged.neoforge.network.PacketDistributor;
 import net.minecraft.server.level.ServerLevel;
@@ -174,7 +173,7 @@ public final class PantographServerState {
         if (identity.isTrain() && arcing.tick(lastTick, frame.origin(), controller.isRaisedCommand(),
                 controller.isInContact(), result,
                 () -> ContactLines.nearInsulator(LineNetwork.get(level), result.wireRef(), result.contactPoint(), .35),
-                () -> WireWeather.snowing(level, BlockPos.containing(result.contactPoint())), level.random::nextDouble)) {
+                () -> sweepIce(level), level.random::nextDouble)) {
             Vec3 point = result.contactPoint();
             PacketDistributor.sendToPlayersNear(level, null, point.x, point.y, point.z, 64,
                     new PantographArcPayload(dimension.location(), point, arcing.travelDirection(), lastTick ^ identity.pos().asLong()));
@@ -183,6 +182,14 @@ public final class PantographServerState {
         // with zero available power.
         power.updateContact(controller.isInContact(), controller.isEnergized());
         return events;
+    }
+
+    private int sweepIce(ServerLevel level) {
+        var ice = ContactIce.get(level);
+        int severity = 0;
+        for (var slide : contactQuery.slides())
+            severity += ice.sweep(slide.wireRef(), slide.from(), slide.to());
+        return severity;
     }
 
     /**

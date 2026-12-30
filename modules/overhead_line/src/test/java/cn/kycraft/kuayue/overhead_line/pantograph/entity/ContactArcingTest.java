@@ -20,8 +20,8 @@ class ContactArcingTest {
         return ContactQueryResult.found(1, "wire", Vec3.ZERO, true, state, events);
     }
 
-    private boolean move(int tick, double x, ContactQueryResult result, boolean edge, boolean snow) {
-        return arc.tick(tick, new Vec3(x, 0, 0), true, result.isFound(), result, () -> edge, () -> snow, () -> .05);
+    private boolean move(int tick, double x, ContactQueryResult result, boolean edge, boolean ice) {
+        return arc.tick(tick, new Vec3(x, 0, 0), true, result.isFound(), result, () -> edge, () -> ice ? 3 : 0, () -> .05);
     }
 
     @Test void dryContactIsQuietExceptForBriefInterruptions() {
@@ -32,15 +32,29 @@ class ContactArcingTest {
         assertFalse(move(5, 4, CONTACT, false, true));
     }
 
-    @Test void movingOnSnowRequiresAnEffectiveRaisedContact() {
+    @Test void iceArcingRequiresAnEffectiveRaisedContact() {
         assertFalse(move(1, 0, CONTACT, false, true));
         assertFalse(move(2, 0, CONTACT, false, true));
         assertFalse(move(3, 132, CONTACT, false, true));
         assertFalse(move(4, 133, OFF, false, true));
-        assertFalse(arc.tick(5, new Vec3(134,0,0), false, true, CONTACT, () -> true, () -> true, () -> 0));
-        assertFalse(arc.tick(6, new Vec3(135,0,0), true, false, CONTACT, () -> true, () -> true, () -> 0));
+        assertFalse(arc.tick(5, new Vec3(134,0,0), false, true, CONTACT, () -> true, () -> 3, () -> 0));
+        assertFalse(arc.tick(6, new Vec3(135,0,0), true, false, CONTACT, () -> true, () -> 3, () -> 0));
         assertTrue(move(7, 136, CONTACT, false, true));
         assertFalse(CONTACT.isEnergized());
+    }
+
+    @Test void iceIsConsumedDuringCooldownAndOnDeadWireButNotWhileParked() {
+        var count = new java.util.concurrent.atomic.AtomicInteger();
+        var pass = (java.util.function.IntSupplier) () -> { count.incrementAndGet(); return 3; };
+        move(1, 0, CONTACT, false, false);
+        assertTrue(arc.tick(2, new Vec3(1,0,0), true, true, CONTACT, () -> false, pass, () -> .15));
+        assertFalse(arc.tick(3, new Vec3(2,0,0), true, true, CONTACT, () -> false, pass, () -> 0));
+        assertFalse(arc.tick(4, new Vec3(3,0,0), true, true, OFF, () -> false, pass, () -> 0));
+        assertFalse(arc.tick(5, new Vec3(3,0,0), true, true, CONTACT, () -> false, pass, () -> 0));
+        assertEquals(3, count.get());
+        move(6, 3, CONTACT, false, false);
+        move(7, 3, CONTACT, false, false);
+        assertFalse(arc.tick(8, new Vec3(4,0,0), true, true, CONTACT, () -> false, () -> 1, () -> .15));
     }
 
     @Test void approachAndExitCanArcButRunnerCannot() {

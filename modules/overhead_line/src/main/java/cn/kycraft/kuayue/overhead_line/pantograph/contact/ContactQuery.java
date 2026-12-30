@@ -188,6 +188,7 @@ public final class ContactQuery {
         String wireRef;
     }
 
+    private List<SampleOutcome> lastSweep = List.of();
     private final ContactSpatialIndex index;
     private final ContactWireSource source;
     private final EnergizedStateSource energizedStates;
@@ -235,11 +236,40 @@ public final class ContactQuery {
         return lastWireRef;
     }
 
+    /** A continuous collected interval on a particular wire, in world coordinates and travel order. */
+    public record Slide(String wireRef, Vec3 from, Vec3 to) {}
+
+    /**
+     * Returns contact intervals of the last completed sweep. At a joint both spans project
+     * the crossing onto their own endpoint. A gap, teleport or unavailable sample cannot
+     * bridge two separate contacts.
+     */
+    public List<Slide> slides() {
+        if (lastSweep.isEmpty()) return List.of();
+        var result = new ArrayList<Slide>();
+        for (int i = 0; i < lastSweep.size(); i++) {
+            var start = lastSweep.get(i);
+            if (!start.collecting()) continue;
+            String ref = start.candidate().wireRef();
+            Vec3 from = start.candidate().contactWorld();
+            if (i > 0 && lastSweep.get(i - 1).collecting())
+                from = lastSweep.get(i - 1).candidate().contactWorld();
+            while (i + 1 < lastSweep.size() && lastSweep.get(i + 1).collecting()
+                    && lastSweep.get(i + 1).candidate().wireRef().equals(ref)) i++;
+            Vec3 to = lastSweep.get(i).candidate().contactWorld();
+            if (i + 1 < lastSweep.size() && lastSweep.get(i + 1).collecting())
+                to = lastSweep.get(i + 1).candidate().contactWorld();
+            if (from.distanceToSqr(to) > EPSILON * EPSILON) result.add(new Slide(ref, from, to));
+        }
+        return result;
+    }
+
     /** Clears the hysteresis state. The next query behaves like a first query at its position. */
     public void reset() {
         inContact = false;
         lastWireRef = null;
         lastWorld = null;
+        lastSweep = List.of();
     }
 
     /**
@@ -256,6 +286,7 @@ public final class ContactQuery {
         Objects.requireNonNull(pose, "pose");
         Objects.requireNonNull(parameters, "parameters");
 
+        lastSweep = List.of();
         PantographLocalFrame frame = pose.frame();
         // The head can sit at a nonzero longitudinal offset in the installation frame (for
         // example a folded arm or a tilted head); derive the actual head position from the pose
@@ -327,6 +358,7 @@ public final class ContactQuery {
             outcomes.add(new SampleOutcome(headWorld, candidate, contacting, collecting, insulated));
         }
 
+        if (sweep) lastSweep = outcomes;
         List<TransientEvent> transientEvents = collectTransientEvents(outcomes, sweep);
 
         SampleOutcome current = outcomes.get(outcomes.size() - 1);

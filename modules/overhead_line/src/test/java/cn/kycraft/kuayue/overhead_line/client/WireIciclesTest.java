@@ -4,12 +4,32 @@ import net.minecraft.world.phys.Vec3;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.ArrayList;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class WireIciclesTest {
     private static final Vec3 END = new Vec3(16, 0, 0);
     private static final List<Vec3> LINE = List.of(Vec3.ZERO, END);
+
+    @Test void aHitImmediatelyClearsAFullLengthRootButLeavesItsNeighbours() {
+        var ice = new WireIcicles(new UUID(7, 42), LINE);
+        ice.follow(1, LINE, Map.of(0L, -1));
+        assertEquals(16, ice.drops().size());
+        assertTrue(ice.drops().stream().allMatch(drop -> drop.length > .36 && drop.ice == 80));
+        var debris = new ArrayList<Vec3>();
+        ice.breakRoots(Map.of(0L, 1 << 15), debris::add);
+        ice.breakRoots(Map.of(0L, 1 << 15), debris::add);
+        var last = ice.drops().getLast();
+        assertEquals(List.of(last.site.point()), debris);
+        assertEquals(0, last.ice);
+        assertEquals(0, last.previous);
+        assertEquals(80, ice.drops().getFirst().ice);
+        ice.follow(11, LINE, Map.of(0L, 0x3fffffff));
+        assertEquals(0, last.ice);
+    }
 
     @Test void growsOnlyOnExposedPartAndMeltsAfterSnowStops() {
         var ice = new WireIcicles(Vec3.ZERO, END, 17);

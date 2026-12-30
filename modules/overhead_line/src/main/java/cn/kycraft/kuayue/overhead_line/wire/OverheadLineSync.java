@@ -58,7 +58,8 @@ public class OverheadLineSync {
 
     @SubscribeEvent
     public static void registerPayloads(RegisterPayloadHandlersEvent event) {
-        event.registrar("5") // v5 adds installation replacement batches.
+        event.registrar("6")
+                .playToClient(IceUpdate.TYPE, IceUpdate.CODEC, (update, context) -> IceUpdate.apply(update))
                 .playToClient(OverheadLineConnection.TYPE, OverheadLineConnection.STREAM_CODEC,
                         (link, context) -> upsertClient(link))
                 .playToClient(OverheadLineBatch.TYPE, OverheadLineBatch.STREAM_CODEC,

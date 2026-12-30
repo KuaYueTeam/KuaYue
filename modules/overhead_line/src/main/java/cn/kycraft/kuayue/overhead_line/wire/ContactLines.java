@@ -49,6 +49,10 @@ public final class ContactLines {
         return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8));
     }
 
+    static UUID carrierId(String reference) {
+        return reference.startsWith(REF) ? UUID.fromString(reference.substring(REF.length())) : null;
+    }
+
     /** Reference used by a pantograph's mechanical query. */
     public static String reference(UUID id) { return REF + id; }
 
@@ -57,8 +61,8 @@ public final class ContactLines {
      * The carrier reference stays constant over an insulator, which has no conductor.
      */
     public static Optional<Line> conductor(LineNetwork net, String reference, Vec3 point) {
-        if (!reference.startsWith(REF)) return Optional.empty();
-        UUID id = UUID.fromString(reference.substring(REF.length()));
+        UUID id = carrierId(reference);
+        if (id == null) return Optional.empty();
         if (net.find(id).isEmpty()) return Optional.empty();
         return net.fixedInsertAt(id, 0, net.path(id).project(point));
     }
@@ -70,8 +74,8 @@ public final class ContactLines {
 
     /** Checks the projected contact against insulating runners, allowing a margin in blocks along the span. */
     public static boolean nearInsulator(LineNetwork net, String reference, Vec3 point, double margin) {
-        if (!reference.startsWith(REF)) return false;
-        UUID id = UUID.fromString(reference.substring(REF.length()));
+        UUID id = carrierId(reference);
+        if (id == null) return false;
         var carrier = net.find(id);
         if (carrier.isEmpty() || carrier.get().attachments().isEmpty()) return false;
         return PhaseInsulator.at(carrier.get(), net.path(id).project(point), margin).isPresent();

@@ -27,6 +27,30 @@ class TwinStripContactTest {
         return ContactQuery.of(source).query(source, new ContactQuery.Pose(frame, 1), config, 1);
     }
 
+    @Test void fastSlideCoversIntermediateSpansButNeverSpansATeleport() {
+        var source = new ContactWireSource() {
+            public boolean isAvailable() { return true; }
+            public WireSnapshot snapshot() {
+                var wires = new java.util.ArrayList<ContactWire>();
+                for (int i = 0; i < 3; i++) {
+                    wires.add(ContactWire.of("wire" + i, OverheadLineWireKind.ELECTRONIC_WIRE,
+                            List.of(new Vec3(0, 1, i * 8), new Vec3(0, 1, i * 8 + 8)), ElectricalState.UNAVAILABLE));
+                }
+                return new WireSnapshot(wires, Set.of());
+            }
+        };
+        var query = ContactQuery.of(source);
+        var frame = PantographLocalFrame.of(Vec3.ZERO, new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1));
+        var cfg = ContactQuery.Parameters.of(1.5, 2, .05, .05, SPACING);
+        query.query(source, new ContactQuery.Pose(frame, 1, 2), cfg, 1);
+        assertTrue(query.slides().isEmpty());
+        query.query(source, new ContactQuery.Pose(frame, 1, 23, new Vec3(0, 1, 2)), cfg, 2);
+        assertEquals(List.of("wire0", "wire1", "wire2"), query.slides().stream().map(ContactQuery.Slide::wireRef).toList());
+        assertTrue(query.slides().get(1).from().z <= 8 && query.slides().get(1).to().z >= 16);
+        query.query(source, new ContactQuery.Pose(frame, 1, 23, new Vec3(0, 1, -60)), cfg, 3);
+        assertTrue(query.slides().isEmpty());
+    }
+
     @Test void contactIsOnLowerFaceOfWireAtOneOfTheTwoStrips() {
         assertEquals(1, onSlope(0).targetHeight(), 1e-8);
         for (double slope : List.of(.1, -.1)) {

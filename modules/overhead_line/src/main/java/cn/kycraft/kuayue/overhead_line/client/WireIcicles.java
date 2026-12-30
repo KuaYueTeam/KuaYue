@@ -1,6 +1,11 @@
 package cn.kycraft.kuayue.overhead_line.client;
 
+import cn.kycraft.kuayue.overhead_line.wire.IceStrip;
 import cn.kycraft.kuayue.overhead_line.wire.WireDroppers;
+import cn.kycraft.lattice.content.line.LinePath;
+import net.minecraft.core.particles.BlockParticleOption;
+import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.world.level.block.Blocks;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -13,10 +18,12 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.SplittableRandom;
+import java.util.UUID;
 import java.util.function.Predicate;
 
-/** Local, short-lived frost on one simulated cable. A station moves with the sagging wire. */
+/** Visual interpolation for a simulated cable. Contact roots share their slots with the server. */
 final class WireIcicles {
     static final int INTERVAL = 10;
     static RenderType renderType() {
@@ -33,6 +40,8 @@ final class WireIcicles {
         final double station, length, radius;
         int previous, ice;
         Vec3 root;
+        long chunk;
+        IceStrip.Site site;
         final float lean, ridge;
 
         Drop(double station, double length, double radius, SplittableRandom random) {
@@ -59,6 +68,59 @@ final class WireIcicles {
             }
             at += random.nextDouble(.23, 1.38);
         }
+    }
+
+    WireIcicles(UUID carrier, List<Vec3> points) {
+        var path = new LinePath(points);
+        int edge = 1;
+        for (var interval : path.chunkIntervals()) {
+            var strip = IceStrip.of(carrier, path, interval);
+            for (var site : strip.sites()) {
+                while (edge < points.size() - 1 && path.distanceAt(edge) < site.distance()) edge++;
+                double a = path.distanceAt(edge - 1);
+                double along = (site.distance() - a) / (path.distanceAt(edge) - a);
+                double station = (edge - 1 + along) / (points.size() - 1);
+                var random = new SplittableRandom(site.seed());
+                double length = random.nextDouble(.38, .68);
+                var drop = new Drop(station, length, .022 + length * .044, random);
+                drop.site = site;
+                drop.chunk = strip.chunk();
+                drop.root = site.point();
+                drops.add(drop);
+            }
+        }
+    }
+
+    void follow(long time, List<Vec3> points, Map<Long, Integer> words) {
+        boolean fresh = sampled == null;
+        sampled = points;
+        updated = time;
+        visible = false;
+        for (var drop : drops) {
+            drop.root = WireDroppers.sample(points, drop.station);
+            int grade = drop.site.grade(words.getOrDefault(drop.chunk, 0));
+            int target = switch (grade) { case 1 -> 12; case 2 -> 38; case 3 -> FULL; default -> 0; };
+            drop.previous = fresh ? target : drop.ice;
+            drop.ice = drop.previous + Math.clamp(target - drop.previous, -3, 5);
+            visible |= drop.ice > 0 || drop.previous > 0;
+        }
+    }
+
+    void breakRoots(Map<Long, Integer> hits, java.util.function.Consumer<Vec3> shards) {
+        for (var drop : drops) {
+            int mask = hits.getOrDefault(drop.chunk, 0);
+            if ((mask & (1 << drop.site.slot())) == 0) continue;
+            if (drop.ice != 0 || drop.previous != 0) shards.accept(drop.root);
+            drop.ice = drop.previous = 0;
+        }
+    }
+
+    static void shards(ClientLevel level, Vec3 point) {
+        var particle = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.ICE.defaultBlockState());
+        for (int i = 0; i < 5; i++)
+            level.addParticle(particle, point.x, point.y - .06, point.z,
+                    level.random.nextGaussian() * .08, level.random.nextDouble() * .08,
+                    level.random.nextGaussian() * .08);
     }
 
     void update(long time, List<Vec3> points, Predicate<BlockPos> snow) {
