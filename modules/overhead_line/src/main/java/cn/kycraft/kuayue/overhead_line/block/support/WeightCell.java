@@ -105,20 +105,40 @@ public final class WeightCell extends Block {
         return shape(level,pos,true);
     }
 
-    @Override protected void tick(BlockState state,ServerLevel level,BlockPos pos,RandomSource random) {
-        if (parts(level,pos).isEmpty()) level.removeBlock(pos,false);
+    // The persisted cell itself is the cleanup record, including for saves predating this index.
+    static void recover(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
+        chunk.findBlocks(state -> state.getBlock() instanceof WeightCell,
+                (pos, state) -> level.scheduleTick(pos.immutable(), state.getBlock(), 20));
     }
+
+    @Override protected void tick(BlockState state,ServerLevel level,BlockPos pos,RandomSource random) {
+        if (!orphaned(parts(level,pos), () -> EndWeight.restoreCell(level, pos))) return;
+        // A neighbouring assembly may not yet have published its geometry. Check loaded
+        // owners before removing an orphan. Missing cells are recreated on owner load.
+        level.removeBlock(pos,false);
+    }
+
+    static boolean orphaned(List<Part> indexed, java.util.function.BooleanSupplier restore) {
+        return indexed.isEmpty() && !restore.getAsBoolean();
+    }
+
+    private static final Map<BlockGetter, Map<BlockPos, Set<BlockPos>>> OWNED =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     static void publish(OverheadModelBlockEntity be,boolean remove) {
         Level level=be.getLevel();
         if (level==null || be.weight==null) return;
         var index=INDEX.computeIfAbsent(level,k->new java.util.concurrent.ConcurrentHashMap<>());
+        var reverse=OWNED.computeIfAbsent(level,k->new HashMap<>());
         var owner=be.getBlockPos();
-        Set<BlockPos> old=new HashSet<>();
-        index.forEach((pos,list)->{
-            if (list.removeIf(part->part.owner.equals(owner))) old.add(pos);
-        });
-        if (!remove) add(index, owner, WeightGeometry.bounds(be, Double.NaN));
+        var old=reverse.getOrDefault(owner, Set.of());
+        for (var pos:old) index.get(pos).removeIf(part->part.owner.equals(owner));
+        Set<BlockPos> current = new HashSet<>();
+        if (remove) reverse.remove(owner);
+        else {
+            add(index, owner, WeightGeometry.bounds(be, Double.NaN), current);
+            reverse.put(owner, current);
+        }
         for (BlockPos pos:old) if (index.get(pos).isEmpty()) {
             index.remove(pos);
             if (level instanceof ServerLevel server && server.hasChunkAt(pos)
@@ -127,10 +147,8 @@ public final class WeightCell extends Block {
         }
         if (!remove && level instanceof ServerLevel server) {
             Block cell=BuiltInRegistries.BLOCK.get(ID);
-            for (var entry:index.entrySet()) {
-                var pos=entry.getKey();
-                if (entry.getValue().stream().anyMatch(part->part.owner.equals(owner)) && server.hasChunkAt(pos)
-                        && server.getBlockState(pos).isAir() && cell instanceof WeightCell)
+            for (var pos:current) {
+                if (server.hasChunkAt(pos) && server.getBlockState(pos).isAir() && cell instanceof WeightCell)
                     server.setBlock(pos,cell.defaultBlockState(),Block.UPDATE_CLIENTS);
             }
         }
@@ -150,7 +168,7 @@ public final class WeightCell extends Block {
         return false;
     }
 
-    private static void add(Map<BlockPos,List<Part>> index,BlockPos owner,AABB raw) {
+    private static void add(Map<BlockPos,List<Part>> index,BlockPos owner,AABB raw,Set<BlockPos> current) {
         AABB bounds=raw;
         double lo=bounds.minY,hi=bounds.maxY;
         if (!(hi>lo && hi-lo<1024)) return;
@@ -158,6 +176,7 @@ public final class WeightCell extends Block {
                 BlockPos.containing(bounds.maxX,hi,bounds.maxZ))) {
             var pos=cursor.immutable();
             if (!bounds.intersects(new AABB(pos))) continue;
+            current.add(pos);
             index.computeIfAbsent(pos,k->new java.util.concurrent.CopyOnWriteArrayList<>()).add(new Part(owner,bounds));
         }
     }

@@ -31,6 +31,15 @@ class EndWeightTopologyTest {
     private static final String CONTACT_LEFT = OverheadSupportType.armBone(CONTACT_BONE, 0);
     private static final String CONTACT_RIGHT = OverheadSupportType.armBone(CONTACT_BONE, 1);
 
+    @Test void combinedSpanHasBothPhysicalSides() {
+        var from = new OverheadLineEndpoint(Level.OVERWORLD, A, MESSENGER_BONE, CONTACT_BONE);
+        var to = new OverheadLineEndpoint(Level.OVERWORLD, B, MESSENGER_BONE, CONTACT_BONE);
+        var combined = new OverheadLineConnection(from, to, OVERHEAD_LINE_WIRE,
+                OVERHEAD_LINE_WIRE.primaryMaterial(), false, new WireSpanSimulation.Installation(10, 10, List.of()));
+        assertEquals(1, graph(0, List.of(combined)).get(node(0, A, CONTACT_BONE)).size());
+        assertEquals(1, graph(1, List.of(combined)).get(node(1, A, MESSENGER_BONE)).size());
+    }
+
     @Test
     void ropesFollowTraysAcrossConnectionAndLoadChanges() {
         for (int mask = 0; mask < 16; mask++) {

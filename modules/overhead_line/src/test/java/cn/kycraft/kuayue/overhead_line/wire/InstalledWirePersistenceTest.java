@@ -112,7 +112,7 @@ class InstalledWirePersistenceTest {
     }
 
     @Test
-    void readsActualVersionOneLayoutWithoutReinterpretingLegacyIndicesAsBones() {
+    void discardsVersionOneConnectionsOnLoad() {
         var entry = new CompoundTag();
         entry.putString("wire", "overhead_line_wire");
         entry.putLong("from_pos", new BlockPos(5, 64, 0).asLong());
@@ -126,13 +126,25 @@ class InstalledWirePersistenceTest {
         v1.put("connections", list);
 
         var loaded = OverheadLineSavedData.load(v1, null);
-        var migrated = loaded.connections(Level.NETHER).findFirst().orElseThrow();
-        assertEquals(new OverheadLineEndpoint(Level.NETHER, new BlockPos(5, 64, 0), 1), migrated.from());
-        assertFalse(migrated.to().named());
-        assertNull(migrated.installation());
+        assertTrue(loaded.isDirty());
+        assertTrue(loaded.connections(Level.NETHER).findAny().isEmpty());
         var current = loaded.save(new CompoundTag(), null);
-        assertEquals(5, current.getInt("schema_version"));
-        assertEquals(List.of(migrated), OverheadLineSavedData.load(current, null).connections(Level.NETHER).toList());
+        assertTrue(current.getList("connections", Tag.TAG_COMPOUND).isEmpty());
+        assertFalse(OverheadLineSavedData.load(current, null).isDirty());
+    }
+
+    @Test
+    void mixedSaveOnlyDropsLegacy() {
+        var tag = installedWireSave(2);
+        var entries = tag.getList("connections", Tag.TAG_COMPOUND);
+        var legacy = entries.getCompound(0).copy();
+        legacy.putBoolean("installed", false);
+        entries.add(0, legacy);
+        var data = OverheadLineSavedData.load(tag, null);
+        assertTrue(data.isReadable());
+        assertTrue(data.isDirty());
+        assertEquals(1, data.connections(Level.OVERWORLD).count());
+        assertNotNull(data.connections(Level.OVERWORLD).findFirst().orElseThrow().installation());
     }
 
     @Test

@@ -108,8 +108,9 @@ class OverheadLineSyncTest {
     }
 
     private static OverheadLineConnection link(int x1, int i1, int x2, int i2, OverheadLineWireKind kind) {
-        return new OverheadLineConnection(new OverheadLineEndpoint(Level.OVERWORLD, pos(x1), i1),
-                new OverheadLineEndpoint(Level.OVERWORLD, pos(x2), i2), kind);
+        return new OverheadLineConnection(new OverheadLineEndpoint(Level.OVERWORLD, pos(x1), "bone" + i1, null),
+                new OverheadLineEndpoint(Level.OVERWORLD, pos(x2), "bone" + i2, null), kind, kind.primaryMaterial(), false,
+                new cn.kycraft.kuayue.overhead_line.physics.WireSpanSimulation.Installation(22, 0, List.of()));
     }
 
     private static BlockPos pos(int x) {

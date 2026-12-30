@@ -21,7 +21,8 @@ import java.util.UUID;
  */
 @EventBusSubscriber(modid = KuaYue.MODID)
 public final class WireSelectionService {
-    public record Selection(OverheadLineWireKind kind, OverheadLineEndpoint endpoint) {}
+    public record Selection(OverheadLineWireKind kind, OverheadLineEndpoint endpoint,
+                            net.minecraft.world.phys.Vec3 origin) {}
 
     private static final Map<UUID, Selection> SELECTIONS = new HashMap<>();
 
@@ -42,8 +43,8 @@ public final class WireSelectionService {
     }
 
     public static synchronized void select(ServerPlayer player, OverheadLineWireKind kind,
-                                           OverheadLineEndpoint endpoint) {
-        var selection = new Selection(kind, endpoint);
+                                           OverheadLineEndpoint endpoint, net.minecraft.world.phys.Vec3 origin) {
+        var selection = new Selection(kind, endpoint, origin);
         SELECTIONS.put(player.getUUID(), selection);
         WirePreviewNetwork.send(player, selection);
     }

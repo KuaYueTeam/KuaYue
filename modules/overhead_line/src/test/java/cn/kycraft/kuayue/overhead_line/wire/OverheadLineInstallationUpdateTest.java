@@ -96,7 +96,8 @@ class OverheadLineInstallationUpdateTest {
         var cleanLegacy = OverheadLineSavedData.load(legacyData.save(new CompoundTag(), null), null);
         var legacyReplacement = new OverheadLineConnection(legacyFrom, legacyTo, OVERHEAD_LINE_WIRE);
         assertFalse(cleanLegacy.replaceInstallations(List.of(legacyReplacement)));
-        assertFalse(cleanLegacy.isDirty());
+        assertTrue(cleanLegacy.isDirty());
+        assertEquals(0, cleanLegacy.connections(Level.OVERWORLD).count());
 
         var unreadableTag = new CompoundTag();
         unreadableTag.putInt("schema_version", 99);

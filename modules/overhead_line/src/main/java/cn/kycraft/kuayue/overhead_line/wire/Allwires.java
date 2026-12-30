@@ -59,19 +59,19 @@ public abstract class Allwires extends Item {
         if (!canInstall(used)) return InteractionResult.FAIL;
 
         if (level instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player) {
-            var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind,
-                    kind == OverheadLineWireKind.STEEL_STRING ? context.getClickLocation() : player.getEyePosition());
+            var origin = kind == OverheadLineWireKind.STEEL_STRING ? context.getClickLocation() : player.getEyePosition();
+            var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind, origin);
             if (candidates.isEmpty()) {
                 showMessage(player, "missing_anchor");
                 return InteractionResult.FAIL;
             }
-            selectEndpoint(serverLevel, player, candidates, straight(used), used);
+            selectEndpoint(serverLevel, player, candidates, straight(used), used, origin);
         }
         return InteractionResult.sidedSuccess(level.isClientSide());
     }
 
     private void selectEndpoint(ServerLevel level, ServerPlayer player, List<OverheadLineEndpoint> candidates,
-                                boolean straight, ItemStack used) {
+                                boolean straight, ItemStack used, net.minecraft.world.phys.Vec3 origin) {
         var data = OverheadLineSavedData.STORAGE.get(level.dimension());
         if (!data.isReadable()) {
             WireSelectionService.clear(player);
@@ -87,7 +87,7 @@ public abstract class Allwires extends Item {
             boolean exclusive = kind.usesElectronicSlots()
                     && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos());
             current = OverheadLineAnchors.retainOrAvailable(null, candidates, kind, data, exclusive);
-            WireSelectionService.select(player, kind, current);
+            WireSelectionService.select(player, kind, current, origin);
             showMessage(player, "first_selected", current.blockPos().toString(), String.valueOf(current.bone()));
             return;
         }
@@ -104,7 +104,7 @@ public abstract class Allwires extends Item {
         }
 
         var firstCandidates = OverheadLineAnchors.installationCandidates(level, first.blockPos(), kind,
-                player.getEyePosition());
+                selection.origin());
         if (firstCandidates.isEmpty()) {
             WireSelectionService.clear(player);
             showMessage(player, "first_invalid");

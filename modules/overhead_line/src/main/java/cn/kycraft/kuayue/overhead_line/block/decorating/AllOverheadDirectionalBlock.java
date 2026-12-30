@@ -73,7 +73,7 @@ public final class AllOverheadDirectionalBlock {
     }
 
     static int readConnectionMax(String id, @Nullable JsonObject params) {
-        if (params == null || !params.has("connection_max")) return Integer.MAX_VALUE;
+        if (params == null || !params.has("connection_max")) return 0;
         JsonElement value = params.get("connection_max");
         if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
             try {

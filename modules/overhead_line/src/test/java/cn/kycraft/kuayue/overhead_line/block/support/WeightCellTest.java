@@ -15,6 +15,12 @@ class WeightCellTest {
     private final Vec3 left = new Vec3(-2, .5, .5);
     private final Vec3 right = new Vec3(2, .5, .5);
 
+    @Test void delayedCleanupRechecksSharedAndRestoredOwners() {
+        assertFalse(WeightCell.orphaned(List.of(far), () -> fail("another owner already published")));
+        assertFalse(WeightCell.orphaned(List.of(), () -> true));
+        assertTrue(WeightCell.orphaned(List.of(), () -> false));
+    }
+
     @Test void sharedCellSelectsNearestAssemblyFromEitherSide() {
         assertEquals(near.owner(), WeightCell.miningOwner(List.of(far, near), left, right));
         assertEquals(far.owner(), WeightCell.miningOwner(List.of(near, far), right, left));

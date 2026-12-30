@@ -188,12 +188,22 @@ public final class OverheadLineSavedData extends SavedData {
             if (!(tag.get("connections") instanceof ListTag list)) {
                 throw new IllegalArgumentException("missing connections list");
             }
+            int discarded = 0;
             for (Tag item : list) {
                 if (!(item instanceof CompoundTag entry)) throw new IllegalArgumentException("invalid connection record");
+                if (version >= INSTALLED_VERSION) requireType(entry, "installed", Tag.TAG_BYTE);
+                if (version < INSTALLED_VERSION || !entry.getBoolean("installed")) {
+                    discarded++;
+                    continue;
+                }
                 var stored = readStoredConnection(entry, version, registries);
                 data.connections.putIfAbsent(ConnectionKey.of(stored.connection()), stored);
             }
-        } catch (IllegalArgumentException error) {
+            if (discarded > 0) {
+                LOGGER.warn("Removed {} unsupported legacy overhead connections", discarded);
+                data.setDirty();
+            }
+        } catch (RuntimeException error) {
             LOGGER.error("Unable to load overhead line data. Editing this dimension's connections is disabled.", error);
             data.connections.clear();
             data.unreadableData = tag.copy();
@@ -257,15 +267,9 @@ public final class OverheadLineSavedData extends SavedData {
 
     private static OverheadLineConnection readConnection(CompoundTag entry, int version) {
         var kind = OverheadLineWireKind.byId(entry.getString("wire"));
-        boolean installed = false;
-        if (version >= INSTALLED_VERSION) {
-            requireType(entry, "installed", Tag.TAG_BYTE);
-            installed = entry.getBoolean("installed");
-        }
-        var from = readEndpoint(entry, "from", installed);
-        var to = readEndpoint(entry, "to", installed);
+        var from = readEndpoint(entry, "from");
+        var to = readEndpoint(entry, "to");
         if (from.blockPos().equals(to.blockPos())) throw new IllegalArgumentException("connection to the same support");
-        if (!installed) return new OverheadLineConnection(from, to, kind);
 
         var material = OverheadLineMaterial.byId(entry.getString("material"));
         // Existing steel_string installations used the messenger preset. Migrate them to the
@@ -296,13 +300,9 @@ public final class OverheadLineSavedData extends SavedData {
                 new Installation(entry.getDouble("primary_length"), entry.getDouble("contact_length"), droppers));
     }
 
-    private static OverheadLineEndpoint readEndpoint(CompoundTag entry, String prefix, boolean installed) {
+    private static OverheadLineEndpoint readEndpoint(CompoundTag entry, String prefix) {
         requireType(entry, prefix + "_pos", Tag.TAG_LONG);
         var pos = BlockPos.of(entry.getLong(prefix + "_pos"));
-        if (!installed) {
-            requireType(entry, prefix + "_index", Tag.TAG_INT);
-            return new OverheadLineEndpoint(Level.OVERWORLD, pos, entry.getInt(prefix + "_index"));
-        }
         requireType(entry, prefix + "_bone", Tag.TAG_STRING);
         String contactKey = prefix + "_contact_bone";
         String contact = null;
