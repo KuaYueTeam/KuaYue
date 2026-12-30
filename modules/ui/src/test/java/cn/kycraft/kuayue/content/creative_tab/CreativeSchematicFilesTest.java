@@ -5,6 +5,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.io.ByteArrayInputStream;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -121,5 +122,20 @@ class CreativeSchematicFilesTest {
         Path outside = tempDir.getParent().resolve("outside.nbt").normalize();
         assertFalse(CreativeSchematicFiles.writeIfNeeded(base, outside, BLUEPRINT));
         assertFalse(Files.exists(outside));
+    }
+
+    @Test
+    void readBoundedAcceptsExactLimitAndRejectsLargerInput() throws Exception {
+        byte[] exact = "12345678".getBytes(StandardCharsets.UTF_8);
+        assertArrayEquals(
+                exact,
+                CreativeSchematicFiles.readBounded(new ByteArrayInputStream(exact), exact.length)
+        );
+        assertEquals(
+                0,
+                CreativeSchematicFiles.readBounded(new ByteArrayInputStream(new byte[0]), 0).length
+        );
+        assertNull(CreativeSchematicFiles.readBounded(new ByteArrayInputStream(exact), exact.length - 1));
+        assertNull(CreativeSchematicFiles.readBounded(new ByteArrayInputStream(new byte[9]), 8));
     }
 }

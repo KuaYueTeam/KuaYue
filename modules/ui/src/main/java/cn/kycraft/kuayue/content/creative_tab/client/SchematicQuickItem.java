@@ -5,6 +5,7 @@ import cn.kycraft.kuayue.content.creative_tab.CreativeTabNetwork;
 import cn.kycraft.kuayue.content.creative_tab.KuayueCreativeTab.Page;
 import com.simibubi.create.foundation.utility.CreatePaths;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.network.PacketDistributor;
@@ -182,7 +183,8 @@ final class SchematicQuickItem {
                     blueprint
             );
             if (fileName != null) {
-                writeClientFile(fileName, blueprint);
+                writeClientFile(key, stack, fileName, blueprint);
+                return;
             }
         }
         STACKS.put(key, stack.copy());
@@ -225,13 +227,27 @@ final class SchematicQuickItem {
         }
     }
 
-    private static void writeClientFile(String fileName, byte[] bytes) {
+    private static void writeClientFile(Key key, ItemStack stack, String fileName, byte[] bytes) {
         Path clientBase = CreatePaths.SCHEMATICS_DIR.toAbsolutePath().normalize();
-        CreativeSchematicFiles.writeIfNeeded(
+        boolean written = CreativeSchematicFiles.writeIfNeeded(
                 clientBase,
                 clientBase.resolve(fileName).normalize(),
                 bytes
         );
+        if (written) {
+            STACKS.put(key, stack.copy());
+            return;
+        }
+        // Do not cache the stack: the next click sends a new request so the server can
+        // resend the blueprint bytes and the client can retry writing the local preview file.
+        LOGGER.warn("Unable to write local quick schematic file {}; will retry on next request", fileName);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player != null) {
+            minecraft.player.displayClientMessage(
+                    Component.translatable("gui.kuayue.creative_tab.quick_schematic_write_failed"),
+                    false
+            );
+        }
     }
 
     private static String localFileHash(String fileName) {

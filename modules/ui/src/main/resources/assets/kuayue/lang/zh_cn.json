@@ -28,6 +28,7 @@
   "gui.kuayue.creative_tab.next_page": "下一页",
   "gui.kuayue.creative_tab.switch_blueprint": "切换蓝图",
   "gui.kuayue.creative_tab.quick_acquire": "点击获取该载具的蓝图物品",
+  "gui.kuayue.creative_tab.quick_schematic_write_failed": "无法写入本地蓝图预览文件，请再次点击快捷槽重试",
   "gui.kuayue.creative_tab.catalog": "目录",
   "gui.kuayue.creative_tab.open_catalog.tooltip": "打开车包目录",
   "gui.kuayue.creative_tab.search_placeholder": "搜索车型...",

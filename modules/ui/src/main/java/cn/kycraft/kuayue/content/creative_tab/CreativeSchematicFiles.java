@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -196,6 +197,35 @@ public final class CreativeSchematicFiles {
         } catch (IOException | RuntimeException failure) {
             LOGGER.warn("Unable to write quick schematic file {}", target, failure);
             return false;
+        }
+    }
+
+    /**
+     * Reads at most {@code maxBytes} bytes from {@code input} without ever buffering more than
+     * {@code maxBytes + 1} bytes in memory. Used to bound compressed blueprint input before
+     * handing it to the NBT decompressor.
+     *
+     * @param input    stream to read and close
+     * @param maxBytes maximum accepted byte count
+     * @return the read bytes, or {@code null} when the stream contains more than
+     *         {@code maxBytes} bytes
+     * @throws IOException when reading fails
+     */
+    @Nullable
+    public static byte[] readBounded(InputStream input, int maxBytes) throws IOException {
+        Objects.requireNonNull(input, "input");
+        if (maxBytes < 0) {
+            throw new IllegalArgumentException("maxBytes must not be negative");
+        }
+        byte[] bytes = input.readNBytes(maxBytes + 1);
+        return bytes.length > maxBytes ? null : bytes;
+    }
+
+    /** Reads at most {@code maxBytes} bytes from {@code input}, closing it when done. */
+    @Nullable
+    public static byte[] readBoundedAndClose(InputStream input, int maxBytes) throws IOException {
+        try (InputStream stream = input) {
+            return readBounded(stream, maxBytes);
         }
     }
 

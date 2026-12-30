@@ -28,6 +28,7 @@
   "gui.kuayue.creative_tab.next_page": "Next page",
   "gui.kuayue.creative_tab.switch_blueprint": "Switch blueprint",
   "gui.kuayue.creative_tab.quick_acquire": "Click to take this parcel's schematic",
+  "gui.kuayue.creative_tab.quick_schematic_write_failed": "Unable to write the local schematic preview file; click the quick slot again to retry",
   "gui.kuayue.creative_tab.catalog": "Catalog",
   "gui.kuayue.creative_tab.open_catalog.tooltip": "Open train pack catalog",
   "gui.kuayue.creative_tab.search_placeholder": "Search models...",

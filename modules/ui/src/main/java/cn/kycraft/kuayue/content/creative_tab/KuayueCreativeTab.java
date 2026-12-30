@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -82,6 +83,10 @@ public class KuayueCreativeTab extends CreativeModeTab {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(KuayueCreativeTab.class);
     private static final String SCHEMATIC_EXTENSION = ".nbt";
+    /** Maximum compressed blueprint size accepted from a pack snapshot. */
+    private static final int MAX_COMPRESSED_BLUEPRINT_BYTES = 512 * 1024;
+    /** Number of decoded schematic blueprints retained per page. */
+    private static final int PAGE_BLUEPRINT_CACHE_SIZE = 4;
 
     @Nullable
     private final List<PackBinding> packBindings;
@@ -284,43 +289,76 @@ public class KuayueCreativeTab extends CreativeModeTab {
         return Collections.unmodifiableMap(blueprints);
     }
 
-    private static Map<String, BlueprintData> loadBlueprintDataFromRoots(
+    private record BlueprintScope(
+            String packName,
+            String directory,
+            List<PackResourceSnapshotter.CapturedRoot> roots
+    ) {
+        boolean matches(String logicalPath) {
+            return logicalPath.startsWith(directory + "/")
+                    && logicalPath.endsWith(SCHEMATIC_EXTENSION);
+        }
+
+        String relativePath(String logicalPath) {
+            return logicalPath.substring(directory.length() + 1);
+        }
+
+        String logicalPath(String relativePath) {
+            return directory + "/" + relativePath;
+        }
+    }
+
+    @Nullable
+    private static BlueprintScope resolveBlueprintScope(
             String packName,
             String blueprintPath,
             @Nullable String parcelId
     ) {
         StartupPackSnapshot snapshot = KuaYuePackBootstrap.snapshot().orElse(null);
         if (snapshot == null) {
-            return Map.of();
+            return null;
         }
         if (isPackExcluded(packName)) {
-            return Map.of();
+            return null;
         }
         StartupPackSnapshot.ManagedPackRoot pack = snapshot.resourceRoot(packName);
         if (pack == null) {
-            return Map.of();
+            return null;
         }
         String directory = normalizeBlueprintDirectory(blueprintPath);
         if (directory.isEmpty()) {
-            return Map.of();
+            return null;
         }
-
-        String prefix = directory + "/";
-        Map<String, BlueprintData> blueprints = new LinkedHashMap<>();
+        List<PackResourceSnapshotter.CapturedRoot> roots = new ArrayList<>();
         for (PackResourceSnapshotter.CapturedRoot root : pack.capture().roots()) {
             if (parcelId != null && !parcelId.equals(root.parcelId())) {
                 continue;
             }
+            roots.add(root);
+        }
+        return new BlueprintScope(packName, directory, List.copyOf(roots));
+    }
+
+    private static Map<String, BlueprintData> loadBlueprintDataFromRoots(
+            String packName,
+            String blueprintPath,
+            @Nullable String parcelId
+    ) {
+        BlueprintScope scope = resolveBlueprintScope(packName, blueprintPath, parcelId);
+        if (scope == null) {
+            return Map.of();
+        }
+        Map<String, BlueprintData> blueprints = new LinkedHashMap<>();
+        for (PackResourceSnapshotter.CapturedRoot root : scope.roots()) {
             try (ResourceSnapshot resources = root.source().capture()) {
                 for (ResourceSnapshot.LocatedResourceFile file : resources.files()) {
                     String logicalPath = file.descriptor().logicalPath();
-                    if (!logicalPath.startsWith(prefix)
-                            || !logicalPath.endsWith(SCHEMATIC_EXTENSION)) {
+                    if (!scope.matches(logicalPath)) {
                         continue;
                     }
                     BlueprintData blueprint = readBlueprint(file);
                     if (blueprint != null) {
-                        blueprints.put(logicalPath.substring(prefix.length()), blueprint);
+                        blueprints.put(scope.relativePath(logicalPath), blueprint);
                     }
                 }
             } catch (IOException failure) {
@@ -328,7 +366,7 @@ public class KuayueCreativeTab extends CreativeModeTab {
                         "Unable to capture pack {} root {} while scanning blueprints under {}",
                         packName,
                         root.rootId(),
-                        directory,
+                        scope.directory(),
                         failure
                 );
             }
@@ -336,9 +374,86 @@ public class KuayueCreativeTab extends CreativeModeTab {
         return Collections.unmodifiableMap(blueprints);
     }
 
+    private static List<String> loadBlueprintPathsFromRoots(
+            String packName,
+            String blueprintPath,
+            @Nullable String parcelId
+    ) {
+        BlueprintScope scope = resolveBlueprintScope(packName, blueprintPath, parcelId);
+        if (scope == null) {
+            return List.of();
+        }
+        LinkedHashSet<String> paths = new LinkedHashSet<>();
+        for (PackResourceSnapshotter.CapturedRoot root : scope.roots()) {
+            try (ResourceSnapshot resources = root.source().capture()) {
+                for (ResourceSnapshot.LocatedResourceFile file : resources.files()) {
+                    String logicalPath = file.descriptor().logicalPath();
+                    if (scope.matches(logicalPath)) {
+                        paths.add(scope.relativePath(logicalPath));
+                    }
+                }
+            } catch (IOException failure) {
+                LOGGER.warn(
+                        "Unable to capture pack {} root {} while scanning blueprints under {}",
+                        packName,
+                        root.rootId(),
+                        scope.directory(),
+                        failure
+                );
+            }
+        }
+        return List.copyOf(paths);
+    }
+
+    @Nullable
+    private static BlueprintData readBlueprintFromRoots(
+            String packName,
+            String blueprintPath,
+            @Nullable String parcelId,
+            String relativePath
+    ) {
+        BlueprintScope scope = resolveBlueprintScope(packName, blueprintPath, parcelId);
+        if (scope == null) {
+            return null;
+        }
+        String logicalPath = scope.logicalPath(relativePath);
+        BlueprintData found = null;
+        for (PackResourceSnapshotter.CapturedRoot root : scope.roots()) {
+            try (ResourceSnapshot resources = root.source().capture()) {
+                for (ResourceSnapshot.LocatedResourceFile file : resources.files()) {
+                    if (!logicalPath.equals(file.descriptor().logicalPath())) {
+                        continue;
+                    }
+                    BlueprintData blueprint = readBlueprint(file);
+                    if (blueprint != null) {
+                        found = blueprint;
+                    }
+                }
+            } catch (IOException failure) {
+                LOGGER.warn(
+                        "Unable to capture pack {} root {} while reading blueprint {}",
+                        packName,
+                        root.rootId(),
+                        logicalPath,
+                        failure
+                );
+            }
+        }
+        return found;
+    }
+
+    @Nullable
     private static BlueprintData readBlueprint(ResourceSnapshot.LocatedResourceFile file) {
         try (InputStream input = file.open()) {
-            byte[] nbt = input.readAllBytes();
+            byte[] nbt = CreativeSchematicFiles.readBounded(input, MAX_COMPRESSED_BLUEPRINT_BYTES);
+            if (nbt == null) {
+                LOGGER.warn(
+                        "Skipping schematic blueprint {}: compressed size exceeds {} bytes",
+                        file.descriptor().logicalPath(),
+                        MAX_COMPRESSED_BLUEPRINT_BYTES
+                );
+                return null;
+            }
             CompoundTag root = NbtIo.readCompressed(
                     new ByteArrayInputStream(nbt),
                     NbtAccounter.create(SchematicModelData.MAX_NBT_BYTES)
@@ -466,12 +581,15 @@ public class KuayueCreativeTab extends CreativeModeTab {
         @Nullable
         private final String descriptionKey;
         private final String blueprintPath;
-        @Nullable
-        private volatile Map<String, BlueprintData> blueprints;
+        private final Map<String, BlueprintData> blueprintCache =
+                new LinkedHashMap<>(PAGE_BLUEPRINT_CACHE_SIZE, 0.75f, true) {
+                    @Override
+                    protected boolean removeEldestEntry(Map.Entry<String, BlueprintData> eldest) {
+                        return size() > PAGE_BLUEPRINT_CACHE_SIZE;
+                    }
+                };
         @Nullable
         private volatile List<String> schematicPaths;
-        @Nullable
-        private volatile Map<String, StructureTemplate> schematics;
         @Nullable
         private volatile List<ItemStack> items;
 
@@ -515,49 +633,48 @@ public class KuayueCreativeTab extends CreativeModeTab {
             return blueprintPath;
         }
 
-        private Map<String, BlueprintData> blueprintData() {
-            Map<String, BlueprintData> cached = blueprints;
-            if (cached == null) {
-                synchronized (this) {
-                    cached = blueprints;
-                    if (cached == null) {
-                        cached = loadBlueprintDataFromRoots(packId, blueprintPath, parcelId);
-                        blueprints = cached;
-                    }
+        @Nullable
+        private BlueprintData blueprintData(String relativePath) {
+            if (relativePath == null) {
+                return null;
+            }
+            synchronized (blueprintCache) {
+                BlueprintData cached = blueprintCache.get(relativePath);
+                if (cached != null) {
+                    return cached;
                 }
             }
-            return cached;
+            BlueprintData loaded = readBlueprintFromRoots(packId, blueprintPath, parcelId, relativePath);
+            if (loaded == null) {
+                return null;
+            }
+            synchronized (blueprintCache) {
+                blueprintCache.put(relativePath, loaded);
+            }
+            return loaded;
         }
 
         /**
-         * Returns every schematic blueprint found below this page's parcel root, loaded lazily
-         * on first access.
+         * Returns every schematic blueprint found below this page's parcel root, decoding
+         * blueprints on demand and retaining only a bounded number of decoded copies.
          *
          * @return an unmodifiable map of relative blueprint path to decoded schematic, or an
          *         empty map when no readable blueprints exist
          * @see #loadSchematics(String, String, String)
          */
         public Map<String, StructureTemplate> getSchematics() {
-            Map<String, StructureTemplate> cached = schematics;
-            if (cached == null) {
-                synchronized (this) {
-                    cached = schematics;
-                    if (cached == null) {
-                        Map<String, BlueprintData> data = blueprintData();
-                        if (data.isEmpty()) {
-                            cached = Map.of();
-                        } else {
-                            Map<String, StructureTemplate> loaded = new LinkedHashMap<>();
-                            for (Map.Entry<String, BlueprintData> entry : data.entrySet()) {
-                                loaded.put(entry.getKey(), entry.getValue().template());
-                            }
-                            cached = Collections.unmodifiableMap(loaded);
-                        }
-                        schematics = cached;
-                    }
+            List<String> paths = getSchematicPaths();
+            if (paths.isEmpty()) {
+                return Map.of();
+            }
+            Map<String, StructureTemplate> loaded = new LinkedHashMap<>();
+            for (String path : paths) {
+                BlueprintData data = blueprintData(path);
+                if (data != null) {
+                    loaded.put(path, data.template());
                 }
             }
-            return cached;
+            return Collections.unmodifiableMap(loaded);
         }
 
         /**
@@ -574,7 +691,9 @@ public class KuayueCreativeTab extends CreativeModeTab {
                 synchronized (this) {
                     cached = schematicPaths;
                     if (cached == null) {
-                        List<String> paths = new ArrayList<>(blueprintData().keySet());
+                        List<String> paths = new ArrayList<>(
+                                loadBlueprintPathsFromRoots(packId, blueprintPath, parcelId)
+                        );
                         paths.sort(Comparator.naturalOrder());
                         cached = Collections.unmodifiableList(paths);
                         schematicPaths = cached;
@@ -592,7 +711,7 @@ public class KuayueCreativeTab extends CreativeModeTab {
          * @return the decoded schematic, or an empty optional when the path is unknown
          */
         public Optional<StructureTemplate> getSchematic(String relativePath) {
-            BlueprintData data = blueprintData().get(relativePath);
+            BlueprintData data = blueprintData(relativePath);
             return data == null ? Optional.empty() : Optional.of(data.template());
         }
 
@@ -606,7 +725,7 @@ public class KuayueCreativeTab extends CreativeModeTab {
          *         unknown
          */
         public Optional<byte[]> getSchematicBytes(String relativePath) {
-            BlueprintData data = blueprintData().get(relativePath);
+            BlueprintData data = blueprintData(relativePath);
             return data == null ? Optional.empty() : Optional.of(data.nbt().clone());
         }
 

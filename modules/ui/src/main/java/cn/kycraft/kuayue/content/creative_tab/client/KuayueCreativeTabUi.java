@@ -92,7 +92,6 @@ public final class KuayueCreativeTabUi {
     /** Inner item position of the first hotbar slot, relative to the main panel origin. */
     public static final int HOTBAR_SLOT_Y = 112;
 
-    public static final int ITEMS_TOP = 17;
     /** Scrollbar X relative to the main panel origin. */
     public static final int SCROLLBAR_X = 175;
     public static final int SCROLLBAR_Y = 18;
@@ -147,6 +146,7 @@ public final class KuayueCreativeTabUi {
     private static final int SEARCH_TEXT_Y = 6;
     private static final int SEARCH_TEXT_WIDTH = 84;
     private static final int MAX_QUERY_LENGTH = 64;
+    private static final int PENDING_QUICK_CLICK_TIMEOUT_TICKS = 100;
 
     // Favorite shortcut buttons in the catalog's left sidebar (full-texture coordinates).
     private static final int FAVORITE_SLOT_X = 13;
@@ -379,16 +379,26 @@ public final class KuayueCreativeTabUi {
 
     private void applyPendingQuickClick() {
         PendingQuickClick pending = pendingQuickClick;
-        if (pending == null || disposed || state.kuayueos$catalogView()) {
+        if (pending == null) {
+            return;
+        }
+        if (disposed || state.kuayueos$catalogView() || pending.isExpired()) {
+            pendingQuickClick = null;
             return;
         }
         SchematicQuickItem item = quickItem;
-        if (item == null || !item.matches(pending.key())) {
+        if (item == null || !item.matches(pending.key()) || menu == null) {
             pendingQuickClick = null;
             return;
         }
         ItemStack reference = item.cachedStack();
         if (reference == null || reference.isEmpty()) {
+            return;
+        }
+        // Only replay the click when the cursor is still what the player had when clicking;
+        // otherwise the delayed response would alter an item picked up in the meantime.
+        if (!ItemStack.matches(menu.getCarried(), pending.expectedCarried())) {
+            pendingQuickClick = null;
             return;
         }
         pendingQuickClick = null;
@@ -718,7 +728,13 @@ public final class KuayueCreativeTabUi {
             quickItem.request();
             SchematicQuickItem.Key key = quickItem.key();
             if (key != null) {
-                pendingQuickClick = new PendingQuickClick(key, button, shift);
+                pendingQuickClick = new PendingQuickClick(
+                        key,
+                        button,
+                        shift,
+                        menu.getCarried().copy(),
+                        currentTick() + PENDING_QUICK_CLICK_TIMEOUT_TICKS
+                );
             }
             return;
         }
@@ -732,7 +748,7 @@ public final class KuayueCreativeTabUi {
         ItemStack carried = menu.getCarried();
         if (button == 2) {
             if (carried.isEmpty()) {
-                menu.setCarried(reference.copyWithCount(reference.getMaxStackSize()));
+                setCreativeCarried(reference.copyWithCount(reference.getMaxStackSize()));
             }
             return;
         }
@@ -740,22 +756,26 @@ public final class KuayueCreativeTabUi {
             return;
         }
         if (!carried.isEmpty() && ItemStack.isSameItemSameComponents(carried, reference)) {
+            ItemStack updated = carried.copy();
             if (button == 0) {
                 if (shift) {
-                    carried.setCount(carried.getMaxStackSize());
-                } else if (carried.getCount() < carried.getMaxStackSize()) {
-                    carried.grow(1);
+                    updated.setCount(updated.getMaxStackSize());
+                } else if (updated.getCount() < updated.getMaxStackSize()) {
+                    updated.grow(1);
                 }
             } else {
-                carried.shrink(1);
+                updated.shrink(1);
             }
+            setCreativeCarried(updated);
         } else if (carried.isEmpty()) {
             int count = shift ? reference.getMaxStackSize() : reference.getCount();
-            menu.setCarried(reference.copyWithCount(count));
+            setCreativeCarried(reference.copyWithCount(count));
         } else if (button == 0) {
-            menu.setCarried(ItemStack.EMPTY);
+            setCreativeCarried(ItemStack.EMPTY);
         } else {
-            carried.shrink(1);
+            ItemStack updated = carried.copy();
+            updated.shrink(1);
+            setCreativeCarried(updated);
         }
     }
 
@@ -817,29 +837,62 @@ public final class KuayueCreativeTabUi {
         boolean shift = Screen.hasShiftDown();
         ItemStack carried = menu.getCarried();
         if (!carried.isEmpty() && ItemStack.isSameItemSameComponents(carried, picked)) {
+            ItemStack updated = carried.copy();
             if (shift) {
-                carried.setCount(carried.getMaxStackSize());
-            } else if (carried.getCount() < carried.getMaxStackSize()) {
-                carried.grow(1);
+                updated.setCount(updated.getMaxStackSize());
+            } else if (updated.getCount() < updated.getMaxStackSize()) {
+                updated.grow(1);
             }
+            setCreativeCarried(updated);
             return;
         }
         ItemStack given = picked.copy();
         if (shift) {
             given.setCount(given.getMaxStackSize());
         }
-        menu.setCarried(given);
+        setCreativeCarried(given);
     }
 
     /**
-     * Discards the item on the carried stack when the player clicks empty blueprint preview
-     * space, without dropping an item entity into the world.
+     * Drops the item on the carried stack when the player clicks empty blueprint preview space.
+     * This follows the vanilla creative inventory outside-click path: the client drops the stack
+     * and sends the creative slot drop packet to the server so both sides stay in sync.
      */
     private void handlePreviewBlankClick(int button) {
         if (menu == null || button != 0 || menu.getCarried().isEmpty()) {
             return;
         }
-        menu.setCarried(ItemStack.EMPTY);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player == null || minecraft.gameMode == null) {
+            return;
+        }
+        ItemStack carried = menu.getCarried();
+        minecraft.player.drop(carried, true);
+        minecraft.gameMode.handleCreativeModeItemDrop(carried);
+        setCreativeCarried(ItemStack.EMPTY);
+    }
+
+    /**
+     * Updates the creative inventory cursor stack through the player's {@code inventoryMenu},
+     * the same menu vanilla creative picker slots use. Cursor mutations stay client-side like
+     * vanilla's creative item picker, and are committed to the server through the normal
+     * vanilla creative slot packet when the stack is placed into an inventory slot or dropped.
+     */
+    private void setCreativeCarried(ItemStack stack) {
+        if (menu == null) {
+            return;
+        }
+        ItemStack carried = stack == null ? ItemStack.EMPTY : stack;
+        menu.setCarried(carried);
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.player != null) {
+            minecraft.player.inventoryMenu.broadcastChanges();
+        }
+    }
+
+    private static int currentTick() {
+        Minecraft minecraft = Minecraft.getInstance();
+        return minecraft.player == null ? 0 : minecraft.player.tickCount;
     }
 
     private void expandInitialSection() {
@@ -1960,7 +2013,16 @@ public final class KuayueCreativeTabUi {
     private record FavoriteTarget(int sectionIndex, int pageIndex, Page page) {
     }
 
-    private record PendingQuickClick(SchematicQuickItem.Key key, int button, boolean shift) {
+    private record PendingQuickClick(
+            SchematicQuickItem.Key key,
+            int button,
+            boolean shift,
+            ItemStack expectedCarried,
+            int expiresAtTick
+    ) {
+        private boolean isExpired() {
+            return currentTick() > expiresAtTick;
+        }
     }
 
     private record Rect(int x, int y, int width, int height) {

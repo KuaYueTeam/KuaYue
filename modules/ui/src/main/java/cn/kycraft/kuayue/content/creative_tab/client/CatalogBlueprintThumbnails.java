@@ -22,8 +22,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nullable;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -45,8 +45,20 @@ final class CatalogBlueprintThumbnails {
     private static final float PREVIEW_YAW = -.55f;
     private static final float PREVIEW_PITCH = .25f;
 
-    private final Map<Page, Thumbnail> thumbnails = new HashMap<>();
-    private final Set<Page> failed = new HashSet<>();
+    private static final int MAX_CACHED_THUMBNAILS = 16;
+    private static final int MAX_FAILED_PAGES = 256;
+
+    private final Map<Page, Thumbnail> thumbnails = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Page, Thumbnail> eldest) {
+            if (size() > MAX_CACHED_THUMBNAILS) {
+                release(eldest.getValue());
+                return true;
+            }
+            return false;
+        }
+    };
+    private final Set<Page> failed = new LinkedHashSet<>();
     @Nullable
     private Level boundLevel;
 
@@ -69,7 +81,7 @@ final class CatalogBlueprintThumbnails {
         }
         if (level != boundLevel) {
             boundLevel = level;
-            failed.clear();
+            releaseAll();
         }
         if (failed.contains(page)) {
             return false;
@@ -101,7 +113,7 @@ final class CatalogBlueprintThumbnails {
                         page.getParcelId(),
                         preview.failure()
                 );
-                failed.add(page);
+                markFailed(page);
                 release(thumbnail);
                 thumbnails.remove(page);
                 return false;
@@ -116,19 +128,34 @@ final class CatalogBlueprintThumbnails {
 
     /** Releases every preview and its offscreen framebuffer. */
     void dispose() {
+        releaseAll();
+        boundLevel = null;
+    }
+
+    private void releaseAll() {
         for (Thumbnail thumbnail : thumbnails.values()) {
             release(thumbnail);
         }
         thumbnails.clear();
         failed.clear();
-        boundLevel = null;
+    }
+
+    private void markFailed(Page page) {
+        if (failed.size() >= MAX_FAILED_PAGES && !failed.contains(page)) {
+            var iterator = failed.iterator();
+            if (iterator.hasNext()) {
+                iterator.next();
+                iterator.remove();
+            }
+        }
+        failed.add(page);
     }
 
     @Nullable
     private Thumbnail create(Page page, Level level) {
         StructureTemplate template = page.getPrimarySchematic().orElse(null);
         if (template == null) {
-            failed.add(page);
+            markFailed(page);
             return null;
         }
         try {
@@ -162,7 +189,7 @@ final class CatalogBlueprintThumbnails {
                     page.getParcelId(),
                     failure
             );
-            failed.add(page);
+            markFailed(page);
             return null;
         }
     }
