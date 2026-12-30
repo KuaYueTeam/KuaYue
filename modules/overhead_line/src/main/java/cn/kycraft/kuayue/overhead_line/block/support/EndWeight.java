@@ -272,7 +272,17 @@ public final class EndWeight {
                 Math.abs(be.getBlockPos().getZ()-event.getPos().getZ())<=4) schedule(be);
     }
     @SubscribeEvent
-    public static void loaded(net.neoforged.neoforge.event.level.ChunkEvent.Load event) { chunks(event); }
+    public static void loaded(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
+        chunks(event);
+        if (event.getLevel() instanceof ServerLevel level
+                && event.getChunk() instanceof net.minecraft.world.level.chunk.LevelChunk chunk) {
+            WeightCell.recover(level, chunk);
+            for (var be : ACTIVE) if (be.getLevel() == level
+                    && new net.minecraft.world.level.ChunkPos(be.getBlockPos()).getChessboardDistance(chunk.getPos()) <= 1)
+                schedule(be);
+        }
+    }
+
     @SubscribeEvent
     public static void unloaded(net.neoforged.neoforge.event.level.ChunkEvent.Unload event) { chunks(event); }
     private static void chunks(net.neoforged.neoforge.event.level.ChunkEvent event) {
@@ -286,15 +296,21 @@ public final class EndWeight {
     public static boolean conflicts(net.minecraft.world.level.Level level,BlockPos pos,
                                     net.minecraft.world.level.block.state.BlockState state,
                                     OverheadModelPose.Adjustment edit) {
+        return conflicts(level, pos, state, edit, null);
+    }
+
+    public static boolean conflicts(net.minecraft.world.level.Level level,BlockPos pos,
+                                    net.minecraft.world.level.block.state.BlockState state,
+                                    OverheadModelPose.Adjustment edit, BlockPos ignoredBlock) {
         var pose=((ModelledOverheadSupportBlock)state.getBlock()).modelPose(state,edit);
         for (int i=0;i<2;i++) {
             double z=0;
             double top=outletHeight(i);
             if (WeightCell.conflicts(level,pos,pose.transformBounds(
-                    new AABB(.5,top-.19,z-.12,2.40,top+.19,z+.12)).move(pos))) return true;
+                    new AABB(.5,top-.19,z-.12,2.40,top+.19,z+.12)).move(pos),ignoredBlock)) return true;
             Vec3 p=pose.toWorld(pos,trayPoint(i));
             double r=equipment.diameter()/2;
-            if (WeightCell.conflicts(level,pos,new AABB(p.x-r,p.y,p.z-r,p.x+r,p.y+top,p.z+r))) return true;
+            if (WeightCell.conflicts(level,pos,new AABB(p.x-r,p.y,p.z-r,p.x+r,p.y+top,p.z+r),ignoredBlock)) return true;
         }
         return false;
     }
@@ -384,6 +400,7 @@ public final class EndWeight {
     }
 
     private transient boolean refreshPending;
+    private transient int retryDelay;
 
     /** Physical attachment identity on a support for one counterweight side. */
     record AnchorKey(int group, BlockPos pos, String bone) {}
@@ -419,7 +436,8 @@ public final class EndWeight {
         for (var link : lines) {
             if (!link.from().named() || !link.to().named()) continue;
             boolean single = WirePairs.contact(link);
-            boolean carries = group == 0 ? single : link.kind() == OverheadLineWireKind.OVERHEAD_LINE_WIRE;
+            boolean combined = link.from().contactBone() != null && link.to().contactBone() != null;
+            boolean carries = group == 0 ? single || combined : link.kind() == OverheadLineWireKind.OVERHEAD_LINE_WIRE;
             if (!carries) continue;
             var fromKey = key(group, link.from());
             var toKey = key(group, link.to());
@@ -427,7 +445,9 @@ public final class EndWeight {
             var b = lookup.resolve(link.to(), link.kind());
             boolean loaded = a != null && b != null && a.primary() != null && b.primary() != null
                     && !(group == 1 && (a.contactOnly() || b.contactOnly()));
-            Vec3 delta = loaded ? b.primary().subtract(a.primary()) : null;
+            boolean lower = group == 0 && combined;
+            if (lower && loaded) loaded = a.contact() != null && b.contact() != null;
+            Vec3 delta = !loaded ? null : lower ? b.contact().subtract(a.contact()) : b.primary().subtract(a.primary());
             int drops = 0;
             if (loaded && link.installation() != null) {
                 drops = OverheadLineAnchors.Span.between(a, b).restore(link.installation()).droppers().size();
@@ -547,8 +567,18 @@ public final class EndWeight {
                 if (!next.equals(link)) changes.put(link,new Replacement(link,next));
             }
         }
-        if (!changes.isEmpty()) {
-            OverheadLineSync.replaceAll(level,List.copyOf(changes.values()));
+        if (!changes.isEmpty() && !OverheadLineSync.replaceAll(level,List.copyOf(changes.values()))) {
+            var previous = GSON.fromJson(before, EndWeight.class);
+            config = previous.config;
+            System.arraycopy(previous.groups, 0, groups, 0, groups.length);
+            refreshPending = true;
+            if (retryDelay == 0) com.mojang.logging.LogUtils.getLogger().warn(
+                    "Cannot save counterweight lengths at {}, retrying", be.getBlockPos());
+            retryDelay = Math.clamp(retryDelay * 2, 20, 1200);
+            level.scheduleTick(be.getBlockPos(), be.getBlockState().getBlock(), retryDelay);
+            return;
+        } else {
+            retryDelay = 0;
         }
         WeightCell.publish(be,false);
         if (!before.equals(GSON.toJson(this))) {

@@ -5,6 +5,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -21,8 +22,8 @@ import java.util.UUID;
  */
 @EventBusSubscriber(modid = KuaYue.MODID)
 public final class WireSelectionService {
-    /** Binds the first click to its installation item, including the contact wire variant. */
-    public record Selection(Allwires item, OverheadLineEndpoint endpoint) {
+    /** Retains the exact wire variant and world-space aim used to rank the first anchor. */
+    public record Selection(Allwires item, OverheadLineEndpoint endpoint, Vec3 origin) {
         OverheadLineWireKind kind() { return item.kind(); }
     }
 
@@ -38,23 +39,33 @@ public final class WireSelectionService {
     public static synchronized @Nullable Selection requireItem(ServerPlayer player, Allwires item) {
         var selection = SELECTIONS.get(player.getUUID());
         if (selection != null && selection.item() != item) {
-            clear(player);
+            cancel(player);
             return null;
         }
         return selection;
     }
 
-    /** Retains the selected anchor on the server and echoes its physical wire kind to the client. */
+    /** Saves the original aim for revalidation and echoes the physical wire kind for preview. */
     public static synchronized void select(ServerPlayer player, Allwires item,
-                                           OverheadLineEndpoint endpoint) {
-        var selection = new Selection(item, endpoint);
+                                           OverheadLineEndpoint endpoint, Vec3 origin) {
+        var selection = new Selection(item, endpoint, origin);
         SELECTIONS.put(player.getUUID(), selection);
         WirePreviewNetwork.send(player, selection);
     }
 
+    /** Clears a selection without notifying the player; callers provide their own outcome message. */
     public static synchronized void clear(ServerPlayer player) {
         var removed = SELECTIONS.remove(player.getUUID());
         if (removed != null) WirePreviewNetwork.send(player, null);
+    }
+
+    /** Clears a selection and tells the player it was cancelled; silent when nothing was selected. */
+    public static synchronized boolean cancel(ServerPlayer player) {
+        var removed = SELECTIONS.remove(player.getUUID());
+        if (removed == null) return false;
+        WirePreviewNetwork.send(player, null);
+        Allwires.showMessage(player, "cancelled");
+        return true;
     }
 
     private static synchronized void forget(Player player) {
@@ -66,7 +77,11 @@ public final class WireSelectionService {
         if (!(event.getEntity() instanceof ServerPlayer player)) return;
         var selection = get(player);
         if (selection == null) return;
-        if (!player.isAlive() || !holdingItem(player, selection.item())) clear(player);
+        if (!player.isAlive()) {
+            clear(player);
+            return;
+        }
+        if (!holdingItem(player, selection.item())) cancel(player);
     }
 
     private static boolean holdingItem(Player player, Allwires item) {

@@ -49,14 +49,14 @@ public final class WeightGeometry {
         return new AABB(x/16,y/16,z/16,u/16,v/16,w/16);
     }
 
-    private static final java.util.Map<String,AABB> LOCAL = java.util.Map.ofEntries(
+    static final java.util.Map<String,AABB> LOCAL = java.util.Map.ofEntries(
         java.util.Map.entry("contact.geo.json", px(-33.0, -1.70709, -1.3, -5.25, 3.76294, 1.3)),
-        java.util.Map.entry("dark.bbmodel", px(1.27513, 0.0, -1.47487, 6.22487, 1.0625, 3.47487)),
+        java.util.Map.entry("dark.bbmodel", px(1.27513, 0.0, -1.47487, 6.22487, 1.2, 3.47487)),
         java.util.Map.entry("empty.geo.json", px(-10.4749, -3.0, -1.5, 8.0, 23.0, 1.5)),
         java.util.Map.entry("frame.bbmodel", px(-10.5, -29.5, -2.5, 8.0, 11.0, 1.75)),
         java.util.Map.entry("ground.geo.json", px(-8.31928, -0.3, -8.72468, 8.72889, 22.0, 8.52222)),
         java.util.Map.entry("left.bbmodel", px(-8.82843, -27.0, -1.82843, -3.17157, -26.0, 3.82843)),
-        java.util.Map.entry("light.bbmodel", px(1.27513, 0.0, -1.47487, 6.22487, 1.0625, 3.47487)),
+        java.util.Map.entry("light.bbmodel", px(1.27513, 0.0, -1.47487, 6.22487, 1.2, 3.47487)),
         java.util.Map.entry("messenger.geo.json", px(-33.0, 0.0, -1.3, 4.75, 19.7629, 1.3)),
         java.util.Map.entry("mount.geo.json", px(-8.69035, 0.30965, -1.5, 8.0, 23.0, 1.5)),
         java.util.Map.entry("right.bbmodel", px(0.92157, -27.0, -1.82843, 6.57843, -26.0, 3.82843)),

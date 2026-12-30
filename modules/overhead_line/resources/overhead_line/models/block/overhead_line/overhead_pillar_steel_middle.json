@@ -1068,5 +1068,11 @@
                 }
             ]
         }
-    ]
+    ],
+    "lattice": {
+        "version": 1,
+        "bones": [],
+        "bindings": [],
+        "emitters": []
+    }
 }

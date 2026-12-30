@@ -1,0 +1,14 @@
+{
+    "type": "create:compacting",
+    "ingredients": [
+        {
+            "item": "create:iron_sheet"
+        }
+    ],
+    "results": [
+        {
+            "item": "kuayue:steel_string",
+            "count": 2
+        }
+    ]
+}

@@ -728,7 +728,7 @@
         "model_middle": "kuayue:models/block/overhead_line/overhead_pillar_steel_middle.json",
         "model_bottom": "kuayue:models/block/overhead_line/overhead_pillar_steel_bottom.obj",
         "model_top": "kuayue:models/block/overhead_line/overhead_pillar_steel_top.json",
-        "directional": false
+        "directional": true
       },
       "item_properties": {
         "tab": "kuayue:power_grid"
@@ -857,6 +857,7 @@
       },
       "params": {
         "model": "kuayue:models/block/overhead_line/end_weight.geo.obj",
+        "model_yaw": 180,
         "model_boxes": [
           [
             0.4375,
@@ -884,7 +885,7 @@
           ]
         ],
         "model_offset": [
-          -0.4375,
+          0.25,
           -0.5,
           0
         ],

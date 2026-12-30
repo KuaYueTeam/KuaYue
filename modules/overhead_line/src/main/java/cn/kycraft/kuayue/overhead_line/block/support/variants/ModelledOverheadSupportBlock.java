@@ -21,7 +21,6 @@ import net.minecraft.server.level.ServerPlayer;
 import cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind;
 import net.minecraft.core.BlockPos;
 import cn.kycraft.kuayue.overhead_line.block.support.EndWeight;
-import cn.kycraft.kuayue.overhead_line.block.support.WeightCell;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.InteractionHand;
@@ -308,8 +307,13 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
         if (!eightDirections) {
             BlockState state = super.getStateForPlacement(context).setValue(DIAGONAL, false)
                     .setValue(MIRRORED, false);
-            if (EndWeight.MODEL.equals(model.getPath()) && EndWeight.conflicts(context.getLevel(),
-                    context.getClickedPos(), state, OverheadModelPose.Adjustment.IDENTITY)) return null;
+            if (EndWeight.MODEL.equals(model.getPath())) {
+                // A clicked support block must not reject the side face it is being placed against.
+                BlockPos ignoredBlock = context.replacingClickedOnBlock() ? null
+                        : context.getClickedPos().relative(context.getClickedFace().getOpposite());
+                if (EndWeight.conflicts(context.getLevel(), context.getClickedPos(), state,
+                        OverheadModelPose.Adjustment.IDENTITY, ignoredBlock)) return null;
+            }
             return state;
         }
         return withRotation(defaultBlockState(), OverheadSupportRotation.placementIndex(
@@ -349,8 +353,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        if (modelShapes != null && EndWeight.MODEL.equals(model.getPath()))
-            return WeightCell.shape(level, pos, false);
+        if (EndWeight.MODEL.equals(model.getPath())) return Shapes.block();
         if (OverheadSupportType.find(state) != null) return Shapes.block();
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         // Full-block supports retain their unit-cube interaction shape.
@@ -362,8 +365,7 @@ public final class ModelledOverheadSupportBlock extends NormalOverheadSupportBlo
 
     @Override
     protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        if (modelShapes != null && EndWeight.MODEL.equals(model.getPath()))
-            return WeightCell.shape(level, pos, true);
+        if (EndWeight.MODEL.equals(model.getPath())) return Shapes.block();
         if (OverheadSupportType.find(state) != null) return Shapes.block();
         if (modelShapes != null) return modelShapes[rotationIndex(state)];
         if (isDiagonal(state) && getTrussShape() != TrussShape.FULL_BLOCK) {

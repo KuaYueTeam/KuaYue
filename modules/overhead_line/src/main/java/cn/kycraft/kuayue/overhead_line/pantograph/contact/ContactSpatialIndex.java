@@ -17,10 +17,8 @@ import java.util.Set;
  *
  * <h2>Build and lookup</h2>
  * <p>The index is built lazily from {@link ContactWireSource#snapshot()} and only registers a
- * wire under the chunks covered by that wire's world AABB. A query looks up only the chunks the
- * bow can possibly touch, so it never walks the complete overhead-line connection list. Chunks
- * are never loaded: a wire whose AABB covers an unloaded chunk is not indexed and every chunk it
- * covers is marked pending, and a lookup into an unloaded chunk answers
+ * wire along its sample segments. Loading is checked independently at lookup time, so
+ * one unloaded chunk does not hide the rest of a span. An unloaded lookup answers
  * {@link UnavailableReason#CHUNK_UNLOADED}.</p>
  *
  * <h2>Invalidation strategy</h2>
@@ -172,7 +170,7 @@ public final class ContactSpatialIndex {
     }
 
     /**
-     * Rebuilds unconditionally. Wires covering unloaded chunks are skipped. An unavailable source
+     * Rebuilds unconditionally. Chunk availability is checked at lookup. An unavailable source
      * or a snapshot failure leaves the index not-built with an explicit failure reason; the empty
      * snapshot is never treated as a successful wire-free build.
      */
@@ -213,38 +211,20 @@ public final class ContactSpatialIndex {
             if (!wire.validContactWire()) {
                 continue;
             }
-            var bounds = wire.bounds();
-            if (bounds == null) {
-                continue;
-            }
-            int minChunkX = floorToChunk(bounds.minX);
-            int maxChunkX = floorToChunk(bounds.maxX);
-            int minChunkZ = floorToChunk(bounds.minZ);
-            int maxChunkZ = floorToChunk(bounds.maxZ);
-
-            boolean allLoaded = true;
-            for (int chunkX = minChunkX; chunkX <= maxChunkX && allLoaded; chunkX++) {
-                for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                    if (!source.isChunkLoaded(chunkX, chunkZ)) {
-                        allLoaded = false;
-                        break;
+            var samples = wire.samples();
+            for (int i = 1; i < samples.size(); i++) {
+                var a = samples.get(i - 1);
+                var b = samples.get(i);
+                for (int x = floorToChunk(Math.min(a.x,b.x)); x <= floorToChunk(Math.max(a.x,b.x)); x++) {
+                    for (int z = floorToChunk(Math.min(a.z,b.z)); z <= floorToChunk(Math.max(a.z,b.z)); z++) {
+                        var column = new net.minecraft.world.phys.AABB(x*16., -1, z*16., x*16.+16, 1, z*16.+16)
+                                .inflate(1e-7);
+                        var start = new net.minecraft.world.phys.Vec3(a.x, 0, a.z);
+                        var end = new net.minecraft.world.phys.Vec3(b.x, 0, b.z);
+                        if (!column.contains(start) && !column.contains(end) && column.clip(start,end).isEmpty()) continue;
+                        var bucket = byChunk.computeIfAbsent(ChunkPos.asLong(x,z), unused -> new ArrayList<>());
+                        if (bucket.isEmpty() || bucket.getLast() != wire) bucket.add(wire);
                     }
-                }
-            }
-            if (!allLoaded) {
-                // Skip the wire and leave every chunk it could be queried from pending, so the
-                // query answers UNAVAILABLE rather than ABSENT near the unloaded span.
-                for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-                    for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                        pending.add(ChunkPos.asLong(chunkX, chunkZ));
-                    }
-                }
-                continue;
-            }
-            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-                for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                    long key = ChunkPos.asLong(chunkX, chunkZ);
-                    byChunk.computeIfAbsent(key, unused -> new ArrayList<>()).add(wire);
                 }
             }
         }

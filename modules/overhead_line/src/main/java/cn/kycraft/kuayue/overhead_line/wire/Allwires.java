@@ -1,6 +1,7 @@
 package cn.kycraft.kuayue.overhead_line.wire;
 
 import cn.kycraft.kuayue.overhead_line.block.line.OverheadLineConnection;
+import cn.kycraft.kuayue.overhead_line.block.support.WeightCell;
 import cn.kycraft.kuayue.overhead_line.block.support.variants.NormalOverheadSupportBlock;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData.AddResult;
 import cn.kycraft.kuayue.overhead_line.save.OverheadLineSavedData;
@@ -9,12 +10,17 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
@@ -47,37 +53,69 @@ public abstract class Allwires extends Item {
     public final boolean acceptsItem(ItemStack stack) { return canInstall(stack); }
     public final boolean isStraight(ItemStack stack) { return straight(stack); }
 
+    /** Redirect a WeightCell click to its owning support, never to another assembly. */
+    static BlockPos resolveSupportPos(BlockPos clicked, @Nullable BlockPos weightCellOwner) {
+        return weightCellOwner != null ? weightCellOwner : clicked;
+    }
+
+    @Override
+    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
+        if (player.isShiftKeyDown()) {
+            if (player instanceof ServerPlayer server) WireSelectionService.cancel(server);
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), level.isClientSide);
+        }
+        return super.use(level, player, hand);
+    }
+
     @Override
     public final InteractionResult useOn(UseOnContext context) {
         Level level = context.getLevel();
+        var player = context.getPlayer();
+        if (player != null && player.isShiftKeyDown()) {
+            if (player instanceof ServerPlayer server) WireSelectionService.cancel(server);
+            return InteractionResult.sidedSuccess(level.isClientSide());
+        }
         BlockPos pos = context.getClickedPos();
         BlockState state = level.getBlockState(pos);
-        if (context.getPlayer() == null || !(state.getBlock() instanceof NormalOverheadSupportBlock)) {
+        if (state.getBlock() instanceof WeightCell) {
+            var cellHit = WeightCell.hit(level, pos, context.getClickLocation());
+            if (cellHit == null) {
+                if (player instanceof ServerPlayer server) showMessage(server, ChatFormatting.RED, "owner_missing");
+                return InteractionResult.FAIL;
+            }
+            pos = resolveSupportPos(pos, cellHit.be().getBlockPos());
+            state = level.getBlockState(pos);
+        }
+        if (player == null || !(state.getBlock() instanceof NormalOverheadSupportBlock)) {
             return InteractionResult.PASS;
         }
         if (!WireCompatibility.accepts(state, kind)) {
-            if (context.getPlayer() instanceof ServerPlayer player)
-                showMessage(player, ChatFormatting.RED, "wrong_type");
+            if (player instanceof ServerPlayer server)
+                showMessage(server, ChatFormatting.RED, "wrong_type");
             return InteractionResult.FAIL;
         }
         ItemStack used = context.getItemInHand();
-        if (!canInstall(used)) return InteractionResult.FAIL;
+        if (!canInstall(used)) {
+            if (player instanceof ServerPlayer server)
+                showMessage(server, ChatFormatting.RED, "unusable_wire");
+            return InteractionResult.FAIL;
+        }
 
-        if (level instanceof ServerLevel serverLevel && context.getPlayer() instanceof ServerPlayer player) {
-            var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind,
-                    kind == OverheadLineWireKind.STEEL_STRING ? context.getClickLocation() : player.getEyePosition())
+        if (level instanceof ServerLevel serverLevel && player instanceof ServerPlayer server) {
+            var origin = kind == OverheadLineWireKind.STEEL_STRING ? context.getClickLocation() : server.getEyePosition();
+            var candidates = OverheadLineAnchors.installationCandidates(serverLevel, pos, kind, origin)
                     .stream().filter(this::acceptsAnchor).toList();
             if (candidates.isEmpty()) {
-                showMessage(player, "missing_anchor");
+                showMessage(server, "missing_anchor");
                 return InteractionResult.FAIL;
             }
-            selectEndpoint(serverLevel, player, candidates, straight(used), used);
+            selectEndpoint(serverLevel, server, candidates, straight(used), used, origin);
         }
         return InteractionResult.sidedSuccess(level.isClientSide());
     }
 
     private void selectEndpoint(ServerLevel level, ServerPlayer player, List<OverheadLineEndpoint> candidates,
-                                boolean straight, ItemStack used) {
+                                boolean straight, ItemStack used, Vec3 origin) {
         var data = OverheadLineSavedData.STORAGE.get(level.dimension());
         if (!data.isReadable()) {
             WireSelectionService.clear(player);
@@ -93,7 +131,7 @@ public abstract class Allwires extends Item {
             boolean exclusive = kind.usesElectronicSlots()
                     && OverheadLineAnchors.exclusiveElectronicSlots(level, current.blockPos());
             current = OverheadLineAnchors.retainOrAvailable(null, candidates, kind, data, exclusive);
-            WireSelectionService.select(player, this, current);
+            WireSelectionService.select(player, this, current, origin);
             showMessage(player, "first_selected", current.blockPos().toString(), String.valueOf(current.bone()));
             return;
         }
@@ -110,7 +148,7 @@ public abstract class Allwires extends Item {
         }
 
         var firstCandidates = OverheadLineAnchors.installationCandidates(level, first.blockPos(), kind,
-                player.getEyePosition()).stream().filter(this::acceptsAnchor).toList();
+                selection.origin()).stream().filter(this::acceptsAnchor).toList();
         if (firstCandidates.isEmpty()) {
             WireSelectionService.clear(player);
             showMessage(player, "first_invalid");
@@ -128,7 +166,11 @@ public abstract class Allwires extends Item {
         current = OverheadLineAnchors.retainOrAvailable(current, currentCandidates, kind, data, currentExclusive);
         var firstSupport = OverheadLineAnchors.resolveLoaded(level, first, kind);
         var currentSupport = OverheadLineAnchors.resolveLoaded(level, current, kind);
-        if (firstSupport == null || currentSupport == null) return;
+        if (firstSupport == null || currentSupport == null) {
+            WireSelectionService.clear(player);
+            showMessage(player, ChatFormatting.RED, "anchor_unavailable");
+            return;
+        }
 
         // Sample the current support poses only when the line is actually installed.
         // Canonicalize before computing stations so choosing the supports in reverse installs the same span.
@@ -183,11 +225,11 @@ public abstract class Allwires extends Item {
         }
     }
 
-    private static void showMessage(ServerPlayer player, String key, Object... args) {
+    static void showMessage(ServerPlayer player, String key, Object... args) {
         showMessage(player, ChatFormatting.GREEN, key, args);
     }
 
-    private static void showMessage(ServerPlayer player, ChatFormatting color, String key, Object... args) {
+    static void showMessage(ServerPlayer player, ChatFormatting color, String key, Object... args) {
         player.displayClientMessage(Component.translatable("kuayue.overhead_line.wire." + key, args)
                 .withStyle(color), true);
     }

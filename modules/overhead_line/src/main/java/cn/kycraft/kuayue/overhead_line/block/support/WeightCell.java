@@ -1,8 +1,6 @@
 package cn.kycraft.kuayue.overhead_line.block.support;
 
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
@@ -26,7 +24,6 @@ public final class WeightCell extends Block {
     // Integrated clients and servers update their indices on separate threads.
     private static final Map<BlockGetter,Map<BlockPos,List<Part>>> INDEX =
             Collections.synchronizedMap(new WeakHashMap<>());
-    private static final ResourceLocation ID=ResourceLocation.parse("kuayue:end_weight_cell");
 
     public WeightCell(Properties properties) {
         super(properties.noOcclusion().dynamicShape().noLootTable().strength(2,3600000)
@@ -88,37 +85,62 @@ public final class WeightCell extends Block {
         return null;
     }
 
-    public static VoxelShape shape(BlockGetter level,BlockPos pos,boolean collision) {
-        // Cells index the same full box. Only independent devices can share a cell.
-        var entries = parts(level,pos);
-        if (entries.size() == 1)
-            return Shapes.create(entries.getFirst().box.move(-pos.getX(),-pos.getY(),-pos.getZ()));
-        VoxelShape out=Shapes.empty();
-        for (Part part:entries)
-            out=Shapes.joinUnoptimized(out,Shapes.create(part.box.move(-pos.getX(),-pos.getY(),-pos.getZ())),BooleanOp.OR);
+    static VoxelShape shape(List<Part> entries, BlockPos pos) {
+        if (entries.isEmpty()) return Shapes.empty();
+        var cell = new AABB(pos);
+        VoxelShape out = Shapes.empty();
+        for (Part part : entries) {
+            var clipped = part.box().intersect(cell);
+            if (!(clipped.getXsize() > 1.0e-7 && clipped.getYsize() > 1.0e-7 && clipped.getZsize() > 1.0e-7))
+                continue;
+            out = Shapes.joinUnoptimized(out,
+                    Shapes.create(clipped.move(-pos.getX(), -pos.getY(), -pos.getZ())), BooleanOp.OR);
+        }
         return out;
     }
+
+    public static VoxelShape shape(BlockGetter level,BlockPos pos,boolean collision) {
+        return shape(parts(level,pos), pos);
+    }
     @Override protected VoxelShape getShape(BlockState state,BlockGetter level,BlockPos pos,CollisionContext context) {
-        return shape(level,pos,false);
+        return Shapes.empty();
     }
     @Override protected VoxelShape getCollisionShape(BlockState state,BlockGetter level,BlockPos pos,CollisionContext context) {
-        return shape(level,pos,true);
+        return Shapes.empty();
+    }
+
+    // The persisted cell itself is the cleanup record, including for saves predating this index.
+    static void recover(ServerLevel level, net.minecraft.world.level.chunk.LevelChunk chunk) {
+        chunk.findBlocks(state -> state.getBlock() instanceof WeightCell,
+                (pos, state) -> level.scheduleTick(pos.immutable(), state.getBlock(), 20));
     }
 
     @Override protected void tick(BlockState state,ServerLevel level,BlockPos pos,RandomSource random) {
-        if (parts(level,pos).isEmpty()) level.removeBlock(pos,false);
+        // end_weight_cell is retired: remove any legacy cell that survived an old save.
+        level.removeBlock(pos,false);
     }
+
+    static boolean orphaned(List<Part> indexed, java.util.function.BooleanSupplier restore) {
+        return indexed.isEmpty() && !restore.getAsBoolean();
+    }
+
+    private static final Map<BlockGetter, Map<BlockPos, Set<BlockPos>>> OWNED =
+            Collections.synchronizedMap(new WeakHashMap<>());
 
     static void publish(OverheadModelBlockEntity be,boolean remove) {
         Level level=be.getLevel();
         if (level==null || be.weight==null) return;
         var index=INDEX.computeIfAbsent(level,k->new java.util.concurrent.ConcurrentHashMap<>());
+        var reverse=OWNED.computeIfAbsent(level,k->new HashMap<>());
         var owner=be.getBlockPos();
-        Set<BlockPos> old=new HashSet<>();
-        index.forEach((pos,list)->{
-            if (list.removeIf(part->part.owner.equals(owner))) old.add(pos);
-        });
-        if (!remove) add(index, owner, WeightGeometry.bounds(be, Double.NaN));
+        var old=reverse.getOrDefault(owner, Set.of());
+        for (var pos:old) index.get(pos).removeIf(part->part.owner.equals(owner));
+        Set<BlockPos> current = new HashSet<>();
+        if (remove) reverse.remove(owner);
+        else {
+            add(index, owner, WeightGeometry.bounds(be, Double.NaN), current);
+            reverse.put(owner, current);
+        }
         for (BlockPos pos:old) if (index.get(pos).isEmpty()) {
             index.remove(pos);
             if (level instanceof ServerLevel server && server.hasChunkAt(pos)
@@ -126,22 +148,26 @@ public final class WeightCell extends Block {
                 server.scheduleTick(pos,cell,2);
         }
         if (!remove && level instanceof ServerLevel server) {
-            Block cell=BuiltInRegistries.BLOCK.get(ID);
-            for (var entry:index.entrySet()) {
-                var pos=entry.getKey();
-                if (entry.getValue().stream().anyMatch(part->part.owner.equals(owner)) && server.hasChunkAt(pos)
-                        && server.getBlockState(pos).isAir() && cell instanceof WeightCell)
-                    server.setBlock(pos,cell.defaultBlockState(),Block.UPDATE_CLIENTS);
+            // end_weight_cell blocks are retired; clean up any legacy placement instead of expanding the owner selection shape.
+            var cleanup = new HashSet<>(old);
+            cleanup.addAll(current);
+            for (BlockPos pos : cleanup) {
+                if (server.hasChunkAt(pos) && server.getBlockState(pos).getBlock() instanceof WeightCell)
+                    server.removeBlock(pos,false);
             }
         }
     }
     static boolean conflicts(Level level,BlockPos owner,AABB bounds) {
+        return conflicts(level, owner, bounds, null);
+    }
+
+    static boolean conflicts(Level level,BlockPos owner,AABB bounds,BlockPos ignoredBlock) {
         for (BlockPos cursor:BlockPos.betweenClosed(BlockPos.containing(bounds.minX,bounds.minY,bounds.minZ),
                 BlockPos.containing(bounds.maxX,bounds.maxY,bounds.maxZ))) {
             if (!level.hasChunkAt(cursor)) return true;
             for (var part:parts(level,cursor))
                 if (!owner.equals(part.owner) && part.box.intersects(bounds)) return true;
-            if (owner.equals(cursor)) continue;
+            if (owner.equals(cursor) || (ignoredBlock != null && ignoredBlock.equals(cursor))) continue;
             var state=level.getBlockState(cursor);
             if (state.getBlock() instanceof WeightCell) continue;
             for (AABB box:state.getCollisionShape(level,cursor).toAabbs())
@@ -150,15 +176,22 @@ public final class WeightCell extends Block {
         return false;
     }
 
-    private static void add(Map<BlockPos,List<Part>> index,BlockPos owner,AABB raw) {
+    static void add(Map<BlockPos,List<Part>> index,BlockPos owner,AABB raw) {
+        add(index, owner, raw, new HashSet<>());
+    }
+
+    static void add(Map<BlockPos,List<Part>> index,BlockPos owner,AABB raw,Set<BlockPos> current) {
         AABB bounds=raw;
         double lo=bounds.minY,hi=bounds.maxY;
         if (!(hi>lo && hi-lo<1024)) return;
         for (BlockPos cursor:BlockPos.betweenClosed(BlockPos.containing(bounds.minX,lo,bounds.minZ),
                 BlockPos.containing(bounds.maxX,hi,bounds.maxZ))) {
             var pos=cursor.immutable();
-            if (!bounds.intersects(new AABB(pos))) continue;
-            index.computeIfAbsent(pos,k->new java.util.concurrent.CopyOnWriteArrayList<>()).add(new Part(owner,bounds));
+            var cell=new AABB(pos);
+            if (!bounds.intersects(cell)) continue;
+            current.add(pos);
+            index.computeIfAbsent(pos,k->new java.util.concurrent.CopyOnWriteArrayList<>())
+                    .add(new Part(owner,bounds.intersect(cell)));
         }
     }
 }

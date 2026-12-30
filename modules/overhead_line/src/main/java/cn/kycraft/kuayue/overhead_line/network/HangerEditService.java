@@ -47,6 +47,7 @@ public final class HangerEditService {
         OverheadModelPose.Adjustment root;
         BlockState state;
         int revision;
+        int replyRevision;
         long touched;
         Session(ServerPlayer player, BlockPos pos, OverheadModelBlockEntity entity, HangerCatalog.Variant variant) {
             dimension = player.level().dimension(); this.pos = pos.immutable();
@@ -92,7 +93,7 @@ public final class HangerEditService {
             return;
         }
         if (request.revision() <= session.revision) return;
-        session.revision = request.revision();
+        session.replyRevision = request.revision();
         session.touched = player.serverLevel().getGameTime();
         try {
             if (!canEdit(player, session.pos)) { reject(player, session, "目标已超出编辑范围"); return; }
@@ -117,11 +118,12 @@ public final class HangerEditService {
             // Validate composed lift before committing.
             new OverheadModelPose.Adjustment(session.root.translation().add(0, request.adjustment().lift(), 0),
                     session.root.yawDegrees(), session.root.scale());
-            entity.applyHangerEdit(session.root, request.adjustment(), next);
             if (!OverheadLineSync.replaceAll(level, prepared.replacements())) {
                 entity.applyHangerEdit(session.root, session.adjustment, next);
                 reject(player, session, "线路存档暂不可编辑"); return;
             }
+            entity.applyHangerEdit(session.root, request.adjustment(), next);
+            session.revision = request.revision();
             session.variant = request.variant(); session.adjustment = entity.hangerAdjustment();
             session.state = entity.getBlockState();
             send(player, session, true, "已保存");
@@ -147,7 +149,10 @@ public final class HangerEditService {
         if (!data.isReadable()) return Prepared.rejected("线路存档暂不可编辑");
         var links = data.connections(level.dimension())
                 .filter(link -> link.from().blockPos().equals(pos) || link.to().blockPos().equals(pos)).toList();
-        if (links.size() > target.getConnectionMax()) return Prepared.rejected("目标型号的接线容量不足");
+        for (var kind : cn.kycraft.kuayue.overhead_line.wire.OverheadLineWireKind.values()) {
+            if (cn.kycraft.kuayue.overhead_line.wire.WireConnectionRules.countTouching(links, pos, kind)
+                    > target.getConnectionMax()) return Prepared.rejected("目标型号的接线容量不足");
+        }
         var outcome = OverheadLineRecalculator.recalculate(links, pos,
                 endpoint -> OverheadLineAnchors.resolveEdited(target, pos, state, endpoint, root, edit),
                 endpoint -> OverheadLineAnchors.resolveServer(level, endpoint));
@@ -181,7 +186,7 @@ public final class HangerEditService {
     }
     private static void send(ServerPlayer player, Session session, boolean accepted, String message) {
         PacketDistributor.sendToPlayer(player, new HangerEditNetwork.State(session.pos, session.variant,
-                session.adjustment, session.root, session.state, session.token, session.revision, accepted, message));
+                session.adjustment, session.root, session.state, session.token, session.replyRevision, accepted, message));
     }
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent event) {
         SESSIONS.remove(event.getEntity().getUUID());
