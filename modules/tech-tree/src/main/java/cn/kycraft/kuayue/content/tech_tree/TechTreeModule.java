@@ -45,7 +45,6 @@ public class TechTreeModule {
         ReloadHandlerRegistry.register(new TechTreeReloadHandler(TechTreeManager.get()));
         NeoForge.EVENT_BUS.register(AdvancementProgressListener.class);
         if (net.neoforged.fml.loading.FMLEnvironment.dist == net.neoforged.api.distmarker.Dist.CLIENT) {
-            TechTreeKeyMappings.register(modEventBus);
             TechTreeClientEvents.register();
         }
         TechTreeSystem.LOGGER.info("KuaYue tech tree ready.");

@@ -127,5 +127,11 @@
   "tech_tree.error.requires_experience": "経験値またはレベルが不足しています",
   "tech_tree.error.requires_items": "素材が不足しています",
   "tech_tree.error.requires_nodes": "前提技術が未解放です",
-  "tech_tree.board.back": "技術ツリーに戻る"
+  "tech_tree.board.back": "技術ツリーに戻る",
+  "tech_tree.home.close": "設計図を閉じる！",
+  "tech_tree.home.no_blueprint": "設計図プレビューはありません",
+  "tech_tree.home.empty": "利用可能なパックがありません",
+  "tech_tree.free_view.title": "フリービュー",
+  "tech_tree.free_view.reset": "カメラをリセット",
+  "tech_tree.free_view.hint": "ドラッグで回転 · ホイールでズーム · ESC で終了"
 }
