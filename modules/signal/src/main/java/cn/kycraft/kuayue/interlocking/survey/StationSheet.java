@@ -453,6 +453,18 @@ public final class StationSheet {
         return "已撤此处最后一个必经点 · " + preview(r, map());
     }
 
+    String removeRoute(UUID id) {
+        if (document.sealed) throw new IllegalArgumentException("图纸已封装，请在制图台创建修订稿");
+        var route = document.routes.stream().filter(r -> id.equals(r.id)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("径路已改变，请重新选择"));
+        document.routes.remove(route);
+        if (id.equals(document.selection.route)) document.selection.route = null;
+        if (document.base != null && id.equals(document.base.visit)) document.base = null;
+        for (var other : document.routes)
+            other.references.removeIf(ref -> ref.source != null && id.equals(ref.source.visit));
+        return "已删除径路";
+    }
+
     String removeTrack(Point point, String name) {
         var matches =
                 document.stocks.stream()

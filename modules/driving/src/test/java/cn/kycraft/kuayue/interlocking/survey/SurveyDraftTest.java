@@ -43,34 +43,28 @@ class SurveyDraftTest {
         var d=fork();var draft=SurveyDraft.stock(d,at(d,"stem",5));d.stocks.getFirst().name="其他玩家改名";
         assertThrows(IllegalArgumentException.class,()->draft.commit(d,"覆盖"));assertEquals("其他玩家改名",d.stocks.getFirst().name);
     }
-    @Test void wheelSelectsActionsWithoutExecutingAndUndoReturnsToSelect() {
-        var d=fork();var session=new StockSurvey(d.id);session.draft=SurveyDraft.stock(d,at(d,"stem",5));
-        session.draft.select(at(d,"left",5));var path=session.draft.path();session.cycle(1);
-        assertEquals(SurveyToolState.Action.UNDO,session.action);assertEquals(path,session.draft.path());
-        session.action(null);assertEquals(SurveyToolState.Action.SELECT,session.action);assertEquals(1,session.draft.path().size());
-        session.cycle(-1);assertNotNull(session.draft);session.action(null);assertNull(session.draft);assertFalse(d.routes.getFirst().pending());
-    }
-    @Test void finishAndCancelNamingRetainsSameDraft() {
-        var d=fork();var session=new StockSurvey(d.id);session.draft=SurveyDraft.stock(d,at(d,"stem",5));
-        var draft=session.draft;session.cycle(1);session.cycle(1);assertSame(draft,session.draft);
-        session.action(null);assertSame(draft,session.draft);assertEquals(d.stocks.getFirst().path,session.draft.path());
-        session.answer(null,"dismiss","",session.dialogToken());assertSame(draft,session.draft);
-        assertEquals(SurveyToolState.Action.SELECT,session.action);
-    }
-    @Test void fieldMainlineAlwaysAsksForServiceEvenWithAPreviousDirection() {
-        var d = LkjStockImportTest.papers(180).getFirst();
-        d.selection.line = d.lines.getFirst().id();
-        d.selection.route = d.routes.getLast().id;
+    @Test void fieldCannotStartOrAdvanceAStockDraft() {
+        var d = fork();
+        var sheet = new StationSheet(d);
         var session = new StockSurvey(d.id);
-        session.selectTool(SurveyToolState.Tool.MAINLINE.ordinal());
-        var location = at(d, "s0", 90);
-        var before = d.copy();
-        session.select(null, new StationSheet(d), location);
-        assertTrue(session.editor);
-        assertEquals(location, session.target);
+        var start = at(d, "stem", 5);
+        session.select(sheet, start);
         assertNull(session.draft);
-        assertTrue(session.operation.rows().isEmpty());
-        assertEquals(before, d);
+        session.openEditor(null);
+        session.select(sheet, start);
+        var draft = session.draft;
+        session.closeEditor();
+        session.select(sheet, at(d, "left", 5));
+        assertFalse(draft.complete());
+        session.openEditor(null);
+        assertSame(draft, session.draft);
+        session.select(sheet, at(d, "left", 5));
+        assertTrue(draft.complete());
+        session.undo();
+        assertFalse(draft.complete());
+        session.cancel();
+        assertNull(session.draft);
+        assertEquals(d, sheet.document);
     }
 
     @Test void mainlineConnectsChosenStockWithoutChoosingParallelShortestStock() {
@@ -118,31 +112,21 @@ class SurveyDraftTest {
         assertTrue(changed.path.stream().noneMatch(l->l.edge().equals("left")));
     }
 
-    @Test void serverRefusesContextReplacementWhileAStockDraftExists() {
-        var d=fork();var session=new StockSurvey(d.id);session.tool=SurveyToolState.Tool.STOCK;
-        var draft=SurveyDraft.stock(d,at(d,"stem",5));session.draft=draft;
-        session.selectTool(SurveyToolState.Tool.MAINLINE.ordinal());
-        assertEquals(0,session.dialogToken());
+    @Test void returningToMapDisarmsRangeSelectionAndPreservesDrafts() {
+        var d = fork();
+        var session = new StockSurvey(d.id);
         session.openEditor(null);
-        assertTrue(session.editor);
-        assertSame(draft,session.draft);
-        session.closeEditor();
+        session.beginRange(true);
         assertFalse(session.editor);
-        assertSame(draft,session.draft);assertEquals(SurveyToolState.Tool.STOCK,session.tool);
-        assertNull(session.target);
+        assertTrue(session.replaceArea);
+        session.openEditor(null);
+        assertFalse(session.replaceArea);
+        assertEquals(SurveyToolState.Tool.VIEW, session.tool);
+        var draft = SurveyDraft.stock(d, at(d, "stem", 5));
+        session.focus(draft);
+        session.beginRange(false);
+        assertTrue(session.editor);
+        assertSame(draft, session.draft);
+        assertEquals(SurveyToolState.Tool.STOCK, session.tool);
     }
-
-    @Test void selectingAnActionDoesNotExecuteItUntilConfirmed() {
-        var d=fork();var session=new StockSurvey(d.id);session.tool=SurveyToolState.Tool.STOCK;
-        session.draft=SurveyDraft.stock(d,at(d,"stem",5));var draft=session.draft;
-        session.selectAction(SurveyToolState.Action.FINISH.ordinal(),false,null);
-        assertEquals(0,session.dialogToken());assertSame(draft,session.draft);
-        session.selectAction(SurveyToolState.Action.FINISH.ordinal(),true,null);
-        assertTrue(session.dialogToken()>0);assertSame(draft,session.draft);
-        session.answer(null,"dismiss","",session.dialogToken());
-        session.selectAction(SurveyToolState.Action.CANCEL.ordinal(),false,null);assertSame(draft,session.draft);
-        session.selectAction(SurveyToolState.Action.CANCEL.ordinal(),true,null);assertNull(session.draft);
-        assertFalse(d.routes.getFirst().pending());
-    }
-
 }

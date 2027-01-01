@@ -87,27 +87,39 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         var damaged = BoundaryArchive.load(broken, level.registryAccess());
         check(damaged.links.damaged, "损坏档案不能充当空表");
         var tools = StockSurvey.get(player);
-        tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
+        tools.openEditor(null);
+        SurveyEditorActions.handle(player, tools, "range", PaperArchive.get(first).revision);
         player.setPos(rail.apply(10, 8).getCenter().add(0, 1, 0));
         try {
             level.getDataStorage().set("kuayue_signal_boundaries", damaged);
             damaged.links.tick(level);
             SurveyPaper.apply(player, rail.apply(10, 8), null);
-            tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+            SurveyEditorActions.handle(player, tools, "cancel", PaperArchive.get(first).revision);
             check(loc.graph.getPoint(type, link.pointId()) == restoredCut, "取消测绘保留切点");
-            tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
+            SurveyEditorActions.handle(player, tools, "range", PaperArchive.get(first).revision);
             player.setPos(rail.apply(10, 0).getCenter().add(0, 1, 0));
             SurveyPaper.apply(player, rail.apply(10, 0), null);
-            tools.selectAction(SurveyToolState.Action.CANCEL.ordinal(), true, player);
+            SurveyEditorActions.handle(player, tools, "cancel", PaperArchive.get(first).revision);
             check(target.managed(), "损坏档案不清除分管属性");
         } finally {
             level.getDataStorage().set("kuayue_signal_boundaries", archive);
             player.setPos(rail.apply(10, 8).getCenter().add(0, 1, 0));
         }
         check(original.equals(StationSheet.of(first).snapshot()), "取消追加不改图");
-        tools.selectTool(SurveyToolState.Tool.APPEND.ordinal());
+        tools.closeEditor();
+        SurveyPaper.apply(player, site, null, true);
+        check(!tools.hasAddition() && tools.editor, "准星离开钢轨直接回图，不追加测绘");
+        tools.closeEditor();
+        SurveyPaper.apply(player, null, null);
+        check(!tools.hasAddition() && tools.editor, "对空直接回图");
+        tools.closeEditor();
+        SurveyPaper.apply(player, rail.apply(10, 8), null, true);
+        check(tools.editor && tools.hasAddition(), "采集后返回图内核对范围");
+        tools.closeEditor();
         SurveyPaper.apply(player, rail.apply(10, 8), null);
-        tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
+        check(tools.editor && tools.hasAddition() && original.equals(StationSheet.of(first).snapshot()),
+                "再次右键只恢复预览，不提交追加");
+        SurveyEditorActions.handle(player, tools, "apply", PaperArchive.get(first).revision);
         var saved = StationSheet.of(first).snapshot();
         check(saved.map.divisions.size() == 1 && saved.map.gates.size() == 1, "普通管界点不生成信号机");
         check(saved.map.path(saved.map.boundaries()).isEmpty(), "不连通的两股没有虚构路径");
@@ -148,15 +160,18 @@ public final class PassingSignalPaperAcceptance extends PaperAcceptance {
         forwardId = forward;
         reverseId = reverse;
         sheet = survey("通过信号验收站", "PS", 20, 0);
-        toolClick(sheet, StationSheet.Mode.TRACK, rail.apply(50, 0), false);
+        click(sheet, StationSheet.Mode.SURVEY, rail.apply(50, 0), false);
         var tools = StockSurvey.get(player);
-        tools.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
-        tools.answer(player, "answer", "Ⅰ股", tools.dialogToken());
-        check(StationSheet.of(sheet).document.stocks.size() == 1, "当前工具完成股道登记");
-        toolClick(sheet, StationSheet.Mode.ROUTE, rail.apply(50, 0), false);
-        check(tools.editor && tools.target != null, "现场选股道后打开同一张工作图");
+        check(tools.editor && tools.draft == null, "现场右键只打开图纸");
+        var loc = com.simibubi.create.content.trains.graph.TrackGraphHelper.getGraphLocationAt(
+                player.serverLevel(), rail.apply(50, 0), net.minecraft.core.Direction.AxisDirection.POSITIVE,
+                new net.minecraft.world.phys.Vec3(1, 0, 0));
+        var map = StationSheet.of(sheet).map();
+        var point = SurveyTarget.of(map, map.rebind(CreateSurveyRails.point(loc), new net.minecraft.world.phys.Vec3(1, 0, 0)));
+        SurveyEditorActions.handle(player, tools, "stock\t" + point.rail() + "\t" + point.metres(), PaperArchive.get(sheet).revision);
+        SurveyEditorActions.handle(player, tools, "name\tⅠ股", PaperArchive.get(sheet).revision);
+        check(StationSheet.of(sheet).document.stocks.size() == 1, "在图内完成股道登记");
         var data = PaperArchive.get(sheet);
-        var point = SurveyTarget.of(data.sheet.map, tools.target);
         var entries = data.sheet.map.gates.stream().filter(SurveyRails.Gate::entry)
                 .map(SurveyRails.Gate::point)
                 .sorted(java.util.Comparator.comparingDouble(p -> p.xyz().x)).toList();

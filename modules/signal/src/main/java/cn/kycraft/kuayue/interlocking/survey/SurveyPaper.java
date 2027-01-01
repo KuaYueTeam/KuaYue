@@ -92,10 +92,17 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
     }
 
     static void apply(ServerPlayer player, BlockPos pos, BezierTrackPointLocation curve) {
+        apply(player, pos, curve, false);
+    }
+
+    static void apply(ServerPlayer player, BlockPos pos, BezierTrackPointLocation curve, boolean append) {
         var level = player.serverLevel();
         var stack = player.getMainHandItem();
         if (!isSheet(stack) || !available(player, stack)) return;
         var session = StockSurvey.get(player);
+        boolean rail = pos != null && level.hasChunkAt(pos)
+                && level.getBlockState(pos).getBlock() instanceof ITrackBlock;
+        boolean capture = rail && (append || session.tool == SurveyToolState.Tool.APPEND);
         if (pos != null && level.hasChunkAt(pos) && player.canInteractWithBlock(pos, 0)
                 && level.getBlockState(pos).is(Blocks.CARTOGRAPHY_TABLE)) {
             open(player, stack, true);
@@ -103,9 +110,13 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
         }
         var data = PaperArchive.get(stack);
         if (data.sheet.sealed) { session.openEditor(null); return; }
-        if (session.action(player)) return;
+        // A field click can resume a draft, never advance, confirm or discard it.
+        if (session.draft != null || session.hasAddition()) {
+            session.openEditor(null);
+            return;
+        }
         boolean pairing = false;
-        if (session.tool == SurveyToolState.Tool.VIEW && data.sheet.map != null) {
+        if (!capture && data.sheet.map != null) {
             var offhand = player.getOffhandItem();
             if (pos != null && curve == null && level.hasChunkAt(pos)
                     && isSheet(offhand) && level.getBlockEntity(pos) instanceof SmartBlockEntity smart) {
@@ -115,7 +126,7 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
                         other == null ? null : other.sheet);
             }
         }
-        if (session.tool == SurveyToolState.Tool.VIEW && data.sheet.map != null && !pairing) {
+        if (!capture && data.sheet.map != null && !pairing) {
             session.update(data);
             session.openEditor(null);
             return;
@@ -135,7 +146,8 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
                         ? smart.getBehaviour(TrackTargetingBehaviour.TYPE)
                         : null;
         TrackGraphLocation loc = null;
-        if (curve != null && be instanceof TrackBlockEntity track) {
+        if (curve != null) {
+            if (!(be instanceof TrackBlockEntity track)) return;
             var conn = track.getConnections().get(curve.curveTarget());
             if (conn != null && curve.segment() >= 0 && curve.segment() < conn.getSegmentCount())
                 loc =
@@ -160,36 +172,20 @@ public final class SurveyPaper extends cn.kycraft.lattice.core.saved.ExternalSav
         String result;
         try {
             var device = target == null ? null : target.getEdgePoint();
-            var live = CreateSurveyRails.point(loc);
-            var point =
-                    sheet.measured()
-                            ? sheet.map()
-                                    .rebind(
-                                            live,
-                                            loc.graph
-                                                    .getConnection(
-                                                            loc.edge.map(loc.graph::locateNode))
-                                                    .getDirectionAt(loc.position))
-                            : live;
-            if (session.tool == SurveyToolState.Tool.APPEND) {
+            if (capture && sheet.measured()) {
                 result = session.previewAddition(sheet, loc);
             } else if (!sheet.measured()) {
                 result = sheet.survey(loc);
                 sheet.save(stack);
                 session.tool = SurveyToolState.Tool.VIEW;
                 if (sheet.measured()) session.openEditor(null);
-            } else if (point == null) result = "未测绘";
-            else if (session.draft != null
-                    || session.tool == SurveyToolState.Tool.STOCK
-                    || session.tool == SurveyToolState.Tool.MAINLINE)
-                result = session.select(player, sheet, point);
-            else if (pairing) {
+            } else if (pairing) {
                 sheet.mode(StationSheet.Mode.SURVEY);
                 sheet.save(stack);
                 openField(player, sheet, loc, pos, device);
                 return;
             } else {
-                session.openEditor(point);
+                session.openEditor(null);
                 return;
             }
         } catch (IllegalArgumentException e) {

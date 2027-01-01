@@ -6,14 +6,15 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
-import java.util.UUID;
-
 /** Read-only toolbar and naming examples. Never replace the player's hand, session or screen. */
 public final class SurveyLessonView {
-    private SurveyDialog stock;
-
     public static void mainline(GuiGraphics g, boolean finish) {
-        SurveyClient.drawToolbar(g, true, snapshot(SurveyToolState.Tool.MAINLINE, finish, ""));
+        hint(g, finish ? "核对径路，点击「确认」" : "站场图 → 定正线 → 选择起端");
+    }
+
+    private static void hint(GuiGraphics g, String message) {
+        g.drawCenteredString(Minecraft.getInstance().font, message,
+                g.guiWidth() / 2, g.guiHeight() - 90, 0xfff2e9bd);
     }
 
     public void direction(GuiGraphics g, boolean up, boolean save, float partial) {
@@ -26,42 +27,17 @@ public final class SurveyLessonView {
         g.drawString(font, "进站机 ↔ 进站机 / 站中心", x+9, y+52, SurveyCanvas.TEXT, false);
     }
 
-    private int w, h;
     private EditBox name, code;
     private Button done;
 
-    private static SurveyToolState snapshot(
-            SurveyToolState.Tool tool, boolean finish, String text) {
-        return new SurveyToolState(
-                new UUID(0, 0),
-                tool,
-                SurveyToolState.Action.FINISH,
-                finish,
-                SurveyClient.TOOL_KEY.getTranslatedKeyMessage().getString(),
-                "",
-                0,
-                "stock",
-                text);
-    }
-
     public static void tools(GuiGraphics g, boolean stock, boolean finish, boolean view) {
-        if (!view && !stock) {
-            g.drawCenteredString(Minecraft.getInstance().font,"空白图纸 · 右键钢轨开始测绘",
-                    g.guiWidth()/2,g.guiHeight()-90,0xfff2e9bd);
-            return;
-        }
-        var tool = view ? SurveyToolState.Tool.VIEW : SurveyToolState.Tool.STOCK;
-        SurveyClient.drawToolbar(g, true, snapshot(tool, finish, ""));
+        if (view) hint(g, "右键打开站点平面图");
+        else if (stock) hint(g, finish ? "属性 → 保存股道" : "站场图 → 股道 → 点选钢轨");
+        else hint(g, "空白图纸 · 右键钢轨开始测绘");
     }
 
     public void naming(GuiGraphics g, double t, float partial) {
-        if (stock == null || w != g.guiWidth() || h != g.guiHeight()) {
-            w = g.guiWidth();
-            h = g.guiHeight();
-            stock = new SurveyDialog(snapshot(SurveyToolState.Tool.STOCK, true, ""));
-            stock.init(Minecraft.getInstance(), w, h);
-        }
-        stock.preview(g, t >= 1 ? "3" : "", t > 2, partial);
+        hint(g, t < 1 ? "属性 → 股道名称" : "股道名称  3  →  保存股道");
     }
 
     public void field(GuiGraphics g, SurveyDocument station, double t, float partial) {

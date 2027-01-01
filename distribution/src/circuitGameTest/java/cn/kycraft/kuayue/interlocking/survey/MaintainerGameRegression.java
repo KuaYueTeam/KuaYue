@@ -58,6 +58,21 @@ public class MaintainerGameRegression {
         h.assertTrue(!first.id.equals(other.id), "each centre has an independent identity");
         SurveyEditorActions.handle(player, session, "centres\t0\t7\t11\t过期", revision);
         h.assertTrue(StationSheet.of(item).document.centres.size() == 2, "a stale gesture cannot extend the stroke");
+        var route = new Route(new RouteService(UUID.randomUUID(), false, 0));
+        route.adopted = new RoutePlan();
+        route.adopted.start = new Waypoint(first.point);
+        route.adopted.end = new Waypoint(rails.getFirst().point(20));
+        route.adopted.path = List.of(new Leg("rail0", 7, 20));
+        saved.document.lines.add(new Line(route.service.line(), "星河线"));
+        saved.document.routes.add(route);
+        saved.save(item);
+        var current = PaperArchive.get(item).revision;
+        SurveyEditorActions.handle(player, session, "removeCentre\t" + first.id, current);
+        h.assertTrue(StationSheet.of(item).document.centres.size() == 2, "route protects its centre");
+        SurveyEditorActions.handle(player, session, "removeRoute\t" + route.id, revision);
+        h.assertTrue(StationSheet.of(item).document.routes.size() == 1, "stale deletion rejected");
+        SurveyEditorActions.handle(player, session, "removeRoute\t" + route.id, current);
+        h.assertTrue(StationSheet.of(item).document.routes.isEmpty(), "remove route by id");
         var scanner = new SurveyScan();
         var scan = scanner.scan(item);
         SurveyEditorActions.handle(player, session, "removeCentre\t" + first.id, PaperArchive.get(item).revision);
@@ -377,13 +392,14 @@ public class MaintainerGameRegression {
         sheet.save(item);
         player.setItemInHand(InteractionHand.MAIN_HAND, item);
         var session = StockSurvey.get(player);
-        session.tool = SurveyToolState.Tool.STOCK;
-        session.select(player, sheet, rail.point(5));
+        session.openEditor(null);
+        long revision = PaperArchive.get(item).revision;
+        SurveyEditorActions.handle(player, session, "stock\t0\t5", revision);
         var draft = session.draft;
-        session.selectTool(SurveyToolState.Tool.MAINLINE.ordinal());
-        h.assertTrue(
-                session.draft == draft && session.tool == SurveyToolState.Tool.STOCK,
+        SurveyEditorActions.handle(player, session, "range", revision);
+        h.assertTrue(draft != null && session.draft == draft && session.editor,
                 "server rejects a context replacement while the draft exists");
+        session.closeEditor();
         var original = StationSheet.of(item).snapshot();
         player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
         StockSurvey.sync(player);

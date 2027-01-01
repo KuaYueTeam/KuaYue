@@ -19,7 +19,6 @@ final class StockSurvey {
     private static long nextDialog;
     final UUID document;
     Tool tool = Tool.VIEW;
-    Action action = Action.SELECT;
     SurveyDraft draft;
     final SurveyOperation operation = new SurveyOperation();
     Point target;
@@ -45,6 +44,11 @@ final class StockSurvey {
     }
 
     void openEditor(Point at) {
+        if (tool == Tool.APPEND && !hasAddition()) {
+            tool = Tool.VIEW;
+            replaceArea = false;
+            report("已取消现场选点");
+        }
         target = at;
         editor = true;
         dialogId = ++nextDialog;
@@ -64,10 +68,6 @@ final class StockSurvey {
     void focus(SurveyDraft selected) {
         draft = selected;
         tool = draft.mainline ? Tool.MAINLINE : Tool.STOCK;
-        action =
-                (draft.mainline ? operation.ready() : draft.complete())
-                        ? Action.FINISH
-                        : Action.SELECT;
         report(draft.instruction());
     }
 
@@ -82,8 +82,7 @@ final class StockSurvey {
         draft = null;
         operation.clear();
         addition = null;
-        action = Action.SELECT;
-        if (tool == Tool.APPEND || editor) tool = Tool.VIEW;
+        tool = Tool.VIEW;
         replaceArea = false;
         target = null;
         report(note);
@@ -105,10 +104,7 @@ final class StockSurvey {
             warning = "";
             if (draft != null) {
                 var repair = operation.rebase(draft, data.sheet);
-                if (!repair.isEmpty()) {
-                    action = Action.SELECT;
-                    change = repair;
-                }
+                if (!repair.isEmpty()) change = repair;
             }
             if (!change.isEmpty()) {
                 report(change);
@@ -144,12 +140,12 @@ final class StockSurvey {
         } else
             candidate = SheetMerge.append(sheet.document, rail, CreateSurveyRails.point(loc), dim);
         addition = new Addition(sheet.snapshot(), rail, candidate);
-        action = Action.FINISH;
+        openEditor(null);
         return (replaceArea ? "替换全部范围 " : "扩展范围 ") + rail.rails.size() + " 段 · 完成或取消";
     }
 
     private long sent = -1, version, sentVersion = -1;
-    private String message = "", dialog = "", value = "";
+    private String message = "";
     private long dialogId;
 
     StockSurvey(UUID document) {
@@ -204,105 +200,34 @@ final class StockSurvey {
         sent = -1;
     }
 
-    void selectTool(int index) {
-        if (editing() || !dialog.isEmpty() || index < 0 || index >= Tool.values().length) return;
-        tool = Tool.values()[index];
-        version++;
+    void beginRange(boolean replace) {
+        if (!editor || editing()) return;
+        closeEditor();
+        replaceArea = replace;
+        tool = Tool.APPEND;
+        report("请到现场右键钢轨预览范围");
     }
 
-    void selectAction(int index, boolean execute, ServerPlayer player) {
-        if (!editing() || !dialog.isEmpty() || index < 0 || index >= Action.values().length) return;
-        if (!SurveyToolState.actions(tool).contains(Action.values()[index])) return;
-        action = Action.values()[index];
-        version++;
-        if (execute && action != Action.SELECT) action(player);
-    }
-
-    void cycle(int step) {
-        if (!dialog.isEmpty()) return;
-        if (!editing()) {
-            var tools = SurveyToolState.tools();
-            tool =
-                    tools.get(
-                            Math.floorMod(
-                                    Math.max(0, tools.indexOf(tool)) + Integer.signum(step),
-                                    tools.size()));
-            message = "";
-            replaceArea = false;
-        } else {
-            var actions = SurveyToolState.actions(tool);
-            action =
-                    actions.get(
-                            Math.floorMod(
-                                    actions.indexOf(action) + Integer.signum(step),
-                                    actions.size()));
+    void applyAddition(ItemStack item) {
+        if (!editor || addition == null) return;
+        if (!Objects.equals(addition.original(), StationSheet.of(item).document)) {
+            done("原图已变化，请重新选取测绘范围");
+            return;
         }
-        version++;
+        addition.candidate().save(item);
+        warning = "";
+        done("测绘范围已更新");
     }
 
-    /** Returns true when the current edit action consumed the click, including clicks in air. */
-    boolean action(ServerPlayer player) {
-        if (!dialog.isEmpty()) return true;
-        if (addition != null) {
-            if (action == Action.SELECT) return false;
-            if (action == Action.FINISH) {
-                var item = player.getMainHandItem();
-                if (!Objects.equals(addition.original(), StationSheet.of(item).document)) {
-                    report("原图已变化，请重新选取测绘范围");
-                } else {
-                    addition.candidate().save(item);
-                    warning = "";
-                    report("测绘范围已更新");
-                }
-            } else report("已取消范围调整");
-            done(message);
-            return true;
-        }
-        if (draft == null || action == Action.SELECT) return false;
-        switch (action) {
-            case UNDO -> {
-                undo();
-            }
-            case CANCEL -> cancel();
-            case FINISH -> {
-                if (player != null) update(PaperArchive.get(player.getMainHandItem()));
-                if (!warning.isEmpty()) {
-                    report(warning);
-                    return true;
-                }
-                if (!draft.mainline) {
-                    message = draft.complete() ? "两端出站边界完整" : "股道未到两端出站信号机 · 将保存为不完整股道";
-                    show("name", draft.name());
-                } else {
-                    var item = player.getMainHandItem();
-                    try {
-                        finishRoutes(item);
-                    } catch (IllegalArgumentException e) {
-                        message = e.getMessage();
-                    }
-                }
-            }
-            default -> {}
-        }
-        version++;
-        return true;
-    }
-
-    String select(ServerPlayer player, StationSheet sheet, Point point) {
-        if (point == null) return report("未测绘");
-        if (draft != null) {
-            if (!warning.isEmpty()) return report(warning);
+    void select(StationSheet sheet, Point point) {
+        if (!editor || hasAddition()) return;
+        if (draft == null) focus(SurveyDraft.stock(sheet.document, point));
+        else if (!warning.isEmpty()) report(warning);
+        else {
             String result = operation.select(draft, point);
             focus(draft);
-            return report(result);
+            report(result);
         }
-        if (tool == Tool.STOCK) {
-            focus(SurveyDraft.stock(sheet.document, point));
-        } else if (tool == Tool.MAINLINE) {
-            openEditor(point);
-            return report("请选择线路并拖动定正线");
-        }
-        return message;
     }
 
     String report(String text) {
@@ -312,39 +237,8 @@ final class StockSurvey {
         return text;
     }
 
-    void show(String kind, String initial) {
-        dialog = kind;
-        value = initial;
-        dialogId = ++nextDialog;
-        version++;
-    }
-
     long dialogToken() {
         return dialogId;
-    }
-
-    void answer(ServerPlayer player, String op, String text, long token) {
-        if (token != dialogId || dialog.isEmpty()) return;
-        if (op.equals("dismiss")) {
-            dialog = "";
-            action = Action.SELECT;
-            version++;
-            return;
-        }
-        var item = player.getMainHandItem();
-        try {
-            if (!dialog.equals("name") || draft == null || draft.mainline) return;
-            update(PaperArchive.get(item));
-            if (!warning.isBlank()) throw new IllegalArgumentException(warning);
-            draft.commit(StationSheet.of(item).document, text).save(item);
-            done("股道已保存");
-            dialog = "";
-        } catch (IllegalArgumentException e) {
-            message = e.getMessage();
-            value = text;
-            dialogId = ++nextDialog;
-        }
-        version++;
     }
 
     static void sync(ServerPlayer player) {
@@ -370,7 +264,7 @@ final class StockSurvey {
             if (!s.hasAddition()) s.update(archive);
             doc = archive.sheet;
         }
-        if (!s.message.isBlank() && !s.editor && !s.editing() && s.dialog.isEmpty()) {
+        if (!s.message.isBlank() && !s.editor && !s.editing() && s.tool != Tool.APPEND) {
             if (s.expires == 0) s.expires = player.tickCount + 100;
             else if (s.expires <= player.tickCount) s.report("");
         }
@@ -425,13 +319,13 @@ final class StockSurvey {
         new SurveyToolState(
                         s.document,
                         s.tool,
-                        s.action,
+                        Action.SELECT,
                         s.editing(),
                         title,
                         s.warning.isEmpty() || s.replaceArea ? s.message : s.warning,
                         s.dialogId,
-                        s.editor ? "editor" : s.dialog,
-                        s.value)
+                        s.editor ? "editor" : "",
+                        !doc.sealed && doc.map != null ? APPEND_AVAILABLE : "")
                 .send(player);
         visible.put(player, s.document);
         s.sent = archive.revision;

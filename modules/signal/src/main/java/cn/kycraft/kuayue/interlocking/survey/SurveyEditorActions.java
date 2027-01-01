@@ -2,7 +2,6 @@ package cn.kycraft.kuayue.interlocking.survey;
 
 import static cn.kycraft.kuayue.interlocking.survey.StationSheet.Mark;
 import static cn.kycraft.kuayue.interlocking.survey.SurveyRails.*;
-import static cn.kycraft.kuayue.interlocking.survey.SurveyToolState.Tool;
 
 import net.minecraft.server.level.ServerPlayer;
 
@@ -50,7 +49,7 @@ final class SurveyEditorActions {
                                     "apply", "name")
                             .contains(a[0])) throw new IllegalArgumentException("请先确认或取消本次绘制");
             if (a[0].equals("apply") && session.hasAddition()) {
-                session.selectAction(SurveyToolState.Action.FINISH.ordinal(), true, player);
+                session.applyAddition(stack);
                 return;
             }
             if (session.hasAddition()) throw new IllegalArgumentException("请先确认或取消范围调整");
@@ -74,18 +73,15 @@ final class SurveyEditorActions {
                     result = "图纸编号已更新";
                 }
                 case "range", "replace" -> {
-                    session.closeEditor();
-                    session.replaceArea = a[0].equals("replace");
-                    session.selectTool(Tool.APPEND.ordinal());
-                    session.report("请到现场右键钢轨预览范围");
+                    session.beginRange(a[0].equals("replace"));
                     return;
                 }
                 case "stock" -> {
-                    session.tool = Tool.STOCK;
-                    session.select(player, sheet, point(sheet, a));
+                    session.select(sheet, point(sheet, a));
                     return;
                 }
                 case "remove" -> result = sheet.removeTrack(point(sheet, a), "");
+                case "removeRoute" -> result = sheet.removeRoute(UUID.fromString(a[1]));
                 case "mainline" -> {
                     var service = service(sheet, a, 3);
                     var end = new SurveyTarget(Integer.parseInt(a[6]), Double.parseDouble(a[7])).resolve(sheet.map());
@@ -110,7 +106,7 @@ final class SurveyEditorActions {
                     return;
                 }
                 case "select" -> {
-                    if (session.draft != null) session.select(player, sheet, point(sheet, a));
+                    if (session.draft != null) session.select(sheet, point(sheet, a));
                     return;
                 }
                 case "undo" -> {

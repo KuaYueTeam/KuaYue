@@ -183,34 +183,15 @@ public class PaperAcceptance {
     }
 
     void click(ItemStack sheet, Mode mode, BlockPos pos, boolean sneak) {
-        interact(sheet, mode, pos, sneak, false);
-    }
-
-    void toolClick(ItemStack sheet, Mode mode, BlockPos pos, boolean sneak) {
-        interact(sheet, mode, pos, sneak, true);
-    }
-
-    private void interact(
-            ItemStack sheet, Mode mode, BlockPos pos, boolean sneak, boolean handheld) {
         if (player.containerMenu != player.inventoryMenu) player.closeContainer();
         player.setItemInHand(InteractionHand.MAIN_HAND, sheet);
-        var tool =
-                switch (mode) {
-                    case SURVEY -> SurveyToolState.Tool.VIEW;
-                    case TRACK -> SurveyToolState.Tool.STOCK;
-                    case ROUTE -> SurveyToolState.Tool.MAINLINE;
-                    case MILEAGE -> SurveyToolState.Tool.MILEAGE;
-                };
         var session = StockSurvey.get(player);
-        if (session.draft != null && session.tool != tool)
-            throw new IllegalStateException("先完成或取消当前测绘草稿");
         if (session.editor) session.closeEditor();
-        session.selectTool(tool.ordinal());
         player.setPos(pos.getX() + .5, pos.getY() + 1.1, pos.getZ() + .5);
         player.setYRot(-90);
         player.setShiftKeyDown(sneak);
         var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
-        if (!handheld && mode != Mode.SURVEY)
+        if (mode != Mode.SURVEY)
             fieldMenu(sheet, mode, pos, sneak || mode == Mode.MILEAGE);
         else sheet.onItemUseFirst(new UseOnContext(player, InteractionHand.MAIN_HAND, hit));
         player.setShiftKeyDown(false);
