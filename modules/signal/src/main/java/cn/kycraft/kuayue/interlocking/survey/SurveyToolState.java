@@ -12,7 +12,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 
 import java.util.*;
 
-/** Server-owned tool selection; it is independent of the saved geometry preview. */
+/** Held drawing status and the server-issued editor session token. */
 record SurveyToolState(
         UUID document,
         Tool tool,
@@ -24,39 +24,14 @@ record SurveyToolState(
         String dialog,
         String value)
         implements CustomPacketPayload {
-    enum Tool {
-        VIEW("查看图纸"),
-        STOCK("股道"),
-        MAINLINE("定正线"),
-        MILEAGE("里程标定"),
-        APPEND("扩展范围");
-        final String title;
+    // Keep v3 enum ordinals stable for existing connections.
+    enum Tool { VIEW, STOCK, MAINLINE, MILEAGE, APPEND }
+    enum Action { SELECT, UNDO, FINISH, CANCEL }
 
-        Tool(String title) {
-            this.title = title;
-        }
-    }
+    static final String APPEND_AVAILABLE = "append";
 
-    static List<Tool> tools() {
-        return List.of(Tool.VIEW, Tool.STOCK, Tool.MAINLINE, Tool.MILEAGE);
-    }
-
-    enum Action {
-        SELECT("选取轨道"),
-        UNDO("撤销一步"),
-        FINISH("完成"),
-        CANCEL("取消");
-        final String title;
-
-        Action(String title) {
-            this.title = title;
-        }
-    }
-
-    static List<Action> actions(Tool tool) {
-        return tool == Tool.APPEND
-                ? List.of(Action.FINISH, Action.CANCEL)
-                : List.of(Action.values());
+    boolean canAppend() {
+        return !editing && dialog.isEmpty() && tool == Tool.VIEW && APPEND_AVAILABLE.equals(value);
     }
 
     private static final ModuleService<java.util.function.Consumer<SurveyToolState>>

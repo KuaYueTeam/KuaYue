@@ -21,7 +21,11 @@ public record SurveyInput(
         String value,
         long token)
         implements CustomPacketPayload {
+    // USE carries the current rail hit and capture intent together. Never persist an Alt selection.
+    static final int APPEND = 1;
+
     public enum Op {
+        // Preserve the v3 wire ordinals. Retired field controls are ignored.
         CYCLE,
         USE,
         ANSWER,
@@ -91,14 +95,8 @@ public record SurveyInput(
                         }
                         case EDIT -> SurveyEditorActions.handle(p, session, m.value, m.token);
                         case REFRESH -> session.refresh();
-                        case CYCLE -> session.cycle(m.step);
-                        case USE -> SurveyPaper.apply(p, m.pos, m.curve);
-                        case ANSWER, DISMISS ->
-                                session.answer(
-                                        p,
-                                        m.op == Op.DISMISS ? "dismiss" : "answer",
-                                        m.value,
-                                        m.token);
+                        case USE -> SurveyPaper.apply(p, m.pos, m.curve, m.step == APPEND);
+                        case CYCLE, ANSWER, DISMISS -> { return; }
                     }
                     StockSurvey.sync(p);
                 });

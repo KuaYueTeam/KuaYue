@@ -185,35 +185,6 @@ final class StockOutline {
                         .lineWidth(line.width);
         var point = target(mc);
         if (point != null) point = outline.view.map().rebind(point, Vec3.ZERO);
-        if (point != null
-                && SurveyClient.current()
-                && SurveyClient.state.tool() == SurveyToolState.Tool.STOCK
-                && !SurveyClient.state.editing()) {
-            var target = point;
-            var stocks =
-                    outline.view.paths().stream()
-                            .filter(
-                                    path ->
-                                            path.role() == StockPreview.Role.STOCK
-                                                    && !offsets(path.legs(), target).isEmpty())
-                            .toList();
-            var legs =
-                    stocks.size() == 1
-                            ? stocks.getFirst().legs()
-                            : stocks.isEmpty() ? outline.view.map().track(target) : List.<Leg>of();
-            if (!legs.isEmpty()) {
-                var hover = new SurveyPreviewGeometry.Path(outline.view.map(), legs).samples();
-                for (int i = 1; i < hover.size(); i++)
-                    if (hover.get(i - 1).edge().equals(hover.get(i).edge()))
-                        Outliner.getInstance()
-                                .showLine(
-                                        List.of("survey-stock-hover", i),
-                                        hover.get(i - 1).position().add(0, .27, 0),
-                                        hover.get(i).position().add(0, .27, 0))
-                                .colored(StockPreview.Role.STOCK.color)
-                                .lineWidth(.11f);
-            }
-        }
         var selected =
                 point == null
                         ? null
