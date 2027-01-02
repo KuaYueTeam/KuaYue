@@ -1,0 +1,28 @@
+{
+    "variants": {
+        "facing=east,diagonal=false": {
+            "model": "kuayue:block/overhead_line/overhead_line_grid_a1"
+        },
+        "facing=south,diagonal=false": {
+            "model": "kuayue:block/overhead_line/overhead_line_grid_a1"
+        },
+        "facing=west,diagonal=false": {
+            "model": "kuayue:block/overhead_line/overhead_line_grid_a1"
+        },
+        "facing=north,diagonal=false": {
+            "model": "kuayue:block/overhead_line/overhead_line_grid_a1"
+        },
+        "facing=east,diagonal=true": {
+            "model": "kuayue:block/overhead_line/overhead_line_grid_a1"
+        },
+        "facing=south,diagonal=true": {
+            "model": "kuayue:block/overhead_line/overhead_line_grid_a1"
+        },
+        "facing=west,diagonal=true": {
+            "model": "kuayue:block/overhead_line/overhead_line_grid_a1"
+        },
+        "facing=north,diagonal=true": {
+            "model": "kuayue:block/overhead_line/overhead_line_grid_a1"
+        }
+    }
+}

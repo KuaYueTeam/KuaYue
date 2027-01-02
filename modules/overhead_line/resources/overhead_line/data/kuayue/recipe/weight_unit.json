@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    " II",
+    "I I",
+    " II"
+  ],
+  "key": {
+    "I": {
+      "item": "minecraft:stone"
+    }
+  },
+  "result": {
+    "id": "kuayue:weight_unit",
+    "count": 1
+  }
+}

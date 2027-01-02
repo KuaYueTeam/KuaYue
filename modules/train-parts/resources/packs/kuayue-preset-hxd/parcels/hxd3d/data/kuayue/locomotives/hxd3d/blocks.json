@@ -74,7 +74,7 @@
     },
     {
       "id": "kuayue:hxd3d_pantograph",
-      "type": "single_arm_pantograph",
+      "type": "overhead_pantograph",
       "registry_group": "kuayue:hxd3d_panels"
     },
     {

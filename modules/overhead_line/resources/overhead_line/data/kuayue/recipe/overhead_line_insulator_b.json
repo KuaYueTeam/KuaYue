@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "kuayue:overhead_line_insulator_a"
+    },
+    {
+      "item": "kuayue:overhead_line_insulator_a"
+    },
+    {
+      "item": "minecraft:iron_ingot"
+    }
+  ],
+  "result": {
+    "id": "kuayue:overhead_line_insulator_b",
+    "count": 1
+  }
+}

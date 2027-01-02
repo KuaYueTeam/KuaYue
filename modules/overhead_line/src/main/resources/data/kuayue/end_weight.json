@@ -1,0 +1,31 @@
+{
+  "stone": 14,
+  "iron": 42,
+  "thickness": 0.0625,
+  "diameter": 0.375,
+  "rod": 8,
+  "tray": 5,
+  "mount": 95,
+  "ratio": 1,
+  "travel": 5,
+  "capacity": 16,
+  "rating": 12000,
+  "insulator": 20000,
+  "radius": 0.15625,
+  "contact": {
+    "kgM": 1.068,
+    "target": 5000,
+    "min": 4500,
+    "max": 5500,
+    "ea": 14400000,
+    "alpha": 1.7e-05
+  },
+  "messenger": {
+    "kgM": 1.068,
+    "target": 6000,
+    "min": 5400,
+    "max": 6600,
+    "ea": 14400000,
+    "alpha": 1.7e-05
+  }
+}

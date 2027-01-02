@@ -1,0 +1,318 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "kuayue:block/overhead_line/overhead_line_grid_a1"
+  },
+  "rig": {
+    "code": "A1",
+    "z": 0,
+
+    "controls": [
+      {
+        "id": "offset",
+        "label": "拉出值 / 格",
+        "min": -0.375,
+        "max": 0.375,
+        "step": 0.0625,
+        "reset": 0
+      },
+
+      {
+        "id": "length",
+        "label": "长度 ×",
+        "min": 0.5,
+        "max": 2,
+        "step": 0.01,
+        "reset": 1
+      },
+
+      {
+        "id": "lift",
+        "label": "升降 / 格",
+        "min": -1.5,
+        "max": 1.5,
+        "step": 0.01,
+        "reset": 0
+      },
+
+      {
+        "id": "angle",
+        "label": "局部 Z / °",
+        "min": -45,
+        "max": 45,
+        "step": 1,
+        "reset": 0
+      }
+    ],
+
+    "anchors": {
+      "electronicwire": "hanger_wire",
+      "contactwirepoint": "hanger_wire",
+      "overheadlinewirepoint": "hanger_messenger"
+    },
+
+    "frames": {
+      "mount": {
+        "type": "rotate",
+        "pivot": [0.446875, 1.078125],
+        "control": "angle"
+      },
+
+      "beam": {
+        "type": "scale",
+        "parent": "mount",
+        "pivot": [0, 0],
+        "control": "length"
+      },
+
+      "joint": {
+        "type": "rigid_follow",
+        "parent": "beam",
+        "pivot": [-1.65625, 0]
+      },
+
+      "diagonal": {
+        "type": "linkage",
+        "parent": "joint",
+        "pivot": [0.446875, 0.078125],
+        "root": [-0.06252306680682612, 0.2754098291672367],
+        "tip": [-1.679312248701578, 0.9451058358061437]
+      },
+
+      "diagonalMount": {
+        "type": "rigid_follow",
+        "parent": "diagonal",
+        "pivot": [-0.06252306680682612, 0.2754098291672367]
+      },
+
+      "carrierSeat": {
+        "type": "rigid_follow",
+        "parent": "diagonal",
+        "pivot": [-0.571875, 0.375]
+      },
+
+      "carrier": {
+        "type": "scale",
+        "parent": "carrierSeat",
+        "control": "length",
+        "pivot": [-0.571875, 0.375]
+      },
+
+      "braceSeat": {
+        "type": "rigid_follow",
+        "parent": "diagonal",
+        "pivot": [-0.3355687137060604, 0.4899833080372467]
+      },
+
+      "brace": {
+        "type": "segment",
+        "parent": "diagonal",
+        "target": "hanger_upper_inner_clip",
+        "root": [-0.3355687137060604, 0.4899833080372467],
+        "tip": [-0.1430311117973746, 0.954810197831988]
+      },
+
+      "dropper": {
+        "type": "segment",
+        "parent": "carrier",
+        "target": "joint",
+        "root": [-1.8185068719693256, 0.3810106419589205],
+        "tip": [-1.6020515555378219, 0.9035800025356172]
+      },
+
+      "register": {
+        "type": "rigid_follow",
+        "parent": "carrier",
+        "pivot": [-2.146875, 0]
+      }
+    },
+
+    "bones": {
+      "hanger_messenger": {
+        "type": "rigid_follow",
+        "parent": "beam",
+        "pivot": [-1.65625, 0]
+      },
+
+      "hanger_wire": {
+        "type": "translate",
+        "control": "offset",
+        "axis": [1, 0],
+        "parent": "register"
+      },
+
+      "hanger_upper_arm": {
+        "type": "follow",
+        "parent": "beam"
+      },
+
+      "hanger_upper_outer_clip": {
+        "type": "rigid_follow",
+        "parent": "beam",
+        "pivot": [-1.65625, 0]
+      },
+
+      "hanger_upper_inner_clip": {
+        "type": "rigid_follow",
+        "parent": "beam",
+        "pivot": [-0.15625, 0]
+      },
+
+      "hanger_register_clip": {
+        "type": "follow",
+        "parent": "register"
+      },
+
+      "hanger_carrier_inner_clip": {
+        "type": "follow",
+        "parent": "braceSeat"
+      },
+
+      "hanger_carrier_joint_clip": {
+        "type": "rigid_follow",
+        "parent": "carrier",
+        "pivot": [-0.575, 0]
+      },
+
+      "hanger_carrier_arm_0": {
+        "type": "follow",
+        "parent": "carrier"
+      },
+
+      "hanger_carrier_arm_1": {
+        "type": "follow",
+        "parent": "carrier"
+      },
+
+      "hanger_carrier_collar": {
+        "type": "follow",
+        "parent": "carrier"
+      },
+
+      "hanger_carrier_sleeve": {
+        "type": "follow",
+        "parent": "carrier"
+      },
+
+      "hanger_carrier_ring_0": {
+        "type": "follow",
+        "parent": "carrier"
+      },
+
+      "hanger_carrier_ring_1": {
+        "type": "follow",
+        "parent": "carrier"
+      },
+
+      "hanger_carrier_spacer": {
+        "type": "follow",
+        "parent": "carrier"
+      },
+
+      "hanger_diagonal_arm_0": {
+        "type": "follow",
+        "parent": "diagonal"
+      },
+
+      "hanger_diagonal_arm_1": {
+        "type": "follow",
+        "parent": "diagonal"
+      },
+
+      "hanger_diagonal_arm_2": {
+        "type": "follow",
+        "parent": "diagonal"
+      },
+
+      "hanger_diagonal_ring": {
+        "type": "follow",
+        "parent": "diagonal"
+      },
+
+      "hanger_diagonal_sleeve": {
+        "type": "follow",
+        "parent": "diagonal"
+      },
+
+      "hanger_diagonal_collar": {
+        "type": "follow",
+        "parent": "diagonal"
+      },
+
+      "hanger_short_brace": {
+        "type": "follow",
+        "parent": "brace"
+      },
+
+      "hanger_register_arm": {
+        "type": "segment",
+        "parent": "register",
+        "target": "hanger_wire",
+        "root": [-2.133090107, 0.268681341],
+        "tip": [-1.245270926, 0.071856567]
+      },
+
+      "hanger_upper_end_cap": {
+        "type": "rigid_follow",
+        "parent": "beam",
+        "pivot": [-1.9375, 0]
+      },
+
+      "hanger_upper_root_cap": {
+        "type": "follow",
+        "parent": "mount"
+      },
+
+      "hanger_register_joint": {
+        "type": "follow",
+        "parent": "register"
+      },
+
+      "hanger_fixed_upper": {
+        "type": "fixed"
+      },
+
+      "hanger_fixed_lower": {
+        "type": "fixed"
+      },
+
+      "hanger_diagonal_root_cap": {
+        "type": "follow",
+        "parent": "diagonalMount"
+      },
+
+      "hanger_register_link": {
+        "type": "segment",
+        "parent": "carrier",
+        "target": "hanger_wire",
+        "root": [-0.8124420397580795, 0.3631210306586815],
+        "tip": [-1.304993988160479, 0.07874603065868149]
+      },
+
+      "hanger_dropper": {
+        "type": "follow",
+        "parent": "dropper"
+      },
+
+      "hanger_upper_insulator_core": {
+        "type": "follow",
+        "parent": "mount"
+      },
+
+      "hanger_upper_insulator": {
+        "type": "follow",
+        "parent": "mount"
+      },
+
+      "hanger_lower_insulator_core": {
+        "type": "follow",
+        "parent": "diagonalMount"
+      },
+
+      "hanger_lower_insulator": {
+        "type": "follow",
+        "parent": "diagonalMount"
+      }
+    }
+  }
+}

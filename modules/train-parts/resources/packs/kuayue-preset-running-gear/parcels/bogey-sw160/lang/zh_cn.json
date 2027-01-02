@@ -1,4 +1,6 @@
 {
+    "block.kuayue.sw160_bogey": "SW160转向架",
+    "block.kuayue.sw160_bogey_a": "SW160转向架（安山岩）",
     "msg.bogey.style.changed.block.kuayue.sw160_bogey": "当前转向架: SW160",
     "msg.bogey.style.changed.block.kuayue.sw160_bogey_a": "当前转向架: SW160"
 }

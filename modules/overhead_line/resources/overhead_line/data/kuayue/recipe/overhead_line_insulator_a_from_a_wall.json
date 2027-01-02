@@ -1,0 +1,13 @@
+{
+    "type": "minecraft:crafting_shapeless",
+    "category": "misc",
+    "ingredients": [
+        {
+            "item": "kuayue:overhead_line_insulator_a_wall"
+        }
+    ],
+    "result": {
+        "count": 1,
+        "id": "kuayue:overhead_line_insulator_a"
+    }
+}

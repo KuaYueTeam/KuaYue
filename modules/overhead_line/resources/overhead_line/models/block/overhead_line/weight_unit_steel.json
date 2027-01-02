@@ -1,0 +1,7 @@
+{
+  "parent": "kuayue:block/overhead_line/weight_unit",
+  "textures": {
+    "particle": "kuayue:block/overhead_line/weight_light",
+    "unit": "kuayue:block/overhead_line/weight_light"
+  }
+}

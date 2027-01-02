@@ -1,0 +1,20 @@
+{
+    "type": "minecraft:crafting_shaped",
+    "category": "misc",
+    "pattern": [
+        "ISS",
+        "I S"
+    ],
+    "key": {
+        "I": {
+            "item": "kuayue:overhead_line_insulator_a"
+        },
+        "S": {
+            "item": "kuayue:weathering_resistant_steel_pole"
+        }
+    },
+    "result": {
+        "count": 1,
+        "id": "kuayue:overhead_line_support_b2"
+    }
+}

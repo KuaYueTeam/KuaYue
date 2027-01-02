@@ -1,0 +1,8 @@
+{
+  "bones": [
+    {
+      "name": "electronicwire",
+      "pivot": [20, -4, 0]
+    }
+  ]
+}

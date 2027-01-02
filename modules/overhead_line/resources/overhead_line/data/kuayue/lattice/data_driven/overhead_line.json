@@ -1,0 +1,5 @@
+{
+  "on_register": [
+    "lattice_content/overhead_line.json"
+  ]
+}

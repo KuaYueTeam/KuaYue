@@ -1,0 +1,16 @@
+{
+    "variants": {
+        "facing=south": {
+            "model": "kuayue:block/overhead_line/end_weight_cell"
+        },
+        "facing=north": {
+            "model": "kuayue:block/overhead_line/end_weight_cell"
+        },
+        "facing=west": {
+            "model": "kuayue:block/overhead_line/end_weight_cell"
+        },
+        "facing=east": {
+            "model": "kuayue:block/overhead_line/end_weight_cell"
+        }
+    }
+}

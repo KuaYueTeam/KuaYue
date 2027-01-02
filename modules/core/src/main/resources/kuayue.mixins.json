@@ -7,6 +7,7 @@
         "BogeyStyleMessageMixin",
         "BucketItemMixin",
         "ConfigurationInitializationMixin",
+        "ServerUseItemOnReachMixin",
         "CarriageAccessor",
         "CarriageBogeyAccessor",
         "CarriageContraptionAccessor",
@@ -19,6 +20,7 @@
         "client.CameraPoseMixin",
         "client.CreativeModeInventoryScreenAccessor",
         "client.CreativeModeInventoryScreenMixin",
+        "client.LatticeBedrockAlphaMixin",
         "client.WorldOpenPackHistoryMixin"
     ],
     "injectors": {

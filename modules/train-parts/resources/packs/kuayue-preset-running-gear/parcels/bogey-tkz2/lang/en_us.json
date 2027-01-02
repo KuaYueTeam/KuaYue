@@ -1,4 +1,7 @@
 {
+    "block.kuayue.tkz2_bogey": "TKZ2 Bogey",
+    "block.kuayue.tkz2_motor_bogey": "TKZ2 Bogey (Axle Generator)",
+    "block.kuayue.tkz2_motor_backward_bogey": "TKZ2 Bogey (Axle Generator, Reversed)",
     "msg.bogey.style.changed.block.kuayue.tkz2_bogey": "current bogey: TKZ2",
     "msg.bogey.style.changed.block.kuayue.tkz2_motor_backward_bogey": "current bogey: TKZ2(Motor Backward)",
     "msg.bogey.style.changed.block.kuayue.tkz2_motor_bogey": "current bogey: TKZ2(Motor)"

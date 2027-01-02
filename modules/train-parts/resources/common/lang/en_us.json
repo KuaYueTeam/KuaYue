@@ -1,4 +1,10 @@
 {
+    "train_panel_tab": "Kuayue · Train Parts",
+    "block.kuayue.company_panel_block": "Carriage Extension Panel",
+    "block.kuayue.company_panel_door": "Carriage Extension Door",
+    "block.kuayue.company_panel_sliding_door": "Carriage Extension Sliding Door",
+    "block.kuayue.company_panel_floor": "Carriage Extension Floor",
+    "block.kuayue.company_panel_carport": "Carriage Extension Roof",
     "block.kuayue.auxiliary_reservoir": "carriage auxiliary reservoir",
     "block.kuayue.auxiliary_reservoir_longitudinal": "carriage auxiliary reservoir (longitudinal)",
     "block.kuayue.blueprint_table": "Blueprint Table",

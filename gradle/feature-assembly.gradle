@@ -1,7 +1,7 @@
 // The release composition is deliberately explicit. Previews join development runs only.
 rootProject.ext.releaseModuleNames = [
         'core', 'radio', 'dispatch', 'signal', 'interlocking', 'driving', 'train-parts',
-        'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions'
+        'scheduling', 'ui', 'tech-tree', 'signage', 'coupling', 'update', 'provisions', 'overhead_line'
 ]
 
 def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
@@ -133,7 +133,7 @@ def checkFeatureBoundaries = tasks.register('checkFeatureBoundaries') {
                     || outer in ['StationMap', 'ObjectTree', 'DesignModes', 'TreeIcons', 'TrialPanel',
                                  'SurveyLessonView', 'SurveyPreviewText', 'SlabBlockItem',
                                  'CustomRenderedRegistry', 'TrainPanelSignageRegistries',
-                                 'BlueprintTableBlockEntity', 'SignageRegistries', 'CarModelUi']
+                                 'BlueprintTableBlockEntity', 'SignageRegistries', 'CarModelUi', 'OverheadLineFactoies']
         }
 
         def strictDistModules = ['core', 'signal', 'interlocking', 'driving', 'scheduling', 'dispatch', 'radio'] as Set
@@ -180,7 +180,7 @@ def distributionProject = project(':distribution')
 (releaseProjects + [distributionProject]).each { p ->
     p.plugins.apply('java-library')
 }
-['train-parts', 'signage'].each { name ->
+['train-parts', 'signage', 'overhead_line'].each { name ->
     def module = project(":modules:$name")
     module.afterEvaluate {
         // FML-backed library tests load the same mod composition as the published distribution.
