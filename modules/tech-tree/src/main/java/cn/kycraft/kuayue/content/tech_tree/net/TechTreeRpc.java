@@ -41,6 +41,7 @@ public final class TechTreeRpc {
         UNLOCK_NODE.register(parent);
         UNLOCK_GROUP.register(parent);
         CLOSE.register(parent);
+        SNAPSHOT_PUSH.register(parent);
     }
 
     public static OpenRequest open() {
