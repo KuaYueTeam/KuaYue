@@ -7,51 +7,46 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 /**
- * Computes an initial zoom that fits the rendered block bounds of a blueprint into a preview viewport.
- *
- * <p>Lattice's {@code ModelPreviewCamera} frames every preview around the bounding sphere of the
- * model bounds, so a long train leaves large empty margins at zoom {@code 1}. This class uses the
- * same camera formula together with the bounds of the actual rendered (non-air) blocks, projects
- * the eight bounding box corners through the default yaw/pitch rotation, and solves for the zoom
- * at which the projected box fills the viewport on its limiting axis.</p>
+ * Computes an initial preview zoom that fits a blueprint's rendered block bounds into the viewport
+ * for a given yaw, pitch and aspect ratio. Shared by the creative tab previews and the blueprint
+ * table home page.
  */
-final class BlueprintPreviewFraming {
+public final class BlueprintPreviewFraming {
 
-    /** Zoom used while bounds are unavailable or cannot be framed. */
+    /** Zoom used when bounds are unavailable or cannot be framed. */
     static final float DEFAULT_ZOOM = 1.0f;
 
-    /** Small margin kept between the projected bounding box and the viewport edges. */
+    /** Margin between the projected bounding box and the viewport edges. */
     private static final float FILL = 0.97f;
 
     private BlueprintPreviewFraming() {
     }
 
     /**
-     * Samples the source in its assembled layout and computes the fit zoom from its rendered bounds.
-     * The source is not modified and must not have been handed to a preview yet.
+     * Computes the fit zoom from the assembled snapshot bounds of {@code source}. Do not pass a
+     * source that has already been handed to a preview.
      *
      * @param source model source to frame
      * @param aspect viewport width divided by height
      * @param yaw    camera yaw in radians
      * @param pitch  camera pitch in radians
-     * @return a finite positive fit zoom, or {@link #DEFAULT_ZOOM} when no snapshot is available
+     * @return finite positive fit zoom, or {@link #DEFAULT_ZOOM} when no snapshot is available
      */
-    static float fitZoom(MinecraftModelSource source, float aspect, float yaw, float pitch) {
+    public static float fitZoom(MinecraftModelSource source, float aspect, float yaw, float pitch) {
         MinecraftModelSource.Snapshot snapshot = source.snapshot(LayerLayout.ASSEMBLED, 0);
         return snapshot == null ? DEFAULT_ZOOM : fitZoom(snapshot.bounds(), aspect, yaw, pitch);
     }
 
     /**
-     * Computes the zoom that makes the projected bounds fill the viewport, mirroring the
-     * half-extent and radius formula of Lattice's {@code ModelPreviewCamera.frame}.
+     * Computes the zoom at which the projected {@code bounds} fill the viewport on the limiting axis.
      *
      * @param bounds model bounds in source-local coordinates
      * @param aspect viewport width divided by height
      * @param yaw    camera yaw in radians
      * @param pitch  camera pitch in radians
-     * @return a finite positive fit zoom, or {@link #DEFAULT_ZOOM} when the input is degenerate
+     * @return finite positive fit zoom, or {@link #DEFAULT_ZOOM} when the input is degenerate
      */
-    static float fitZoom(ModelBounds bounds, float aspect, float yaw, float pitch) {
+    public static float fitZoom(ModelBounds bounds, float aspect, float yaw, float pitch) {
         if (!(aspect > 0) || !Float.isFinite(aspect)
                 || !Float.isFinite(yaw) || !Float.isFinite(pitch)) {
             return DEFAULT_ZOOM;

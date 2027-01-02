@@ -5,19 +5,37 @@ import cn.kycraft.kuayue.content.tech_tree.TechTreeSystem;
 import com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.ColorBorderTexture;
 import com.lowdragmc.lowdraglib2.gui.texture.ColorRectTexture;
+import com.lowdragmc.lowdraglib2.gui.texture.SpriteTexture;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * Textures of the blueprint table board.
- *
- * <p>Small widgets (node plates, buttons, bars) still come from the NeoKuayue GUI sheets; the large
- * 300x150 table background is gone on purpose. The board is painted straight onto the physical table
- * model, so the furniture itself is the backdrop and only the tree UI is drawn on top of it.</p>
+ * GUI textures of the blueprint table. The blueprint home page uses the new sheets
+ * ({@code new_blueprint_table_main.png}, {@code new_blueprint_buttons.png}); tree widgets use the
+ * legacy {@code blueprint_buttons.png} slices; {@code new_blueprint_table_tech.png} is reserved.
  */
 public final class TechTreeTextures {
 
     public static final ResourceLocation TABLE_BUTTONS =
             ResourceLocation.fromNamespaceAndPath("kuayue", "textures/gui/tech_tree/blueprint_table/blueprint_buttons.png");
+
+    /** Blueprint home backdrop sheet (300x150 canvas, opaque 272x142 frame at 0,0). */
+    public static final ResourceLocation HOME_SHEET =
+            ResourceLocation.fromNamespaceAndPath("kuayue",
+                    "textures/gui/tech_tree/blueprint_table/new_blueprint_table_main.png");
+
+    /** Blueprint home control sheet: close button at (0,0), tree button at (0,16)/(0,24), tile plate at (0,33). */
+    public static final ResourceLocation HOME_BUTTONS =
+            ResourceLocation.fromNamespaceAndPath("kuayue",
+                    "textures/gui/tech_tree/blueprint_table/new_blueprint_buttons.png");
+
+    /** Tech tree page backdrop sheet, reserved for the next revision. */
+    public static final ResourceLocation HOME_TECH =
+            ResourceLocation.fromNamespaceAndPath("kuayue",
+                    "textures/gui/tech_tree/blueprint_table/new_blueprint_table_tech.png");
+
+    /** Opaque content size of the home sheet inside its 300x150 canvas. */
+    public static final int HOME_FRAME_WIDTH = 272;
+    public static final int HOME_FRAME_HEIGHT = 142;
 
     /** Sheet dimensions, hard-coded so no texture-manager probing is involved. */
     private static final int BUTTONS = 128;
@@ -54,6 +72,29 @@ public final class TechTreeTextures {
     /** Board backdrop: warm parchment over the model, no sheet blit. */
     public static IGuiTexture boardPaper() {
         return new ColorRectTexture(0xF2E8D6);
+    }
+
+    /** @return the opaque 272x142 home backdrop sprite from {@link #HOME_SHEET} */
+    public static IGuiTexture homeBackground() {
+        return SpriteTexture.of(HOME_SHEET).setSprite(0, 0, HOME_FRAME_WIDTH, HOME_FRAME_HEIGHT);
+    }
+
+    /** @return the horizontally 3-sliced green close button (32x12 at 0,0 of {@link #HOME_BUTTONS}) */
+    public static IGuiTexture homeCloseButton() {
+        return SpriteTexture.of(HOME_BUTTONS).setSprite(0, 0, 32, 12).setBorder(1, 0, 1, 0);
+    }
+
+    /**
+     * @param pressed {@code true} for the pressed/hover sprite at y=24, {@code false} for the raised sprite at y=16
+     * @return the 32x8 green up-arrow button that opens the tech tree
+     */
+    public static IGuiTexture homeTreeButton(boolean pressed) {
+        return SpriteTexture.of(HOME_BUTTONS).setSprite(0, pressed ? 24 : 16, 32, 8);
+    }
+
+    /** @return the 9-sliced blue footer tile plate (34x16 at 0,33 of {@link #HOME_BUTTONS}) */
+    public static IGuiTexture homeTilePlate() {
+        return SpriteTexture.of(HOME_BUTTONS).setSprite(0, 33, 34, 16).setBorder(1, 1, 1, 1);
     }
 
     /** Blueprint-table sheet background, kept for the screen host. */

@@ -27,7 +27,7 @@ class LocomotiveSchematicTest {
     @Test
     void bundledDoorsUseRegisteredEntitiesAndPanelsGenerateTheirOwnCompanions() throws IOException {
         checkDoors("df", "df11", "df11", 4);
-        checkDoors("df", "df11", "df11g", 6);
+        checkDoors("df", "df11g", "df11g", 6);
         checkDoors("df", "df21", "df21_early", 6);
         checkDoors("df", "df21", "df21_modern", 4);
         checkDoors("hxd", "hxd3d", "hxd3d", 4);

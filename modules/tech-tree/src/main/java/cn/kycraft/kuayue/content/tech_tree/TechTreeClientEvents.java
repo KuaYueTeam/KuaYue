@@ -3,37 +3,28 @@ package cn.kycraft.kuayue.content.tech_tree;
 import cn.kycraft.kuayue.content.tech_tree.block.BlueprintTableBlockEntity;
 import cn.kycraft.kuayue.content.tech_tree.screen.TechTreeScreen;
 import cn.kycraft.kuayue.content.tech_tree.screen.TechTreeTableSurface;
-import cn.kycraft.kuayue.content.tech_tree.screen.WarThunderTheme;
+import cn.kycraft.kuayue.content.tech_tree.screen.ViewPortController;
 
 import net.minecraft.client.Minecraft;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 
 /**
- * Client glue: warms the snapshot, keeps an open board fresh and drops every mount on exit.
- *
- * <p>Both listeners are registered by hand in {@link #register()} from the module bootstrap. The
- * annotation below is kept for the events that do fire through the mod container's scan, but the
- * module ships in its own jar and that scan is not reliable for it, which is why the tick and login
- * paths are explicit.</p>
+ * Client event glue for the tech tree: snapshot warm-up, board mounting/refresh, pointer input and
+ * free-view drag/scroll/HUD handling. All game-bus listeners are registered once by {@link #register()}.
  */
-@EventBusSubscriber(modid = "kuayue", value = Dist.CLIENT)
 public final class TechTreeClientEvents {
 
     private static final int REFRESH_TICKS = 10;
-    /**
-     * Mount/prune cadence, in ticks.
-     *
-     * <p>Two seconds: tables do not move, and new ones arrive through {@code PENDING_MOUNTS} (chunk
-     * loads) rather than from a search, so this pass only drains that list and validates live mounts.
-     * The old ten-tick cadence existed because the pass used to walk a 129^3 block cube.</p>
-     */
+    /** Mount/prune cadence, in ticks (2 seconds). */
     private static final int MOUNT_TICKS = 40;
+
+    /** Free-view orbit sensitivity, in degrees per GUI pixel of mouse drag. */
+    private static final double FREE_VIEW_ROTATE_SPEED = 0.3;
+    /** Free-view zoom multiplier per scroll notch. */
+    private static final double FREE_VIEW_ZOOM_STEP = 1.2;
 
     private static int tickCounter;
     private static int refreshCounter;
@@ -42,17 +33,10 @@ public final class TechTreeClientEvents {
     private TechTreeClientEvents() {
     }
 
-    /** Registers the game-bus listeners; idempotent. */
-    /**
-     * Diagnostic switch: when {@code false}, every client hook of this module is skipped and the blueprint
-     * table renders as a plain block.
-     *
-     * <p>Set from the JVM property {@code -Dkuayue.disableTechTree=true} so the A/B comparison needs a
-     * restart but no code edit. With the hooks off there is no snapshot request, no nearby scan, no board
-     * mount and no world-UI registration — anything that still stutters then is not coming from here.</p>
-     */
+    /** Diagnostic switch: set {@code -Dkuayue.disableTechTree=true} to skip every client hook. */
     private static final boolean ENABLED = !Boolean.getBoolean("kuayue.disableTechTree");
 
+    /** Registers all game-bus listeners and the camera pose provider; idempotent. */
     public static synchronized void register() {
         if (registered) return;
         registered = true;
@@ -60,56 +44,66 @@ public final class TechTreeClientEvents {
             TechTreeSystem.logWarn("Tech tree client hooks DISABLED (-Dkuayue.disableTechTree=true)");
             return;
         }
-        cn.kycraft.kuayue.client.ClientCameraPose.setProvider(TechTreeTableSurface::pointerCamera);
+        cn.kycraft.kuayue.client.ClientCameraPose.setProvider(ViewPortController::pointerCamera);
         var bus = net.neoforged.neoforge.common.NeoForge.EVENT_BUS;
-        bus.addListener(TechTreeClientEvents::onScratchTick);
-        bus.addListener(TechTreeClientEvents::onScratchLogin);
-        bus.addListener(TechTreeClientEvents::onScratchLogout);
+        bus.addListener(TechTreeClientEvents::onPlayerTick);
+        bus.addListener(TechTreeClientEvents::onClientLogin);
+        bus.addListener(TechTreeClientEvents::onClientLogout);
         bus.addListener(TechTreeClientEvents::onChunkLoad);
         bus.addListener(TechTreeClientEvents::onPointerClosing);
         bus.addListener(TechTreeClientEvents::onPointerKeyPressed);
-        bus.addListener(TechTreeClientEvents::onInspectBackdrop);
+        bus.addListener(TechTreeClientEvents::onPointerOverlay);
         bus.addListener(TechTreeClientEvents::onPreviewPress);
+        bus.addListener(TechTreeClientEvents::onPreviewRelease);
+        bus.addListener(TechTreeClientEvents::onFreeViewDrag);
+        bus.addListener(TechTreeClientEvents::onFreeViewScroll);
         bus.addListener(TechTreeClientEvents::hidePointerCrosshair);
         bus.addListener(TechTreeClientEvents::hidePointerHands);
         TechTreeSystem.logInfo("Tech tree client hooks registered on the game bus");
     }
 
-    private static void onInspectBackdrop(net.neoforged.neoforge.client.event.ScreenEvent.Render.Pre event) {
-        if (!TechTreeTableSurface.isPointerOpen()) return;
-        float t = TechTreeTableSurface.inspectBlend();
-        if (t <= 0.001f) return;
-
-        var graphics = event.getGuiGraphics();
-        int w = graphics.guiWidth();
-        int h = graphics.guiHeight();
-        // Smooth uniform dark scrim with subtle full-width top/bottom gradient (no seams).
-        int edge = (Math.round(t * 145f) << 24) | 0x060B14;
-        int center = (Math.round(t * 75f) << 24) | 0x070E1A;
-        int halfH = Math.max(1, h / 2);
-        graphics.fillGradient(0, 0, w, halfH, edge, center);
-        graphics.fillGradient(0, halfH, w, h, center, edge);
-
-        if (TechTreeTableSurface.isInspectingModel()) {
-            var font = Minecraft.getInstance().font;
-            var hint = TechTreeKeyMappings.hintText();
-            int boxW = font.width(hint) + 14;
-            int boxH = 16;
-            int x = (w - boxW) / 2;
-            int y = h - boxH - 12;
-            graphics.fill(x, y, x + boxW, y + boxH, 0xCC132033);
-            graphics.renderOutline(x, y, boxW, boxH, WarThunderTheme.BORDER_BRIGHT);
-            graphics.drawString(font, hint, x + 7, y + 4, WarThunderTheme.TEXT_PRIMARY, false);
-        }
+    private static void onPointerOverlay(net.neoforged.neoforge.client.event.ScreenEvent.Render.Pre event) {
+        if (!TechTreeTableSurface.isPointerOpen() || !ViewPortController.isFreeView()) return;
+        ViewPortController.renderFreeViewOverlay(
+                event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
     }
 
     private static void onPreviewPress(net.neoforged.neoforge.client.event.ScreenEvent.MouseButtonPressed.Pre event) {
-        if (event.getButton() == 0 && TechTreeTableSurface.tryToggleModelInspect(event.getMouseX(), event.getMouseY())) {
+        if (TechTreeTableSurface.isPointerOpen()
+                && ViewPortController.handleFreeViewClick(event.getMouseX(), event.getMouseY())) {
             event.setCanceled(true);
             return;
         }
-        if (event.getButton() == 1 && TechTreeTableSurface.beginPreviewDrag(event.getMouseX(), event.getMouseY())) {
+        if (event.getButton() == 0
+                && TechTreeTableSurface.tryEnterFreeViewFromPreview(event.getMouseX(), event.getMouseY())) {
             event.setCanceled(true);
+        }
+    }
+
+    private static void onPreviewRelease(net.neoforged.neoforge.client.event.ScreenEvent.MouseButtonReleased.Pre event) {
+        if (TechTreeTableSurface.isPointerOpen() && ViewPortController.isFreeView()) {
+            event.setCanceled(true);
+        }
+    }
+
+    private static void onFreeViewDrag(net.neoforged.neoforge.client.event.ScreenEvent.MouseDragged.Pre event) {
+        if (!TechTreeTableSurface.isPointerOpen() || !ViewPortController.isFreeView()) return;
+        event.setCanceled(true);
+        int button = event.getMouseButton();
+        if (button == org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT
+                || button == org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            ViewPortController.rotateFreeView(
+                    event.getDragX() * FREE_VIEW_ROTATE_SPEED,
+                    event.getDragY() * FREE_VIEW_ROTATE_SPEED);
+        }
+    }
+
+    private static void onFreeViewScroll(net.neoforged.neoforge.client.event.ScreenEvent.MouseScrolled.Pre event) {
+        if (!TechTreeTableSurface.isPointerOpen() || !ViewPortController.isFreeView()) return;
+        event.setCanceled(true);
+        double delta = net.minecraft.util.Mth.clamp(event.getScrollDeltaY(), -10.0, 10.0);
+        if (delta != 0.0) {
+            ViewPortController.zoomFreeView(Math.pow(FREE_VIEW_ZOOM_STEP, delta));
         }
     }
 
@@ -121,19 +115,19 @@ public final class TechTreeClientEvents {
         if (!TechTreeTableSurface.isPointerOpen()) return;
         int key = event.getKeyCode();
         if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
-            if (TechTreeTableSurface.isInspectingModel()) {
-                TechTreeTableSurface.stopInspectingModel();
+            if (ViewPortController.isFreeView()) {
+                ViewPortController.exitFreeView();
                 event.setCanceled(true);
             } else if (TechTreeScreen.getMenuFocus() != null) {
                 TechTreeTableSurface.backToTree();
                 event.setCanceled(true);
+            } else if (TechTreeTableSurface.escapeToHome()) {
+                event.setCanceled(true);
             }
             return;
         }
-        if (TechTreeTableSurface.isInspectingModel()
-                && (TechTreeKeyMappings.matches(key, event.getScanCode())
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9
-                || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3)) {
+        if (ViewPortController.isFreeView()) {
+            // Free view owns the screen until it is left; keep keyboard navigation off the board.
             event.setCanceled(true);
         }
     }
@@ -149,12 +143,7 @@ public final class TechTreeClientEvents {
         }
     }
 
-    /**
-     * Announces blueprint tables of a chunk that just loaded.
-     *
-     * <p>This is what replaced the 129^3 block scan: a table entering the client's view reports itself
-     * once, and the throttled mount pass only has to drain that list.</p>
-     */
+    /** Queues blueprint tables from a chunk that just loaded for mounting. */
     private static void onChunkLoad(net.neoforged.neoforge.event.level.ChunkEvent.Load event) {
         if (!ENABLED) return;
         if (!(event.getLevel() instanceof net.minecraft.client.multiplayer.ClientLevel)) return;
@@ -164,19 +153,7 @@ public final class TechTreeClientEvents {
         });
     }
 
-    private static void onScratchLogin(ClientPlayerNetworkEvent.LoggingIn event) {
-        onClientLogin(event);
-    }
-
-    private static void onScratchLogout(ClientPlayerNetworkEvent.LoggingOut event) {
-        onClientLogout(event);
-    }
-
-    private static void onScratchTick(PlayerTickEvent.Post event) {
-        onPlayerTick(event);
-    }
-
-    @SubscribeEvent
+    /** Resets live state, mounts existing tables and prefetches the tree snapshot on join. */
     public static void onClientLogin(ClientPlayerNetworkEvent.LoggingIn event) {
         if (!ENABLED) return;
         tickCounter = 0;
@@ -193,7 +170,7 @@ public final class TechTreeClientEvents {
                 }));
     }
 
-    @SubscribeEvent
+    /** Drops all mounted boards, focus and cached tree state on disconnect. */
     public static void onClientLogout(ClientPlayerNetworkEvent.LoggingOut event) {
         if (!ENABLED) return;
         TechTreeTableSurface.closeAll();
@@ -201,13 +178,7 @@ public final class TechTreeClientEvents {
         ClientTreeState.reset();
     }
 
-    /**
-     * Throttled refresh of the open board.
-     *
-     * <p>Only an actually mounted surface asks for a snapshot, and the answer is compared with the one
-     * already held: an unchanged tree does not repaint, so a player standing at a table costs one small
-     * request every {@value #REFRESH_TICKS} ticks and no drawing at all.</p>
-     */
+    /** Throttled mount/prune pass and snapshot refresh of visible boards. */
     public static void onPlayerTick(PlayerTickEvent.Post event) {
         if (!ENABLED) return;
         if (!event.getEntity().level().isClientSide()) return;

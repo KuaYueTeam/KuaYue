@@ -1,5 +1,6 @@
 package cn.kycraft.kuayue.content.tech_tree.screen;
 
+import cn.kycraft.kuayue.content.creative_tab.KuayueCreativeTab;
 import cn.kycraft.kuayue.content.tech_tree.preview.BlueprintBlockRenderer;
 import cn.kycraft.kuayue.content.tech_tree.preview.BlueprintPreview;
 import cn.kycraft.kuayue.content.tech_tree.block.BlueprintTableBlock;
@@ -13,16 +14,13 @@ import cn.kycraft.kuayue.content.tech_tree.ClientTreeState;
 import cn.kycraft.kuayue.content.tech_tree.NodeLocation;
 import cn.kycraft.kuayue.content.tech_tree.board.ResearchBoardHints;
 import cn.kycraft.kuayue.content.tech_tree.board.TechTreeBoard;
-import cn.kycraft.kuayue.content.tech_tree.TechTreeKeyMappings;
 import cn.kycraft.kuayue.content.tech_tree.TechTreeSystem;
 import cn.kycraft.kuayue.content.tech_tree.net.TreeSnapshot;
 import cn.kycraft.kuayue.content.tech_tree.VehicleSeries;
 
-import cn.kycraft.kuayue.client.ClientCameraPose;
 import cn.kycraft.kuayue.content.tech_tree.net.TechTreeRpc;
 import cn.kycraft.lattice.rendering.models.mc.Constants;
 import cn.kycraft.lattice.rendering.models.mc.backend.ui.WorldUiInputScreen;
-import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Renderable;
@@ -31,6 +29,7 @@ import net.minecraft.client.gui.layouts.LayoutElement;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -43,15 +42,10 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The blueprint table's world-space host.
- *
- * <p>Owns the lifecycle (mount, cull, RPC) and the {@link BoardView} that draws the tree.
- * Geometry lives in {@link BoardMetrics}, a single plate in {@link BoardPlates}, an edge in
- * {@link BoardConnectors} — this class is the wiring between them and the world-UI backend.</p>
- *
- * <p>The surface is the registered {@link Renderable}; the backend asks it for its pixel viewport
- * ({@link LayoutElement}) and its input surface ({@link GuiEventListener}) by identity, so a lambda would
- * lose both.</p>
+ * World-space host of the blueprint table UI. Owns the table lifecycle (mount, cull, RPC, preview
+ * model), routes world-space input between the blueprint home page ({@link TechTreeHomeView}) and
+ * the tech tree board ({@link BoardView}), and reports the active view to
+ * {@link ViewPortController} through {@link #activeTableView()}.
  */
 public final class TechTreeTableSurface implements LayoutElement, GuiEventListener, Renderable {
 
@@ -67,11 +61,8 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
     /** Look vector threshold below which the board is skipped (clearly behind the player). */
     private static final double BACKFACING_DOT = -0.35;
 
-    /** World size of one GUI pixel; the same scale the car-model panel used. */
-    private static final float PIXEL = 0.0045f * 0.875f * BoardMetrics.UI_SCALE * 0.875f;
-
-    /** Fraction of the viewport available to the board, leaving a small margin at the edges. */
-    private static final double BOARD_VIEWPORT_FILL = 0.95;
+    /** World size of one GUI pixel; also used by {@link ViewPortController} to frame the board. */
+    static final float PIXEL = 0.0045f * 0.875f * BoardMetrics.UI_SCALE * 0.875f;
 
     /**
      * Height above the block origin where the board plane sits.
@@ -105,12 +96,15 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
     /** The board element tree, shared by every mounted table. */
     private static final BoardView BODY = new BoardView();
 
+    /** Which page the focused table shows: the blueprint home or the tech tree board. */
+    private enum View { HOME, TREE }
+
     private final BlueprintTableBlockEntity table;
+    private final TechTreeHomeView home;
+    private View view = View.HOME;
     private Renderable attached;
     private boolean closed = true;
     private final ResearchBoardHints researchHints = new ResearchBoardHints();
-    private boolean draggingPreview;
-    private double previewMouseX;
 
     @Nullable
     private static TechTreeTableSurface pointerTable;
@@ -118,30 +112,12 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
     private static WorldUiInputScreen pointerScreen;
     private static boolean serverSessionOpen;
 
-    /** Smooth camera lift-up / return transitions when entering and leaving the blueprint table UI. */
-    private static final long OPEN_CAM_DELAY_NS = 800_000_000L;
-    private static final long OPEN_CAM_DURATION_NS = 1_100_000_000L;
-    private static final long CLOSE_CAM_DURATION_NS = 850_000_000L;
-    private static long openCamStartNanos;
-    private static long openCamDelayNanos;
-    @Nullable
-    private static Vec3 openCamStartPos;
-    private static float openCamStartYaw;
-    private static float openCamStartPitch;
-
-    private static long closeCamStartNanos;
-    @Nullable
-    private static Vec3 closeCamStartPos;
-    private static float closeCamStartYaw;
-    private static float closeCamStartPitch;
-
-    @Nullable
-    private static Vec3 lastTableCamPos;
-    private static float lastTableCamYaw;
-    private static float lastTableCamPitch;
-
     private static final int CLOSE_WIDTH = 62;
     private static final int[] CENTER_CLOSE_HIT = {(BoardMetrics.WIDTH - CLOSE_WIDTH) / 2, 2, CLOSE_WIDTH, 13};
+
+    /** Board-space centre of the 3D preview pane in the tech tree view. */
+    private static final float TREE_PREVIEW_X = BoardMetrics.WIDTH * 0.75f;
+    private static final float TREE_PREVIEW_Y = BoardMetrics.HEIGHT * 0.43f;
 
     private static int[] closeBounds() {
         return CENTER_CLOSE_HIT;
@@ -159,6 +135,11 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
     private final BlueprintBlockRenderer detailPreview = new BlueprintBlockRenderer();
     @Nullable
     private ResourceLocation previewFile;
+    /** Page whose primary schematic is currently mounted for the home view. */
+    @Nullable
+    private KuayueCreativeTab.Page homePreviewPage;
+    /** True while the home page is being rendered, so preview rebinds are deferred out of the pass. */
+    private boolean renderingHome;
 
     /** Last distance check result; the backend asks every frame, the check only runs on movement. */
     private double lastCullCheck = -1;
@@ -166,6 +147,7 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
 
     private TechTreeTableSurface(BlueprintTableBlockEntity table) {
         this.table = table;
+        this.home = new TechTreeHomeView(this::closeBoard, this::enterTree, this::homeSelectionChanged);
     }
 
     // --- lifecycle -----------------------------------------------------------------------------
@@ -323,18 +305,14 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
         ClientTreeState.selectGroup(VehicleSeries.GROUP);
         BODY.selectMaterials();
         resetTreeScroll();
+        surface.view = View.HOME;
+        surface.home.show();
         surface.closed = false;
         surface.attach();
         boolean lampFlickered = table.onUiOpened();
         ensureSnapshot();
         pointerTable = surface;
-        var mainCamera = minecraft.gameRenderer.getMainCamera();
-        closeCamStartPos = null;
-        openCamStartPos = mainCamera.getPosition();
-        openCamStartYaw = mainCamera.getYRot();
-        openCamStartPitch = mainCamera.getXRot();
-        openCamDelayNanos = lampFlickered ? OPEN_CAM_DELAY_NS : 0L;
-        openCamStartNanos = System.nanoTime();
+        ViewPortController.beginIntro(lampFlickered);
         pointerScreen = Constants.UI_BACKEND.openPointer();
     }
 
@@ -359,84 +337,26 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
         if (screen != null && minecraft.screen == screen) screen.onClose();
     }
 
+    /**
+     * Camera frame of the currently focused table view for {@link ViewPortController}.
+     *
+     * @return board center, preview center and table yaw, or {@code null} when no table is open
+     */
     @Nullable
-    public static ClientCameraPose pointerCamera(Camera camera) {
-        var minecraft = Minecraft.getInstance();
-        if (camera != minecraft.gameRenderer.getMainCamera()) return null;
-        if (!isPointerOpen()) {
-            if (closeCamStartPos == null || minecraft.player == null) return null;
-            float raw = Math.min(1f, (System.nanoTime() - closeCamStartNanos) / (float) CLOSE_CAM_DURATION_NS);
-            if (raw >= 1f) {
-                closeCamStartPos = null;
-                return null;
-            }
-            float t = raw * raw * (3f - 2f * raw);
-            Vec3 playerEye = minecraft.player.getEyePosition();
-            float playerYaw = minecraft.player.getYRot();
-            float playerPitch = minecraft.player.getXRot();
-            double arcY = 0.12 * Math.sin(Math.PI * t);
-            Vec3 pos = closeCamStartPos.lerp(playerEye, t).add(0.0, arcY, 0.0);
-            float yaw = closeCamStartYaw + net.minecraft.util.Mth.wrapDegrees(playerYaw - closeCamStartYaw) * t;
-            float pitch = closeCamStartPitch + (playerPitch - closeCamStartPitch) * t;
-            return new ClientCameraPose(pos, yaw, pitch);
-        }
+    static ViewPortController.TableView activeTableView() {
         if (pointerTable == null || !pointerTable.isCurrentTable()) return null;
-
         BlueprintTableBlockEntity table = pointerTable.table;
-        Vector3f center = tableTransform(table).transformPosition(
+        Matrix4f transform = tableTransform(table);
+        Vector3f center = transform.transformPosition(
                 BoardMetrics.WIDTH * 0.5f, BoardMetrics.HEIGHT * 0.5f, 0, new Vector3f());
-        float yaw = 180f - table.yaw();
-        float pitch = 75f;
-        Vec3 target = new Vec3(center.x, center.y, center.z);
-        Vec3 look = Vec3.directionFromRotation(pitch, yaw);
-        var window = minecraft.getWindow();
-        double aspect = (double) Math.max(1, window.getWidth()) / Math.max(1, window.getHeight());
-        double verticalSlope = Math.tan(Math.toRadians(minecraft.options.fov().get() * 0.5));
-        double pitchRadians = Math.toRadians(pitch);
-        double halfWidth = BoardMetrics.WIDTH * PIXEL * 0.5;
-        double halfHeight = BoardMetrics.HEIGHT * PIXEL * 0.5;
-        double distanceForWidth = halfWidth / (verticalSlope * aspect * BOARD_VIEWPORT_FILL);
-        double distanceForHeight = halfHeight * Math.sin(pitchRadians) / (verticalSlope * BOARD_VIEWPORT_FILL);
-        // The nearer edge projects larger because the camera is tilted.
-        double depthToNearEdge = halfHeight * Math.cos(pitchRadians);
-        double distance = depthToNearEdge + Math.max(distanceForWidth, distanceForHeight);
-        Vec3 position = target.subtract(look.scale(distance));
-
-        // Smooth lift-up camera transition when entering the tech tree (waits for lamp flicker if needed).
-        if (openCamStartPos != null && openCamStartNanos > 0L) {
-            long elapsed = System.nanoTime() - openCamStartNanos - openCamDelayNanos;
-            if (elapsed <= 0L) {
-                position = openCamStartPos;
-                yaw = openCamStartYaw;
-                pitch = openCamStartPitch;
-            } else {
-                float raw = Math.min(1f, elapsed / (float) OPEN_CAM_DURATION_NS);
-                if (raw < 1f) {
-                    float t = raw * raw * (3f - 2f * raw);
-                    double arcY = 0.20 * Math.sin(Math.PI * t);
-                    position = openCamStartPos.lerp(position, t).add(0.0, arcY, 0.0);
-                    float deltaYaw = net.minecraft.util.Mth.wrapDegrees(yaw - openCamStartYaw);
-                    yaw = openCamStartYaw + deltaYaw * t;
-                    pitch = openCamStartPitch + (pitch - openCamStartPitch) * t;
-                } else {
-                    openCamStartPos = null;
-                }
-            }
-        }
-
-        float inspectT = pointerTable.detailPreview.inspectBlend();
-        if (inspectT > 0f) {
-            Vec3 modelCenter = pointerTable.detailPreview.inspectFocusPoint();
-            float inspectPitch = 0f;
-            Vec3 levelLook = Vec3.directionFromRotation(inspectPitch, yaw);
-            Vec3 inspectCamPos = modelCenter.subtract(levelLook.scale(0.55));
-            position = position.lerp(inspectCamPos, inspectT);
-            pitch = pitch + (inspectPitch - pitch) * inspectT;
-        }
-        lastTableCamPos = position;
-        lastTableCamYaw = yaw;
-        lastTableCamPitch = pitch;
-        return new ClientCameraPose(position, yaw, pitch);
+        Vector3f previewCenter = pointerTable.view == View.HOME
+                ? transform.transformPosition(
+                        TechTreeHomeView.MAIN_CENTER_X, TechTreeHomeView.MAIN_CENTER_Y, 0, new Vector3f())
+                : transform.transformPosition(TREE_PREVIEW_X, TREE_PREVIEW_Y, 0, new Vector3f());
+        return new ViewPortController.TableView(
+                new Vec3(center.x, center.y, center.z),
+                new Vec3(previewCenter.x, previewCenter.y, previewCenter.z),
+                table.yaw());
     }
 
     /**
@@ -483,6 +403,7 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
         PENDING_MOUNTS.clear();
         pointerScreen = null;
         pointerTable = null;
+        ViewPortController.reset();
         notifyServerClose();
         lastVisible = false;
     }
@@ -501,10 +422,9 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
         if (wasOpen) notifyServerClose();
         if (attached != null && Constants.UI_BACKEND != null) Constants.UI_BACKEND.removeRenderable(attached);
         attached = null;
-        draggingPreview = false;
         researchHints.reset();
-        detailPreview.close();
-        previewFile = null;
+        closePreview();
+        home.dispose();
     }
 
     // --- repaint -------------------------------------------------------------------------------
@@ -531,24 +451,68 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
         ResourceLocation file = node == null || TechTreeGroupPublishPanel.needsPublish(focus.groupId())
                 ? null : BlueprintPreview.vehicleFile(node);
         for (TechTreeTableSurface surface : OPEN.values()) {
-            surface.updateDetailPreview(!surface.closed && surface.isCurrentTable() ? file : null);
+            if (!surface.closed && surface.isCurrentTable()) {
+                if (surface.view == View.HOME) {
+                    surface.updateHomePreview();
+                } else {
+                    surface.updateDetailPreview(file);
+                }
+            } else {
+                surface.closePreview();
+            }
         }
     }
 
     private void updateDetailPreview(@Nullable ResourceLocation file) {
-        if (java.util.Objects.equals(previewFile, file)) return;
+        if (java.util.Objects.equals(previewFile, file) && homePreviewPage == null) return;
         previewFile = file;
-        draggingPreview = false;
+        homePreviewPage = null;
         if (file == null) {
             detailPreview.close();
         } else {
             Vector3f previewCenter = tableTransform(table).transformPosition(
-                    BoardMetrics.WIDTH * 0.75f, BoardMetrics.HEIGHT * 0.43f, 0, new Vector3f());
+                    TREE_PREVIEW_X, TREE_PREVIEW_Y, 0, new Vector3f());
             Vec3 anchor = new Vec3(previewCenter.x,
                     table.getBlockPos().getY() + TechTreeBoard.TOP_Y + BlueprintBlockRenderer.TOP_LIFT,
                     previewCenter.z);
             detailPreview.bind(table.getBlockPos(), file, table.yaw(), anchor);
         }
+    }
+
+    /** Re-mounts the home preview after a pack/parcel selection change, deferred while rendering. */
+    private void homeSelectionChanged() {
+        if (view != View.HOME || closed) return;
+        if (renderingHome) {
+            Minecraft.getInstance().execute(this::updateHomePreview);
+        } else {
+            updateHomePreview();
+        }
+    }
+
+    /** Mounts the selected home-page parcel blueprint above the central canvas. */
+    private void updateHomePreview() {
+        if (view != View.HOME || closed) return;
+        KuayueCreativeTab.Page target = home.selectedPage();
+        if (homePreviewPage == target && previewFile == null) return;
+        homePreviewPage = target;
+        previewFile = null;
+        detailPreview.close();
+        if (target == null || target.getSchematicPaths().isEmpty()) return;
+        StructureTemplate template = target.getPrimarySchematic().orElse(null);
+        if (template == null) return;
+        Vector3f previewCenter = tableTransform(table).transformPosition(
+                TechTreeHomeView.MAIN_CENTER_X, TechTreeHomeView.MAIN_CENTER_Y, 0, new Vector3f());
+        Vec3 anchor = new Vec3(previewCenter.x,
+                table.getBlockPos().getY() + TechTreeBoard.TOP_Y + BlueprintBlockRenderer.TOP_LIFT,
+                previewCenter.z);
+        detailPreview.bind(table.getBlockPos(), template, table.yaw(), anchor);
+    }
+
+    /** Drops whichever preview (tree blueprint or home model) is mounted and resets its key. */
+    private void closePreview() {
+        previewFile = null;
+        homePreviewPage = null;
+        detailPreview.close();
     }
 
     /** Re-evaluates which nodes may be drawn (unlock changed, advancement earned, group published). */
@@ -583,11 +547,19 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         if (!inRange()) return;
-        updatePreviewDrag();
-        updateInspectControls();
+        if (view == View.HOME) {
+            renderingHome = true;
+            try {
+                home.render(graphics, mouseX, mouseY, partialTick);
+            } finally {
+                renderingHome = false;
+            }
+            graphics.flush();
+            return;
+        }
         BODY.render(graphics, mouseX, mouseY, partialTick);
         renderHeader(graphics);
-        BoardAction hovered = detailPreview.isInspecting() ? null : actionAt(mouseX, mouseY);
+        BoardAction hovered = actionAt(mouseX, mouseY);
         if (hovered != null) {
             int[] rect = hovered.bounds();
             int width = Math.round(rect[2] * hovered.hoverScale());
@@ -598,44 +570,7 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
             graphics.renderOutline(left, top, width, height, WarThunderTheme.HOVER_OUTLINE);
         }
         researchHints.render(graphics, BODY, hovered == null ? null : hovered.node(), mouseX, mouseY, scrollRow, partialTick);
-        float inspectT = detailPreview.inspectBlend();
-        if (inspectT > 0f) {
-            int dimAlpha = Math.round(inspectT * 185f);
-            graphics.fill(0, 0, BoardMetrics.WIDTH, BoardMetrics.HEIGHT, (dimAlpha << 24) | 0x070D17);
-            if (detailPreview.isInspecting()) {
-                renderInspectHint(graphics);
-            }
-        }
         graphics.flush();
-    }
-
-    private void updateInspectControls() {
-        var minecraft = Minecraft.getInstance();
-        long window = minecraft.getWindow().getWindow();
-        boolean active = isPointerOpen() && minecraft.isWindowActive() && detailPreview.isInspecting();
-        boolean rollLeft = active && (TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.ROLL_LEFT)
-                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_KP_9) == org.lwjgl.glfw.GLFW.GLFW_PRESS);
-        boolean rollRight = active && (TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.ROLL_RIGHT)
-                || org.lwjgl.glfw.GLFW.glfwGetKey(window, org.lwjgl.glfw.GLFW.GLFW_KEY_KP_3) == org.lwjgl.glfw.GLFW.GLFW_PRESS);
-        detailPreview.tickInspect(
-                active && TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.PITCH_UP),
-                active && TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.PITCH_DOWN),
-                active && TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.YAW_LEFT),
-                active && TechTreeKeyMappings.isPressed(window, TechTreeKeyMappings.YAW_RIGHT),
-                rollLeft,
-                rollRight
-        );
-    }
-
-    private void renderInspectHint(GuiGraphics graphics) {
-        var font = Minecraft.getInstance().font;
-        String text = "WASD / PgUp / PgDn 旋转 · ESC 放下";
-        int w = font.width(text) + 10;
-        int x = (BoardMetrics.WIDTH - w) / 2;
-        int y = BoardMetrics.HEIGHT - 16;
-        graphics.fill(x, y, x + w, y + 13, 0xE618263C);
-        graphics.renderOutline(x, y, w, 13, WarThunderTheme.BORDER_BRIGHT);
-        graphics.drawString(font, text, x + 5, y + 3, WarThunderTheme.TEXT_PRIMARY, false);
     }
 
     private void renderHeader(GuiGraphics graphics) {
@@ -664,18 +599,44 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
     private void closeBoard() {
         boolean wasOpen = !closed || pointerTable == this;
         closed = true;
-        if (lastTableCamPos != null) {
-            closeCamStartPos = lastTableCamPos;
-            closeCamStartYaw = lastTableCamYaw;
-            closeCamStartPitch = lastTableCamPitch;
-            closeCamStartNanos = System.nanoTime();
-        }
-        openCamStartPos = null;
+        ViewPortController.beginExit();
         table.onUiClosed();
         detach();
         if (wasOpen) notifyServerClose();
         TechTreeScreen.clearMenuFocus();
         refresh();
+    }
+
+    private void enterTree() {
+        closePreview();
+        home.dispose();
+        view = View.TREE;
+        TechTreeScreen.clearMenuFocus();
+        ClientTreeState.selectGroup(VehicleSeries.GROUP);
+        BODY.selectMaterials();
+        resetTreeScroll();
+        refresh();
+    }
+
+    private void showHome() {
+        view = View.HOME;
+        TechTreeScreen.clearMenuFocus();
+        closePreview();
+        researchHints.reset();
+        home.show();
+        refresh();
+    }
+
+    /**
+     * Returns the focused board from the tech tree page to the blueprint home page.
+     *
+     * @return {@code true} when the board switched back to the home page
+     */
+    public static boolean escapeToHome() {
+        TechTreeTableSurface surface = pointerTable;
+        if (surface == null || surface.view == View.HOME) return false;
+        surface.showHome();
+        return true;
     }
 
     private boolean isCurrentTable() {
@@ -772,78 +733,42 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
         return handled;
     }
 
-    public static boolean isInspectingModel() {
-        return pointerTable != null && pointerTable.detailPreview.isInspecting();
-    }
-
-    public static float inspectBlend() {
-        return pointerTable == null ? 0f : pointerTable.detailPreview.inspectBlend();
-    }
-
-    public static void stopInspectingModel() {
-        if (pointerTable != null) {
-            pointerTable.detailPreview.setInspecting(false);
-        }
-    }
-
-    public static boolean tryToggleModelInspect(double mouseX, double mouseY) {
-        TechTreeTableSurface surface = pointerTable;
-        if (!isPointerOpen() || surface == null || !surface.isCurrentTable() || Constants.UI_BACKEND == null) {
-            return false;
-        }
-        if (surface.detailPreview.isInspecting()) {
-            surface.detailPreview.setInspecting(false);
-            return true;
-        }
-        var router = Constants.UI_BACKEND.getInputRouter();
-        router.move(mouseX, mouseY);
-        var hit = router.positionOn(surface);
-        if (hit == null || inRect(hit.x, hit.y, closeBounds())) return false;
-        Vector3f point = tableTransform(surface.table).transformPosition(hit.x, hit.y, 0, new Vector3f());
-        Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
-        if (!surface.detailPreview.hit(eye, new Vec3(point.x, point.y, point.z))) return false;
-        surface.draggingPreview = false;
-        surface.detailPreview.setInspecting(true);
-        return true;
-    }
-
-    public static boolean beginPreviewDrag(double mouseX, double mouseY) {
+    /**
+     * Enters free view when the screen-space click lands on the mounted 3D preview model.
+     *
+     * @param mouseX mouse X in screen GUI pixels
+     * @param mouseY mouse Y in screen GUI pixels
+     * @return {@code true} when the click hit the preview and free view was entered
+     */
+    public static boolean tryEnterFreeViewFromPreview(double mouseX, double mouseY) {
         TechTreeTableSurface surface = pointerTable;
         if (!isPointerOpen() || surface == null || !surface.isCurrentTable()
-                || surface.detailPreview.isInspecting() || Constants.UI_BACKEND == null) {
+                || ViewPortController.isFreeView() || Constants.UI_BACKEND == null) {
             return false;
         }
         var router = Constants.UI_BACKEND.getInputRouter();
         router.move(mouseX, mouseY);
         var hit = router.positionOn(surface);
-        if (hit == null || inRect(hit.x, hit.y, closeBounds())) return false;
+        if (hit == null || inRect(hit.x, hit.y, closeBoundsFor(surface))) return false;
         Vector3f point = tableTransform(surface.table).transformPosition(hit.x, hit.y, 0, new Vector3f());
         Vec3 eye = Minecraft.getInstance().gameRenderer.getMainCamera().getPosition();
         if (!surface.detailPreview.hit(eye, new Vec3(point.x, point.y, point.z))) return false;
-        surface.draggingPreview = true;
-        surface.previewMouseX = Minecraft.getInstance().mouseHandler.xpos();
-        return true;
+        return ViewPortController.enterFreeView();
     }
 
-    private void updatePreviewDrag() {
-        if (!draggingPreview) return;
-        var minecraft = Minecraft.getInstance();
-        var window = minecraft.getWindow();
-        if (!isPointerOpen() || !minecraft.isWindowActive()
-                || org.lwjgl.glfw.GLFW.glfwGetMouseButton(window.getWindow(), 1) != org.lwjgl.glfw.GLFW.GLFW_PRESS) {
-            draggingPreview = false;
-            return;
-        }
-        double x = minecraft.mouseHandler.xpos();
-        double delta = (x - previewMouseX) * window.getGuiScaledWidth() / window.getScreenWidth();
-        previewMouseX = x;
-        if (delta != 0) detailPreview.rotate(delta);
+    private static int[] closeBoundsFor(TechTreeTableSurface surface) {
+        return surface.view == View.HOME ? TechTreeHomeView.closeBounds() : closeBounds();
     }
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        return isPointerOpen() && pointerTable == this && isCurrentTable()
-                && scrollY != 0 && manualScroll(mouseX, mouseY, scrollY);
+        if (!isPointerOpen() || pointerTable != this || !isCurrentTable() || scrollY == 0) {
+            return false;
+        }
+        if (view == View.HOME) {
+            return home.scroll(mouseX, mouseY, scrollY);
+        }
+        return manualScroll(mouseX, mouseY, scrollY);
     }
 
     // --- hit testing ---------------------------------------------------------------------------
@@ -860,6 +785,7 @@ public final class TechTreeTableSurface implements LayoutElement, GuiEventListen
 
     @Nullable
     private BoardAction actionAt(double x, double y) {
+        if (view == View.HOME) return home.actionAt(x, y);
         int[] close = closeBounds();
         if (inRect(x, y, close)) return new BoardAction(close, this::closeBoard);
         BoardAction vehicle = BODY.vehicleAction(x, y);
